@@ -2846,10 +2846,10 @@ SETUP_ORDER = ("login", "bucket", "domain", "index", "access", "retention", "smo
 # Cloudflare Access (optional, after `access`): the owner signs in with Cloudflare's own sign-in (an emailed
 # one-time code) on any device, instead of a signed link. The Access application is made by the owner in the
 # Cloudflare dashboard (it holds their email, so we never send it); this step wires the Worker to it and checks.
-SSO_STEPS = """In the Cloudflare dashboard (one.dash.cloudflare.com), Zero Trust:
-  1. Settings → Authentication → Login methods: One-time PIN is there by default. Note your team domain
-     (Settings → Custom Pages, e.g. <team>.cloudflareaccess.com).
-  2. Access → Applications → Add an application → Self-hosted:
+SSO_STEPS = """In the Cloudflare dashboard (dash.cloudflare.com), Zero Trust:
+  1. Zero Trust → Overview: Account details → Team name. Your team domain is <team name>.cloudflareaccess.com.
+     (The email one-time PIN login is on by default; choose the Free plan if asked.)
+  2. Zero Trust → Access controls → Applications → Add an application → Self-hosted:
        name: artefacts; session duration: 1 month
        public hostname: {host}  (path empty: the whole site)
        policy "owner": Action Allow, Include → Emails → your email address
