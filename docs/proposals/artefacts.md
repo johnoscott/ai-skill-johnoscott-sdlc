@@ -400,6 +400,9 @@ archived features):
     a time without a zone is UTC.
   - It goes into each record and folder summary beside `made`; a change updates the record with no new
     version.
+- **The list view's folder bar**: a path (All / … ) and chips for the folders one level down (with
+  counts; a lone top folder is looked through). A chip narrows the flat list to its subtree; folders that
+  are nodes link to their own page. `?in=label|label` in the address.
 - **`viewer`** updates a target's `_viewer/` pages alone (compared by their hash; `--dry-run` says
   whether it would), for a viewer-only change, with no publish.
 - **A Timeline view**, the fourth after Thumbnails, List and Carousel. Artefacts are placed by `created`,

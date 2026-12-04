@@ -297,3 +297,19 @@ body.tl-wide .tagbar { margin: 0 0 6px; }
 body.tl-wide .tl { margin-top: 0; }
 body.tl-wide .tl-bar { margin-bottom: 6px; }
 body.tl-wide .theme { top: 10px; right: 10px; width: 30px; height: 30px; }
+
+/* the list view's folder bar: where you are in the tree, and the folders one level down */
+.folders { display: grid; gap: 8px; margin: 14px 0 10px; }
+.fpath { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; font-size: .88rem; }
+.fpath .sep { color: var(--muted); }
+.fpath > * { flex: none; white-space: nowrap; }
+.fcrumb { all: unset; cursor: pointer; color: var(--accent); }
+.fcrumb:hover, .fcrumb:focus-visible { text-decoration: underline; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .84rem; }
+.fchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fchip { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: 8px; background: var(--card); overflow: hidden; }
+.fchip button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; color: var(--fg); }
+.fchip button:hover, .fchip button:focus-visible { background: var(--accent-soft); }
+.fchip .n { font-size: .72rem; color: var(--muted); }
+.fchip .fopen { display: grid; place-items: center; padding: 0 8px; border-left: 1px solid var(--line); color: var(--muted); text-decoration: none; }
+.fchip .fopen:hover { color: var(--accent); background: var(--accent-soft); }

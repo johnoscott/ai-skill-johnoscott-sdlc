@@ -199,15 +199,58 @@
             show();
           } }, COLS[col].label, el("span", { class: "arrow", "aria-hidden": "true" }, arrow)));
     };
-    const list = () => el("table", { class: "list" },
+    // The list is flat, so a folder bar above it walks the tree: where you are (All / changes / …) and the
+    // folders one level down, each with its count. Clicking one narrows the list to everything inside it; a
+    // folder with its own page (a feature or project node) also links there (↗). In the address as ?in=.
+    let inDir = (URLQ.get("in") || "").split("|").filter(Boolean);
+    const allRows = (tt) => [...tt.items, ...[...tt.dirs.values()].flatMap(allRows)];
+    const setIn = (labels) => {
+      inDir = labels;
+      try {
+        const u = new URL(location.href);
+        if (labels.length) u.searchParams.set("in", labels.join("|")); else u.searchParams.delete("in");
+        history.replaceState(null, "", u);
+      } catch { /* file: pages */ }
+      show();
+    };
+    const resolveIn = () => {  // the folder inDir names, as far as it still exists (a search can empty it)
+      let at = t; const ok = [];
+      for (const label of inDir) {
+        const next = [...at.dirs.values()].find((d) => d.label === label);
+        if (!next) break;
+        at = next; ok.push(label);
+      }
+      return { at, ok };
+    };
+    const folderBar = (at, ok) => {
+      const path = el("nav", { class: "fpath", "aria-label": "Folder" },
+        ok.length ? el("button", { type: "button", class: "fcrumb", onclick: () => setIn([]) }, "All") : el("strong", {}, "All"),
+        ...ok.flatMap((label, i) => [el("span", { class: "sep" }, "/"),
+          i === ok.length - 1 ? el("strong", { class: "mono" }, label)
+            : el("button", { type: "button", class: "fcrumb mono", onclick: () => setIn(ok.slice(0, i + 1)) }, label)]));
+      // a level holding one folder and nothing else (the repo's changes/): show what's inside that folder
+      let subs = dirsOf(at), via = [];
+      if (!at.items.length && subs.length === 1 && subs[0].dirs.size) { via = [subs[0].label]; subs = dirsOf(subs[0]); }
+      return el("div", { class: "folders" }, path,
+        subs.length ? el("div", { class: "fchips" }, subs.map((d) => el("span", { class: "fchip" },
+          el("button", { type: "button", title: `Show only what's in ${[...via, d.label].join(" / ")}`, onclick: () => setIn([...ok, ...via, d.label]) },
+            icon(TYPES.folder, 14), el("span", { class: "mono" }, d.label), el("span", { class: "n" }, String(count(d)))),
+          d.href ? el("a", { href: d.href, class: "fopen", title: "Open this folder's own page", "aria-label": `Open ${d.label}'s own page` }, "↗") : null)))
+          : null);
+    };
+    const list = () => {
+      const { at, ok } = resolveIn();
+      const inRows = ok.length ? allRows(at) : rows;
+      return [folderBar(at, ok), el("table", { class: "list" },
       el("thead", {}, el("tr", {}, el("th", {}, ""), ...["name", "folder", "file", "current", "updated"].map(heading))),
-      el("tbody", {}, sorted(rows).map((r) => el("tr", { class: r.c.unpublished ? "gone" : "" },
+      el("tbody", {}, sorted(inRows).map((r) => el("tr", { class: r.c.unpublished ? "gone" : "" },
         el("td", { class: "ico" }, picture(r.c, "tiny")),
         el("td", {}, el("a", { href: href(r) }, r.c.title || r.name), tag(r.c)),
         el("td", { class: "folder-col" }, r.folder ? el("span", { class: "muted", title: r.folder }, r.folder) : ""),
         el("td", {}, suffix(r.c)),
         el("td", {}, current(r.c)),
-        el("td", {}, when(r.c.updated))))));
+        el("td", {}, when(r.c.updated))))))];
+    };
 
     // Carousel: one artefact at a time, live in a frame (the page, or a PDF itself), in tree order, with a strip.
     let pos = 0;
@@ -753,7 +796,7 @@
         ? `${rows.length} of ${all.length} match`
         : `${total}${f ? ` in ${f} folder${f === 1 ? "" : "s"}` : ""} · updated ${when(node.updated)}`;
       if (v !== "timeline") tlApi = null;
-      const content = rows.length ? (v === "list" ? [list()] : v === "carousel" ? carousel() : v === "timeline" ? timeline() : grid()).filter(Boolean) : [];
+      const content = rows.length ? (v === "list" ? list() : v === "carousel" ? carousel() : v === "timeline" ? timeline() : grid()).filter(Boolean) : [];
       body.replaceChildren(...(content.length ? content : [el("p", { class: "muted empty" }, `Nothing here matches “${q}”.`)]));
       for (const [k, btn] of Object.entries(buttons)) btn.setAttribute("aria-pressed", String(k === v));
     };
