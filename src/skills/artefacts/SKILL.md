@@ -55,14 +55,22 @@ Setup is safe to repeat: every step checks first and only acts on what is missin
      is done in the Cloudflare dashboard. **Never call a target private while this step fails.** Then
      run `SCRIPT signin`: it opens a sign-in link in the user's browser (it never prints it unless asked).
    - **sso** (optional, recommended): sign in with **Cloudflare Access** instead of signed links, on any
-     device, with an emailed one-time code. `SCRIPT setup sso` prints the dashboard steps. The user does
-     them, because the policy holds their email address, which we never send anywhere:
-     - an Access application on the whole hostname, allowing their email;
-     - a second one on the path `_share`, set to Bypass, so share links still work.
-     Then `SCRIPT setup sso --team <team>.cloudflareaccess.com --aud <AUD tag> --yes` redeploys the Worker
-     to accept Access's sign-in, and checks two things: the site sends you to the team's sign-in, and
-     `/_share/` reaches the Worker. The Worker verifies Access's token itself (RS256, the team's keys,
-     this application's AUD, not expired), so nothing gets past it some other way.
+     device, with an emailed one-time code. `SCRIPT setup sso` says what it will do; with the user's yes,
+     `SCRIPT setup sso --yes` does it all. The user's only part is to authorise it:
+     - it opens Cloudflare's token page with two Access permissions already ticked, for this account;
+     - the user clicks **Create token**, then **Copy**;
+     - the script takes the token from the clipboard, checks it with Cloudflare, keeps it in the keychain,
+       and clears the clipboard. It never prints it.
+
+     The script then creates two Access applications. The first covers the site and allows the user's
+     Cloudflare login email (`--email` to choose another); sign-ins last a month. The second covers
+     `/_share` and is set to Bypass, so share links still work. It redeploys the Worker to accept Access's
+     sign-in and checks that the site sends you to the sign-in. Run it again at any time: it updates the
+     applications rather than duplicating them.
+
+     The Worker verifies Access's token itself (RS256, the team's keys, this application's AUD, not
+     expired), so nothing gets past it some other way. To do it by hand instead, use `setup sso --how`,
+     then `--team` and `--aud`.
    - **retention**: explain before asking that the lock keeps every version under `_v/` forever. Once
      it's on, no version can be deleted or overwritten until the rule is removed in the dashboard.
      Nothing ever expires, with or without it.

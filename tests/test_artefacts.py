@@ -342,8 +342,53 @@ def test_setup_sso_explains_then_validates(tmp_path, monkeypatch):
     monkeypatch.setattr(art, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "logged in", ""))
     monkeypatch.setattr(art, "wrangler_logged_in", lambda: True, raising=False)
     shown = art.setup_sso("x", art.load_yaml(tmp_path / "u.yaml")["targets"]["x"], {}, None, None, False, None)
-    assert not shown["ok"] and "Bypass" in shown["how"] and "a.example.com" in shown["how"]
+    assert not shown["ok"] and "Create token" in shown["would_run"] and "a.example.com/_share" in shown["would_run"]
+    assert "Bypass" in art.setup_step("sso", "x", False, how=True)["how"]
     with pytest.raises(art.Fail):
         art.setup_sso("x", {"host": "h", "bucket": "b"}, {}, "acme", "not-hex", False, None)
     plan = art.setup_sso("x", {"host": "h", "bucket": "b"}, {}, "acme", "A" * 64, False, None)
     assert "ACCESS_TEAM=acme.cloudflareaccess.com" in plan["would_run"]
+
+
+def test_provision_access_makes_both_applications_and_is_idempotent(monkeypatch):
+    calls, store = [], {"policies": [], "apps": []}
+
+    def api(token, method, path, body=None):
+        calls.append((method, path.split("/access/")[-1] if "/access/" in path else path))
+        if path.endswith("/access/organizations"):
+            return {"auth_domain": "acme.cloudflareaccess.com"}
+        kind = "policies" if "/access/policies" in path else "apps"
+        if method == "GET":
+            return store[kind]
+        item = {**body, "id": body.get("name"), **({"aud": "f" * 64} if kind == "apps" else {})}
+        if method == "POST":
+            store[kind].append(item)
+        return item
+    monkeypatch.setattr(art, "cf_api", api)
+    got = art.provision_access("T", "acct", "a.example.com", "me@example.com")
+    assert got == {"team": "acme.cloudflareaccess.com", "aud": "f" * 64}
+    assert [a["domain"] for a in store["apps"]] == ["a.example.com", "a.example.com/_share"]
+    owner, share = store["policies"]
+    assert owner["decision"] == "allow" and owner["include"] == [{"email": {"email": "me@example.com"}}]
+    assert share["decision"] == "bypass" and share["include"] == [{"everyone": {}}]
+    assert store["apps"][0]["policies"] == [{"id": "artefacts owner", "precedence": 1}]
+    calls.clear()
+    art.provision_access("T", "acct", "a.example.com", "me@example.com")  # again: updates, makes nothing new
+    assert not [c for c in calls if c[0] == "POST"] and len(store["apps"]) == 2
+
+
+def test_api_token_is_taken_from_the_clipboard_and_kept(tmp_path, monkeypatch):
+    monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(tmp_path / "u.yaml"))
+    monkeypatch.delenv("SDLC_CF_API_TOKEN", raising=False)
+    monkeypatch.setattr(art.sys, "platform", "darwin")
+    clips = iter(["old text", "old text", "not a token!", "A" * 40])
+    monkeypatch.setattr(art, "_clipboard", lambda: next(clips))
+    monkeypatch.setattr(art.time, "sleep", lambda s: None)
+    opened, copied = [], []
+    monkeypatch.setattr(art.subprocess, "run", lambda args, **k: (opened if args[0] == "open" else copied).append(args))
+    monkeypatch.setattr(art, "cf_api", lambda tok, m, p, b=None: {"status": "active" if tok == "A" * 40 else "x"})
+    assert art.obtain_api_token("x", "acct") == "A" * 40
+    assert "permissionGroupKeys" in opened[0][1] and "/acct/api-tokens" in opened[0][1]
+    assert copied and art.load_key("x-cfapi") == "A" * 40  # kept, and the clipboard cleared
+    assert art.obtain_api_token("x", "acct") == "A" * 40  # next time: the stored one, no page
+    assert len(opened) == 1

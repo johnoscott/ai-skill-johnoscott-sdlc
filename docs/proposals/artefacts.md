@@ -449,9 +449,15 @@ Signed links were awkward on a second machine: the key, or a link printed in a t
 across. Cloudflare Access adds its own sign-in in front of the hostname, so any device can sign in with an
 emailed one-time code.
 
-- **The owner makes two Access applications in the dashboard.** The first covers the whole hostname
-  (Allow: their email). The second covers the path `_share` (Bypass: everyone). We don't make them: the
-  policy holds the owner's email, and wrangler can't create them.
+- **Onboarding makes the two Access applications; the owner only authorises it.** Wrangler's login
+  can't manage Access. So `setup sso --yes` opens Cloudflare's token page through a template URL, with
+  `access` edit and `access_acct` read already ticked, scoped to the account. The owner clicks Create
+  token and Copy. The script picks the token up from the clipboard, verifies it, keeps it in the keychain
+  and clears the clipboard. Through the API it then makes or updates two Access applications:
+  - one for the hostname, allowing the owner's Cloudflare login email, with a one-month session;
+  - one for the path `_share`, set to Bypass.
+
+  The email goes only to Cloudflare, the owner's own account. `--how` prints the manual dashboard steps.
 - **`setup sso --team --aud --yes`** redeploys the Worker with `ACCESS_TEAM` and `ACCESS_AUD`. It then
   checks that the site redirects to the team's sign-in and that `/_share/` reaches the Worker. The
   result is kept as `sso` on the target, with a `verified.sso` date.

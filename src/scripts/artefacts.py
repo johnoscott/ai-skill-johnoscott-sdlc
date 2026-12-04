@@ -2701,7 +2701,8 @@ def index_check(base_url: str) -> tuple[bool | None, str]:
 
 
 def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None,
-               confirmed: bool = False, team: str | None = None, aud: str | None = None) -> dict:
+               confirmed: bool = False, team: str | None = None, aud: str | None = None, email: str | None = None,
+               account: str | None = None, how: bool = False) -> dict:
     if step == "status":
         return setup_status(target)
     name, t, ucfg = _target_cfg(target)
@@ -2808,7 +2809,9 @@ def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None
         return {"step": step, "ok": ok, "detail": detail + (f"; signing key kept in {where}" if where else ""),
                 "next": "sign in with `signin` (opens a link in your browser)" if ok else None}
     if step == "sso":
-        return setup_sso(name, t, ucfg, team, aud, yes, zone)
+        if how:
+            return {"step": "sso", "how": SSO_STEPS.format(host=t["host"])}
+        return setup_sso(name, t, ucfg, team, aud, yes, zone, email, account)
     if step == "retention":
         locks = r2_locks(bucket)
         if "_v/" in locks and "ndefinite" in locks:
@@ -2861,8 +2864,147 @@ SSO_STEPS = """In the Cloudflare dashboard (dash.cloudflare.com), Zero Trust:
 Then: artefacts.py setup sso --team <team>.cloudflareaccess.com --aud <AUD tag> --yes"""
 
 
-def setup_sso(name: str, t: dict, ucfg: dict, team: str | None, aud: str | None, yes: bool, zone: str | None) -> dict:
+# Done for the owner (the default): they only authorise. Wrangler's own login can't manage Access, so we open
+# Cloudflare's token page with exactly two permissions ticked (Access apps and policies: edit; Access
+# organizations: read), scoped to this account. The owner clicks Create token, then Copy. We take the token from
+# the clipboard (checked with Cloudflare, kept in the keychain, the clipboard cleared, never printed), then
+# create both Access applications, wire the Worker and check.
+CF_API = "https://api.cloudflare.com/client/v4"
+SSO_PERMS = [{"key": "access", "type": "edit"}, {"key": "access_acct", "type": "read"}]
+
+
+def cf_whoami(account: str | None = None) -> tuple[str, str]:
+    """(account id, the signed-in user's email) from wrangler's login."""
+    proc = run("wrangler", "whoami", "--json", check=False)
+    try:
+        d = json.loads(proc.stdout)
+    except ValueError:
+        raise Fail("wrangler isn't signed in: run `setup login` first") from None
+    accts = d.get("accounts") or []
+    if account:
+        accts = [a for a in accts if account in (a.get("id"), a.get("name"))]
+    if len(accts) != 1:
+        raise Fail("pick the Cloudflare account with --account <id or name>: "
+                   + ", ".join(a.get("name", "?") for a in d.get("accounts") or []))
+    return accts[0]["id"], d.get("email") or ""
+
+
+def cf_api(token: str, method: str, path: str, body: dict | None = None):
+    req = urllib.request.Request(CF_API + path, method=method, data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", "User-Agent": UA})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            d = json.loads(resp.read())
+    except urllib.error.HTTPError as exc:
+        try:
+            d = json.loads(exc.read())
+        except ValueError:
+            raise Fail(f"Cloudflare API {method} {path}: HTTP {exc.code}") from None
+    if not d.get("success"):
+        errs = "; ".join(f"{e.get('code')}: {e.get('message')}" for e in d.get("errors") or []) or "failed"
+        raise Fail(f"Cloudflare API {method} {path}: {errs}")
+    return d.get("result")
+
+
+def token_page(account_id: str) -> str:
+    q = urllib.parse.urlencode({"permissionGroupKeys": json.dumps(SSO_PERMS, separators=(",", ":")),
+                                "name": "sdlc artefacts sign-in"})
+    return f"https://dash.cloudflare.com/?to=/{account_id}/api-tokens&{q}"
+
+
+def _clipboard() -> str:
+    return run("pbpaste", check=False).stdout.strip() if sys.platform == "darwin" else ""
+
+
+def obtain_api_token(name: str, account_id: str, wait: int = 300) -> str:
+    """The stored token if it still works; else open the token page and take the new token from the clipboard."""
+    kname = f"{name}-cfapi"
+    tok = load_key(kname)
+    ok = lambda x: (cf_api(x, "GET", f"/accounts/{account_id}/tokens/verify") or {}).get("status") == "active"  # noqa: E731
+    if tok:
+        try:
+            if ok(tok):
+                return tok
+        except Fail:
+            pass
+    env_tok = os.environ.get("SDLC_CF_API_TOKEN", "").strip()
+    if env_tok:
+        if not ok(env_tok):
+            raise Fail("SDLC_CF_API_TOKEN isn't an active token for this account")
+        store_key(kname, env_tok)
+        return env_tok
+    if sys.platform != "darwin":
+        raise Fail(f"open {token_page(account_id)}, create the token, then re-run with SDLC_CF_API_TOKEN set to it")
+    before = _clipboard()
+    subprocess.run(["open", token_page(account_id)], check=False)
+    print("Opened Cloudflare's token page with two permissions ticked (Access apps and policies: edit;\n"
+          "Access organizations: read). Click Create token, then Copy. Waiting for it on the clipboard…",
+          file=sys.stderr, flush=True)
+    deadline = time.time() + wait
+    seen = {before}
+    while time.time() < deadline:
+        time.sleep(1.5)
+        c = _clipboard()
+        if c in seen or not re.fullmatch(r"[A-Za-z0-9_\-]{30,120}", c):
+            continue
+        seen.add(c)
+        try:
+            if ok(c):
+                store_key(kname, c)
+                subprocess.run(["pbcopy"], input="", text=True, check=False)  # don't leave it on the clipboard
+                return c
+        except Fail:
+            continue
+    raise Fail("no token arrived on the clipboard within 5 minutes: run `setup sso --yes` again when ready")
+
+
+def provision_access(token: str, account_id: str, host: str, email: str) -> dict:
+    """Both Access applications (the site for the owner; /_share let through), made or brought up to date."""
+    org = cf_api(token, "GET", f"/accounts/{account_id}/access/organizations")
+    team = (org or {}).get("auth_domain")
+    if not team:
+        raise Fail("Zero Trust isn't set up on this account yet: open dash.cloudflare.com → Zero Trust once and "
+                   "choose the Free plan, then run this again")
+    pols = {p.get("name"): p for p in cf_api(token, "GET", f"/accounts/{account_id}/access/policies") or []}
+
+    def policy(pname: str, body: dict) -> str:
+        if pname in pols:
+            return cf_api(token, "PUT", f"/accounts/{account_id}/access/policies/{pols[pname]['id']}", {"name": pname, **body})["id"]
+        return cf_api(token, "POST", f"/accounts/{account_id}/access/policies", {"name": pname, **body})["id"]
+
+    owner = policy("artefacts owner", {"decision": "allow", "include": [{"email": {"email": email}}]})
+    bypass = policy("artefacts share links", {"decision": "bypass", "include": [{"everyone": {}}]})
+    apps = {a.get("domain"): a for a in cf_api(token, "GET", f"/accounts/{account_id}/access/apps") or []}
+
+    def app(domain: str, aname: str, pid: str) -> dict:
+        body = {"name": aname, "domain": domain, "type": "self_hosted", "session_duration": "730h",
+                "app_launcher_visible": False, "policies": [{"id": pid, "precedence": 1}]}
+        if domain in apps:
+            return cf_api(token, "PUT", f"/accounts/{account_id}/access/apps/{apps[domain]['id']}", body)
+        return cf_api(token, "POST", f"/accounts/{account_id}/access/apps", body)
+
+    site = app(host, "artefacts", owner)
+    app(f"{host}/_share", "artefacts share links", bypass)
+    return {"team": team, "aud": site["aud"]}
+
+
+def setup_sso(name: str, t: dict, ucfg: dict, team: str | None, aud: str | None, yes: bool, zone: str | None,
+              email: str | None = None, account: str | None = None) -> dict:
     host, bucket = t["host"], t["bucket"]
+    if not (team and aud) and not yes:
+        return {"step": "sso", "ok": bool(t.get("sso")), "detail": (f"wired to {t['sso']['team']}" if t.get("sso") else "not set up"),
+                "would_run": (f"open Cloudflare's token page (two Access permissions pre-ticked); you click Create token "
+                              f"and Copy; read the token from the clipboard, keep it in the keychain, clear the clipboard; "
+                              f"create Access applications for {host} (allow: your Cloudflare email{' ' + email if email else ''}; "
+                              f"one-month sign-in) and {host}/_share (bypass, for share links); redeploy Worker "
+                              f"{worker_name(bucket)} to accept Access's sign-in; check"),
+                "next": "confirm, then re-run with --yes",
+                "by_hand": "or make the applications yourself (`setup sso --how`) and pass --team and --aud"}
+    if not (team and aud):
+        account_id, who = cf_whoami(account)
+        token = obtain_api_token(name, account_id)
+        made = provision_access(token, account_id, host, email or who)
+        team, aud = made["team"], made["aud"]
     if not (team and aud):
         current = t.get("sso")
         return {"step": "sso", "ok": bool(current), "detail": (f"wired to {current['team']}" if current else "not set up"),
@@ -2973,6 +3115,9 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--default", action="store_true")
     s.add_argument("--team", help="sso: your Cloudflare Access team domain (<team>.cloudflareaccess.com)")
     s.add_argument("--aud", help="sso: the Access application's Audience (AUD) tag")
+    s.add_argument("--email", help="sso: who may sign in (default: your Cloudflare login's email)")
+    s.add_argument("--account", help="sso: the Cloudflare account (id or name), if you have several")
+    s.add_argument("--how", action="store_true", help="sso: the dashboard steps, to do it by hand")
 
     s = sub.add_parser("init")
     s.add_argument("--project")
@@ -3077,7 +3222,7 @@ def dispatch(a):
             if not (a.name and a.backend):
                 raise Fail("setup target needs --name and --backend")
             return setup_target(a.name, a.backend, a.bucket, a.host, a.path, a.layout, a.default)
-        return setup_step(a.step, a.target, a.yes, a.zone_id, a.confirmed, a.team, a.aud)
+        return setup_step(a.step, a.target, a.yes, a.zone_id, a.confirmed, a.team, a.aud, a.email, a.account, a.how)
     if a.cmd == "signin":
         return signin(a.target, a.ttl, a.show)
     if a.cmd == "viewer":
