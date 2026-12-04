@@ -1,0 +1,309 @@
+"""The bundled artefacts.py script, end to end against the `dir` backend (a folder stands in for the bucket)."""
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parent.parent / "src" / "scripts" / "artefacts.py"
+spec = importlib.util.spec_from_file_location("artefacts", SCRIPT)
+art = importlib.util.module_from_spec(spec)
+sys.modules["artefacts"] = art  # @dataclass looks its module up while the class is built
+spec.loader.exec_module(art)
+
+GIT_ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+           "GIT_COMMITTER_EMAIL": "t@t"}
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True,
+                          env=GIT_ENV).stdout.strip()
+
+
+def commit(repo, msg="change"):
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", msg)
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "remote", "add", "origin", "git@github.com:Acme/Widget-App.git")
+    bucket = tmp_path / "bucket"
+    monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(tmp_path / "user" / "artefacts.yaml"))
+    monkeypatch.setenv("SDLC_AGENT", "test")
+    monkeypatch.setenv("SDLC_ARTEFACTS_THUMBS", "0")  # no headless Chrome in unit tests
+    art.setup_target("local", "dir", None, None, str(bucket), None, True)
+    r = art.Repo(repo)
+    art.init(r, None, None, None)
+    return r, bucket
+
+
+def cli(r, *args):
+    return art.main(["-C", str(r.root), *args])
+
+
+def test_init_names_the_project_from_the_remote_once(env):
+    r, _ = env
+    cfg = r.config()
+    assert (cfg["project"], cfg["group"]) == ("widget-app", "acme")
+    with pytest.raises(art.Fail, match="relocate"):
+        art.init(r, "other", None, None)
+
+
+def test_publish_refuses_uncommitted_then_publishes_and_is_idempotent(env):
+    r, bucket = env
+    art.new(r, "design", None, "md", "Design notes")
+    with pytest.raises(art.Fail, match="not committed"):
+        art.publish(r, "design")
+    commit(r.root, "add design")
+
+    res = art.publish(r, "design")
+    assert res["action"] == "published" and res["address"] == "acme/widget-app/design"
+    c = res["commit"]
+    assert (bucket / "acme/widget-app/design/index.html").read_text().count("Design notes") >= 1
+    assert (bucket / "acme/widget-app/design/index.md").exists()  # raw markdown beside the html
+    assert (bucket / f"_v/acme/widget-app/design/{c}/index.html").exists()
+    assert (bucket / "_viewer/app.js").exists()
+    assert b'data-index="_/index.json"' in (bucket / "index.html").read_bytes()  # / lists the groups
+    for node in ("", "acme", "acme/widget-app", "acme/widget-app/design"):
+        assert (bucket / node / "_" / "index.html").exists(), node
+        assert (bucket / node / "_" / "index.json").exists(), node
+    root = json.loads((bucket / "_/index.json").read_text())
+    assert root["children"]["acme"]["kind"] == "node"
+    proj = json.loads((bucket / "acme/widget-app/_/index.json").read_text())
+    assert proj["children"]["design"]["current"] == c
+
+    assert art.publish(r, "design")["action"] == "unchanged"
+    assert len([e for e in r.log() if e["action"] == "publish"]) == 1
+
+
+def test_dirty_source_is_refused(env):
+    r, _ = env
+    art.new(r, "notes", None, "md", None)
+    commit(r.root)
+    (r.dir / "notes" / "index.md").write_text("# changed\n")
+    with pytest.raises(art.Fail, match="uncommitted changes"):
+        art.publish(r, "notes")
+
+
+def test_every_version_is_kept_and_rollback_restores_one(env):
+    r, bucket = env
+    art.new(r, "doc", None, "md", "Doc")
+    commit(r.root, "v1")
+    v1 = art.publish(r, "doc")["commit"]
+    (r.dir / "doc" / "index.md").write_text("# Doc\n\nsecond\n")
+    (r.dir / "doc" / "extra.md").write_text("# extra\n")
+    commit(r.root, "v2")
+    v2 = art.publish(r, "doc")["commit"]
+
+    meta = art.versions(r, "doc")
+    assert [v["commit"] for v in meta["versions"]] == [v1, v2]
+    assert meta["versions"][1]["subject"] == "v2"
+    assert (bucket / f"_v/acme/widget-app/doc/{v1}/index.html").exists()
+    assert (bucket / "acme/widget-app/doc/extra.html").exists()
+
+    res = art.rollback(r, "doc", v1[:7])
+    assert res["commit"] == v1
+    assert "second" not in (bucket / "acme/widget-app/doc/index.md").read_text()
+    assert not (bucket / "acme/widget-app/doc/extra.md").exists()  # files only v2 had are gone from current
+    assert (bucket / f"_v/acme/widget-app/doc/{v2}/extra.md").exists()  # …but kept in its version
+    assert art.versions(r, "doc")["current"] == v1
+
+
+def test_unpublish_removes_current_and_keeps_versions(env):
+    r, bucket = env
+    art.new(r, "gone", None, "md", None)
+    commit(r.root)
+    c = art.publish(r, "gone")["commit"]
+    res = art.unpublish(r, "gone")
+    assert res["kept_versions"] == 1
+    assert not (bucket / "acme/widget-app/gone/index.html").exists()
+    assert (bucket / f"_v/acme/widget-app/gone/{c}/index.html").exists()
+    node = json.loads((bucket / "acme/widget-app/_/index.json").read_text())
+    assert node["children"]["gone"]["unpublished"] is True
+    assert art.status(r)[0]["published"] == "unpublished"
+    assert art.publish(r, "gone")["action"] == "published"  # publishing again brings it back
+
+
+def test_feature_artefacts_are_prefixed_and_symlinked_from_the_feature_dir(env):
+    r, _ = env
+    (r.root / "changes" / "123-PLAYER").mkdir(parents=True)
+    res = art.new(r, "design", "123", "md", None)
+    assert res["id"] == "123-design"
+    link = r.root / "changes/123-PLAYER/artefacts/design"
+    assert link.is_symlink() and (link / "index.md").exists()
+    assert os.readlink(link) == "../../../artefacts/123-design"
+
+    link.unlink()
+    assert art.link(r) == {"123-design": str(link)}  # link repairs it
+    assert link.is_symlink()
+
+
+def test_layouts_and_reserved_names():
+    assert art.address("{group}/{project}/{id}", {"group": "g", "project": "p", "id": "x"}) == "g/p/x"
+    assert art.address("{project}/{feature}/{id}", {"project": "p", "feature": "123", "id": "x"}) == "p/123/x"
+    with pytest.raises(art.Fail, match="needs feature"):
+        art.address("{project}/{feature}/{id}", {"project": "p", "id": "x"})
+    with pytest.raises(art.Fail, match="unknown placeholders"):
+        art.address("{nope}/{id}", {"id": "x"})
+    with pytest.raises(art.Fail, match="reserved"):
+        art.address("_v/{id}", {"id": "x"})
+
+
+def test_viewer_stub_points_at_the_root_from_any_depth():
+    assert b'data-root="../"' in art.stub_html("")
+    assert b'src="../../../../_viewer/app.js?v=' in art.stub_html("g/p/x")
+    root_page = art.stub_html("", at_root_page=True)
+    assert b'data-root="./"' in root_page and b'data-index="_/index.json"' in root_page
+
+
+def test_pdf_and_single_html_sources(env):
+    r, bucket = env
+    (r.dir / "spec.pdf").write_bytes(b"%PDF-1.4 fake\n")
+    (r.dir / "page.html").write_text("<!doctype html><p>hi</p>\n")
+    cfg = r.config()
+    cfg["artefacts"]["spec"] = {"title": "Spec", "source": "artefacts/spec.pdf"}
+    cfg["artefacts"]["page"] = {"title": "Page", "source": "artefacts/page.html"}
+    art.save_yaml(r.config_path, cfg)
+    commit(r.root)
+    art.publish(r, "spec")
+    art.publish(r, "page")
+    assert (bucket / "acme/widget-app/spec/spec.pdf").exists()
+    assert b"<embed" in (bucket / "acme/widget-app/spec/index.html").read_bytes()
+    assert (bucket / "acme/widget-app/page/index.html").read_text() == "<!doctype html><p>hi</p>\n"
+
+
+def test_status_reports_behind_after_a_new_commit(env):
+    r, _ = env
+    art.new(r, "s", None, "md", None)
+    commit(r.root)
+    assert art.status(r)[0]["published"] == "never"
+    art.publish(r, "s")
+    assert art.status(r)[0]["published"].startswith("current")
+    (r.dir / "s" / "index.md").write_text("# new\n")
+    commit(r.root)
+    assert art.status(r)[0]["published"].startswith("behind")
+
+
+def test_setup_status_for_a_folder_target_is_complete(env):
+    st = art.setup_status(None)
+    assert st["target"] == "local" and st["complete"] is True
+
+
+def test_setup_status_without_any_target_says_what_to_do(tmp_path, monkeypatch):
+    monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(tmp_path / "none.yaml"))
+    st = art.setup_status(None)
+    assert st["complete"] is False and "setup target" in st["next"]
+
+
+def test_cli_json_errors_and_exit_codes(env, capsys):
+    r, _ = env
+    assert cli(r, "--json", "publish", "nope") == 1
+    assert json.loads(capsys.readouterr().out)["ok"] is False
+    assert cli(r, "--json", "status") == 0
+
+
+def test_workspace_child_uses_the_workspace_ledger(tmp_path, monkeypatch):
+    ws = tmp_path / "ws"
+    child = ws / "repo" / "app" / "x"
+    child.mkdir(parents=True)
+    git(ws, "init", "-q")
+    git(child, "init", "-q")
+    (ws / "workspace.yaml").write_text("repos: []\n")
+    assert art.ledger_root(child) == ws.resolve() or art.ledger_root(child) == ws
+
+
+def test_dir_target_with_a_host_gives_http_urls(tmp_path, monkeypatch):
+    monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(tmp_path / "u.yaml"))
+    t = art.setup_target("local", "dir", None, "localhost:8799", str(tmp_path / "b"), None, True)
+    assert t["base_url"] == "http://localhost:8799"
+    assert art.url_for(t, "g/p/x", viewer=True) == "http://localhost:8799/g/p/x/_/"
+
+
+@pytest.mark.parametrize("status,headers,body,ok", [
+    (302, {"Location": "https://team.cloudflareaccess.com/cdn-cgi/access/login/x"}, b"", True),
+    (403, {"cf-access-domain": "artefacts.example.com"}, b"", True),
+    (403, {"Server": "cloudflare"}, b"error code: 1010\n", False),  # a bot block is NOT Access
+    (404, {"Server": "cloudflare"}, b"<title>Not Found</title>", False),
+    (200, {}, b"<!doctype html>", False),
+])
+def test_access_check_only_trusts_access_itself(monkeypatch, status, headers, body, ok):
+    monkeypatch.setattr(art, "http_probe", lambda url: (status, headers, body))
+    good, detail = art.access_check("https://artefacts.example.com")
+    assert good is ok
+    if not ok:
+        assert "OPEN" in detail
+
+
+def test_index_check(monkeypatch):
+    monkeypatch.setattr(art, "http_probe", lambda url: (200, {}, b"<p>sdlc index ok</p>"))
+    assert art.index_check("https://h")[0] is True
+    monkeypatch.setattr(art, "http_probe", lambda url: (404, {}, b"Not Found"))
+    assert art.index_check("https://h")[0] is False
+    monkeypatch.setattr(art, "http_probe", lambda url: (302, {"Location": "https://t.cloudflareaccess.com/"}, b""))
+    assert art.index_check("https://h")[0] is None
+
+
+def test_signed_links_round_trip_and_ttl():
+    tok = art.mint("k", "g/p/x", 3600)
+    assert tok.count(".") == 1
+    assert art.parse_ttl("7d") == 7 * 86400 and art.parse_ttl("12h") == 43200
+    with pytest.raises(art.Fail):
+        art.parse_ttl("soon")
+
+
+def test_key_is_kept_outside_the_config(tmp_path, monkeypatch):
+    monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(tmp_path / "u.yaml"))
+    where = art.store_key("t", "s3cret")
+    assert art.load_key("t") == "s3cret" and oct(Path(where).stat().st_mode & 0o777) == "0o600"
+    assert not (tmp_path / "u.yaml").exists()
+
+
+@pytest.mark.skipif(not __import__("shutil").which("node"), reason="node not installed")
+def test_worker_serves_only_signed_requests(tmp_path):
+    worker = SCRIPT.parent / "artefacts_worker" / "index.js"
+    mod = tmp_path / "w.mjs"
+    mod.write_text(worker.read_text())
+    out = subprocess.run(["node", str(Path(__file__).parent / "worker_check.mjs"), str(mod), "K",
+                          art.mint("K", "", 3600), art.mint("K", "g/p/x", 3600)],
+                         capture_output=True, text=True, check=True).stdout
+    r = json.loads(out)
+    assert r["anon_root"] == 401 and r["anon_probe"] == 200 and r["nokey"] == 401
+    assert r["auth_all"] == [302, "/"] and r["all_root"] == 200 and r["all_y"] == 200 and r["bad"] == 401
+    assert r["scoped_loc"] == "/g/p/x/" and r["scoped_x"] == 200 and r["scoped_version"] == 200
+    assert r["scoped_viewer"] == 200 and r["scoped_y"] == 401 and r["scoped_root"] == 401
+    assert r["redirect"] == 301 and r["missing"] == 404
+
+
+def test_thumbnails_types_and_backfill(env, monkeypatch):
+    r, bucket = env
+    art.new(r, "doc", None, "md", "Doc")
+    commit(r.root, "v1")
+    v1 = art.publish(r, "doc")["commit"]  # thumbnails off: published without one
+    proj = json.loads((bucket / "acme/widget-app/_/index.json").read_text())
+    assert proj["children"]["doc"]["type"] == "md" and proj["children"]["doc"]["source"] == "artefacts/doc/index.md"
+    assert proj["children"]["doc"]["thumb"] is None
+
+    monkeypatch.setattr(art, "make_thumbnail", lambda files, kind: b"PNG-" + kind.encode())
+    meta = json.loads((bucket / "acme/widget-app/doc/_/index.json").read_text())
+    meta.pop("source")  # as if published by an older version of the script
+    (bucket / "acme/widget-app/doc/_/index.json").write_text(json.dumps(meta))
+    res = art.publish(r, "doc")
+    assert res["action"] == "unchanged" and res["added"] == "thumbnail"
+    assert (bucket / f"acme/widget-app/doc/_/thumbs/{v1}.png").read_bytes() == b"PNG-md"
+
+    (r.dir / "doc" / "index.md").write_text("# Doc\n\nv2\n")
+    commit(r.root, "v2")
+    v2 = art.publish(r, "doc")["commit"]
+    proj = json.loads((bucket / "acme/widget-app/_/index.json").read_text())
+    assert proj["children"]["doc"]["thumb"] == f"acme/widget-app/doc/_/thumbs/{v2}.png"
+    art.rollback(r, "doc", v1)
+    proj = json.loads((bucket / "acme/widget-app/_/index.json").read_text())
+    assert proj["children"]["doc"]["thumb"] == f"acme/widget-app/doc/_/thumbs/{v1}.png"

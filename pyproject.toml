@@ -1,0 +1,40 @@
+[project]
+name = "sdlc"
+version = "0.1.0"
+description = "johnoscott's SDLC as an installable skill pack for Claude Code, OpenAI Codex, Cursor and Google Antigravity"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "click>=8.1.0",
+    "pyyaml>=6.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "ruff>=0.1.0",
+    "markdown-it-py>=3",   # the bundled artefacts.py script's own dependency, for its tests
+]
+
+[project.scripts]
+sdlc = "sdlc.cli:cli"
+
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["sdlc"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_functions = ["test_*"]
