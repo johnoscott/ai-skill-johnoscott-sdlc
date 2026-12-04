@@ -1930,7 +1930,9 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
         save_yaml(repo.config_path, cfg)
     if meta.get("current") and meta.get("sha256") == digest and not meta.get("unpublished"):
         if dry_run:
-            return {**result, "action": "would-move" if moved else ("would-retag" if retag else "unchanged")}
+            redate = meta.get("made") != made or meta.get("created") != born
+            return {**result, "action": "would-move" if moved else ("would-retag" if retag else
+                                                                    ("would-redate" if redate else "unchanged"))}
         if moved or retag or not meta.get("location") or meta.get("made") != made or meta.get("created") != born:
             # the same content, somewhere new: no new version; the record and the folder pages follow it
             at = now()
@@ -2046,8 +2048,16 @@ def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_
             if same and here and sorted(e.get("tags") or []) != tags_of(art) and ("tags" in e or tags_of(art)):
                 here = False  # only its tags changed: the record is updated, no new version
             if (changed_only or dry_run) and same and here:
-                rows.append({"id": aid, "action": "unchanged", "source": location})
-                continue
+                # the content is the same: only the record's dates (when made, when created) may be out of step
+                b = backend(tcfg)
+                meta = read_json(b, node_key(address_of(repo, cfg, art, aid, tcfg))) or {}
+                stale = meta.get("made") != commit_date(repo.root, _commit) or meta.get("created") != created_of(repo, art, location)
+                if not stale:
+                    rows.append({"id": aid, "action": "unchanged", "source": location})
+                    continue
+                if dry_run:
+                    rows.append({"id": aid, "action": "would-redate", "source": location, "files": 0, "size": 0})
+                    continue
             if dry_run:
                 errs = []
                 if not same:
@@ -2066,7 +2076,7 @@ def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_
         except Fail as exc:
             failed += 1
             rows.append({"id": aid, "action": "failed", "error": str(exc).splitlines()[0]})
-    todo = [r for r in rows if r["action"] in ("would-publish", "would-move", "would-retag")]
+    todo = [r for r in rows if r["action"] in ("would-publish", "would-move", "would-retag", "would-redate")]
     out = {"artefacts": rows, "failed": failed,
            "counts": {a: sum(1 for r in rows if r["action"] == a) for a in dict.fromkeys(r["action"] for r in rows)}}
     if dry_run and any(r["action"] == "blocked" for r in rows):

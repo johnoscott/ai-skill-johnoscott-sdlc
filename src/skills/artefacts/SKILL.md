@@ -196,8 +196,9 @@ Each row's `action`:
 - **On a real run:** `published` (a new version), `moved` (same content, new folder: no version),
   `retagged` (only its tags changed: no version), `unchanged`, `failed` (with the `error`; a page that
   isn't self-contained fails here), or `skipped (unpublished)`.
-- **On a dry run:** `would-publish`, `would-move`, `would-retag`, `unchanged`, or `blocked` (not
-  self-contained, with its `errors`). The totals under `to_publish` leave out the blocked ones.
+- **On a dry run:** `would-publish`, `would-move`, `would-retag`, `would-redate` (only its created or
+  made date differs from the record: no version), `unchanged`, or `blocked` (not self-contained, with its
+  `errors`). The totals under `to_publish` leave out the blocked ones.
 
 **Before the first bulk publish, run `publish --all --dry-run`** and show the user its list and the
 totals (artefacts, files, bytes): with retention on, everything published is kept for good. Offer the
@@ -223,6 +224,8 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
 - Each viewer page lists **everything below it, nested by the repo's folders** (where each artefact's files
   live now), with search over the whole subtree. It has four views: Thumbnails, List, Carousel and
   **Timeline**. Thumbnails and Timeline use the window's full width.
+  The grid and List show each artefact's **created** date (else when it was first made) and sort by it,
+  newest first; the publish time follows as "published …" (its own column in the List).
   The List view is flat, so a **folder bar** above it walks the tree: where you are (All / changes / …)
   and the folders one level down with their counts. A folder narrows the list to everything inside it;
   one with its own page (a feature or project) also links there (↗). A link can open a folder: `?in=`. The view is remembered per browser, and a link can pick one: `…/_/?view=timeline&dir=v`.

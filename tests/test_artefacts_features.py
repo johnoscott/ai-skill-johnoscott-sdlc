@@ -804,3 +804,21 @@ def test_viewer_updates_the_viewer_pages_only(deck):
     assert json.loads((bucket / "_viewer/version.json").read_text())["sha256"] == res["sha256"]
     assert art.viewer()["action"] == "unchanged"
     assert sorted(p.name for p in bucket.iterdir()) == ["_viewer"]  # nothing else written
+
+
+def test_dry_run_reports_a_created_date_change(deck):
+    r, bucket = deck
+    art.adopt(r, [], None, True, False)
+    commit(r.root, "adopt")
+    art.publish(fresh(r), "i531-pages")
+    assert art.publish(fresh(r), "i531-pages", dry_run=True)["action"] == "unchanged"
+    assert {x["action"] for x in art.publish_many(fresh(r), True, dry_run=True)["artefacts"]} <= {"unchanged", "would-publish"}
+    cfg = r.config()
+    cfg["artefacts"]["i531-pages"]["created"] = "2020-01-02T00:00:00Z"
+    art.save_yaml(r.config_path, cfg)
+    commit(r.root, "redate")
+    assert art.publish(fresh(r), "i531-pages", dry_run=True)["action"] == "would-redate"
+    rows = {x["id"]: x["action"] for x in art.publish_many(fresh(r), True, dry_run=True)["artefacts"]}
+    assert rows["i531-pages"] == "would-redate"
+    art.publish_many(fresh(r), True)
+    assert art.publish(fresh(r), "i531-pages", dry_run=True)["action"] == "unchanged"

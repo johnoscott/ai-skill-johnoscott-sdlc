@@ -152,15 +152,20 @@
     document.title = `${node.title || "Artefacts"} · Artefacts`;
 
     // Sorting: every list heading sorts (click again to reverse); cards in a folder follow it too. Remembered.
-    const SORT_KEY = "sdlc-artefacts-sort";
+    const SORT_KEY = "sdlc-artefacts-sort-v2";  // v2: the default became Created
+    // the date an artefact is known by: when it was created (else first made); the publish time comes second
+    const bornOf = (c) => c.created || c.made || c.updated || "";
+    const day = (t) => (t || "").slice(0, 10);
+    const dated = (c) => ` · ${when(bornOf(c))}` + (c.updated && day(c.updated) !== day(bornOf(c)) ? ` · published ${when(c.updated)}` : "");
     const COLS = {
       name: { label: "Name", val: (r) => (r.c.title || r.name).toLowerCase(), first: "asc" },
       folder: { label: "Folder", val: (r) => r.folder.toLowerCase(), first: "desc" },
       file: { label: "File", val: (r) => (r.c.source ? r.c.source.split("/").pop() : "").toLowerCase(), first: "asc" },
       current: { label: "Current", val: (r) => r.c.unpublished ? "" : (r.c.current || ""), first: "asc" },
-      updated: { label: "Updated", val: (r) => r.c.updated || "", first: "desc" },
+      created: { label: "Created", val: (r) => bornOf(r.c), first: "desc" },
+      updated: { label: "Published", val: (r) => r.c.updated || "", first: "desc" },
     };
-    let sort = (() => { try { const v = JSON.parse(localStorage.getItem(SORT_KEY)); if (v && COLS[v.col]) return v; } catch { /* none */ } return { col: "updated", dir: "desc" }; })();
+    let sort = (() => { try { const v = JSON.parse(localStorage.getItem(SORT_KEY)); if (v && COLS[v.col]) return v; } catch { /* none */ } return { col: "created", dir: "desc" }; })();
     const sorted = (list) => {
       const f = COLS[sort.col].val, k = sort.dir === "asc" ? 1 : -1;
       return [...list].sort((a, b) => k * f(a).localeCompare(f(b), undefined, { numeric: true }));
@@ -178,7 +183,7 @@
       el("div", { class: "meta" },
         el("strong", {}, r.c.title || r.name),
         el("div", { class: "line" }, suffix(r.c), tag(r.c)),
-        el("div", { class: "line muted" }, current(r.c), ` · ${when(r.c.updated)}`)));
+        el("div", { class: "line muted" }, current(r.c), dated(r.c))));
     const dirHead = (s) => el("summary", {},
       icon(TYPES.folder, 18),
       s.href ? el("a", { href: s.href, class: "dname", title: "Open this folder's own page" }, s.label) : el("span", { class: "dname" }, s.label),
@@ -242,14 +247,15 @@
       const { at, ok } = resolveIn();
       const inRows = ok.length ? allRows(at) : rows;
       return [folderBar(at, ok), el("table", { class: "list" },
-      el("thead", {}, el("tr", {}, el("th", {}, ""), ...["name", "folder", "file", "current", "updated"].map(heading))),
+      el("thead", {}, el("tr", {}, el("th", {}, ""), ...["name", "folder", "file", "current", "created", "updated"].map(heading))),
       el("tbody", {}, sorted(inRows).map((r) => el("tr", { class: r.c.unpublished ? "gone" : "" },
         el("td", { class: "ico" }, picture(r.c, "tiny")),
         el("td", {}, el("a", { href: href(r) }, r.c.title || r.name), tag(r.c)),
         el("td", { class: "folder-col" }, r.folder ? el("span", { class: "muted", title: r.folder }, r.folder) : ""),
         el("td", {}, suffix(r.c)),
         el("td", {}, current(r.c)),
-        el("td", {}, when(r.c.updated))))))];
+        el("td", {}, when(bornOf(r.c))),
+        el("td", { class: "muted" }, when(r.c.updated))))))];
     };
 
     // Carousel: one artefact at a time, live in a frame (the page, or a PDF itself), in tree order, with a strip.
@@ -280,7 +286,7 @@
           el("div", {}, r.folder ? el("span", { class: "muted" }, `${r.folder} / `) : null,
             el("a", { href: href(r) }, el("strong", {}, c.title || r.name)), " ", suffix(c), tag(c)),
           el("div", { class: "navs" },
-            el("span", { class: "muted" }, current(c), ` · ${when(c.updated)}`),
+            el("span", { class: "muted" }, current(c), dated(c)),
             arrow(-1, "Previous (←)", "‹"),
             el("span", { class: "pos" }, `${pos + 1} / ${flat.length}`),
             arrow(1, "Next (→)", "›"))),
