@@ -54,6 +54,15 @@ Setup is safe to repeat: every step checks first and only acts on what is missin
      to the Worker as a secret, and checks that the domain refuses requests without a signed link. Nothing
      is done in the Cloudflare dashboard. **Never call a target private while this step fails.** Then
      run `SCRIPT signin`: it opens a sign-in link in the user's browser (it never prints it unless asked).
+   - **sso** (optional, recommended): sign in with **Cloudflare Access** instead of signed links, on any
+     device, with an emailed one-time code. `SCRIPT setup sso` prints the dashboard steps. The user does
+     them, because the policy holds their email address, which we never send anywhere:
+     - an Access application on the whole hostname, allowing their email;
+     - a second one on the path `_share`, set to Bypass, so share links still work.
+     Then `SCRIPT setup sso --team <team>.cloudflareaccess.com --aud <AUD tag> --yes` redeploys the Worker
+     to accept Access's sign-in, and checks two things: the site sends you to the team's sign-in, and
+     `/_share/` reaches the Worker. The Worker verifies Access's token itself (RS256, the team's keys,
+     this application's AUD, not expired), so nothing gets past it some other way.
    - **retention**: explain before asking that the lock keeps every version under `_v/` forever. Once
      it's on, no version can be deleted or overwritten until the rule is removed in the dashboard.
      Nothing ever expires, with or without it.
@@ -269,10 +278,16 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
 
 ## 5. Sign-in and sharing
 
-- `SCRIPT signin [--ttl 30d]` opens a sign-in link for the whole target in the user's browser (a cookie
-  keeps them signed in until it expires).
+- **With Cloudflare Access** (`setup sso` done): just open the site on any device and sign in with the
+  emailed code; Access keeps the browser signed in for the session duration set on the application.
+  `SCRIPT signin` simply opens the site. To let someone else in for good, add their email to the Access
+  policy in the dashboard.
+- **Without it:** `SCRIPT signin [--ttl 30d]` opens a sign-in link for the whole target in the user's
+  browser (a cookie keeps them signed in until it expires). On another machine, the user prints one in their
+  own terminal (`signin --print`) and opens it there.
 - `SCRIPT --json share <id> [--ttl 7d]` makes a link to **one artefact** (its current page, its versions
-  and its viewer) that expires. Give the user the link and the expiry. Anyone holding it can read that
+  and its viewer) that expires. Behind Access, it's under `/_share/`, which Access lets through, and the
+  Worker serves only that artefact there. Give the user the link and the expiry. Anyone holding it can read that
   artefact until then, so only make one when asked, and suggest the shortest useful `--ttl`.
 - Every link is revoked at once by rotating the key: delete it from the keychain and run `setup access --yes`.
 
@@ -282,8 +297,8 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   `artefacts.yaml` or the user config (`~/.config/sdlc/artefacts.yaml`).
 - **Outward-facing setup actions need the user's yes every time**: creating a bucket, attaching a
   domain, adding a lock, and the smoke test.
-- A published URL needs a signed link. Don't describe it as public, never print a `signin` link, and
-  make `share` links only when asked.
+- A published URL needs a sign-in (Cloudflare Access) or a signed link. Don't describe it as public,
+  never print a `signin` link, and make `share` links only when asked.
 - **Publish only self-contained artefacts.** When `check` or the dry run reports errors, fix the page,
   with `vendor` or by hand. Never get round a check: don't drop files from an artefact, edit a page's
   references to hide them, or add an unpinned URL's version by guessing.

@@ -308,3 +308,42 @@ def test_thumbnails_types_and_backfill(env, monkeypatch):
     art.rollback(r, "doc", v1)
     proj = json.loads((bucket / "acme/widget-app/_/index.json").read_text())
     assert proj["children"]["doc"]["thumb"] == f"acme/widget-app/doc/_/thumbs/{v1}.png"
+
+
+@pytest.mark.skipif(not __import__("shutil").which("node"), reason="node not installed")
+def test_worker_accepts_cloudflare_access_and_share_links(tmp_path):
+    worker = SCRIPT.parent / "artefacts_worker" / "index.js"
+    mod = tmp_path / "w.mjs"
+    mod.write_text(worker.read_text())
+    out = subprocess.run(["node", str(Path(__file__).parent / "worker_access_check.mjs"), str(mod), "K",
+                          art.mint("K", "g/p/x", 3600)], capture_output=True, text=True, check=True).stdout
+    r = json.loads(out)
+    assert r["anon"] == 401
+    assert r["access_root"] == 200 and r["access_y"] == 200 and r["access_cookie"] == 200
+    assert r["wrong_aud"] == 401 and r["expired"] == 401 and r["forged"] == 401 and r["wrong_iss"] == 401
+    assert r["certs_fetched"] == 1  # cached
+    assert r["share_set"] == [302, "/_share/g/p/x/", True]
+    assert r["share_x"] == 200 and r["share_x_body"] == "x" and r["share_viewer"] == 200
+    assert r["share_y"] == 401 and r["share_main"] == 401 and r["share_anon"] == 401 and r["share_bad"] == 401
+
+
+def test_share_links_go_through_share_path_behind_access(tmp_path, monkeypatch):
+    monkeypatch.setattr(art, "load_key", lambda name: "K")
+    t = {"backend": "cloudflare-r2", "base_url": "https://a.example.com"}
+    assert "/_auth?t=" in art.signed_link("x", t, "g/p/x", "7d")["url"]
+    t["sso"] = {"team": "acme.cloudflareaccess.com", "aud": "a" * 64}
+    assert art.signed_link("x", t, "g/p/x", "7d")["url"].startswith("https://a.example.com/_share/g/p/x/?t=")
+
+
+def test_setup_sso_explains_then_validates(tmp_path, monkeypatch):
+    monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(tmp_path / "u.yaml"))
+    art.save_yaml(tmp_path / "u.yaml", {"default": "x", "targets": {"x": {
+        "backend": "cloudflare-r2", "bucket": "b", "host": "a.example.com", "base_url": "https://a.example.com"}}})
+    monkeypatch.setattr(art, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "logged in", ""))
+    monkeypatch.setattr(art, "wrangler_logged_in", lambda: True, raising=False)
+    shown = art.setup_sso("x", art.load_yaml(tmp_path / "u.yaml")["targets"]["x"], {}, None, None, False, None)
+    assert not shown["ok"] and "Bypass" in shown["how"] and "a.example.com" in shown["how"]
+    with pytest.raises(art.Fail):
+        art.setup_sso("x", {"host": "h", "bucket": "b"}, {}, "acme", "not-hex", False, None)
+    plan = art.setup_sso("x", {"host": "h", "bucket": "b"}, {}, "acme", "A" * 64, False, None)
+    assert "ACCESS_TEAM=acme.cloudflareaccess.com" in plan["would_run"]

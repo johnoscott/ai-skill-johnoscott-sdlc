@@ -2632,13 +2632,23 @@ def signed_link(tname: str, tcfg: dict, scope: str, ttl: str, nxt: str | None = 
     if not key:
         raise Fail(f"no signing key for {tname} on this machine — run `setup access` (it makes one)")
     seconds = parse_ttl(ttl)
-    q = urllib.parse.urlencode({"t": mint(key, scope, seconds), **({"next": nxt} if nxt else {})})
     expires = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=seconds)).strftime("%Y-%m-%d %H:%M UTC")
-    return {"url": f"{tcfg['base_url'].rstrip('/')}/_auth?{q}", "scope": scope or "(everything)", "expires": expires}
+    base = tcfg["base_url"].rstrip("/")
+    if tcfg.get("sso") and nxt is None:
+        # behind Cloudflare Access: a share link goes through /_share (Access lets it through; the Worker checks it)
+        q = urllib.parse.urlencode({"t": mint(key, scope, seconds)})
+        return {"url": f"{base}/_share/{scope + '/' if scope else ''}?{q}", "scope": scope or "(everything)", "expires": expires}
+    q = urllib.parse.urlencode({"t": mint(key, scope, seconds), **({"next": nxt} if nxt else {})})
+    return {"url": f"{base}/_auth?{q}", "scope": scope or "(everything)", "expires": expires}
 
 
 def signin(target: str | None, ttl: str, show: bool) -> dict:
     name, t, _ = _target_cfg(target)
+    if t.get("sso"):  # Cloudflare Access: the site itself asks you to sign in; there's no link to make
+        if sys.platform == "darwin" and not show:
+            subprocess.run(["open", t["base_url"]], check=False)
+            return {"opened": t["base_url"], "sign_in": "Cloudflare Access (an emailed one-time code)"}
+        return {"url": t["base_url"], "sign_in": "Cloudflare Access: open it and sign in"}
     link = signed_link(name, t, "", ttl, "/")
     if sys.platform == "darwin" and not show:
         subprocess.run(["open", link["url"]], check=False)
@@ -2658,8 +2668,9 @@ def worker_name(bucket: str) -> str:
     return "sdlc-artefacts-" + re.sub(r"[^a-z0-9-]", "-", bucket.lower())
 
 
-def deploy_index_worker(bucket: str, host: str, zone_name: str) -> str:
-    """Deploy the Worker that serves the bucket on its hostname (folder URLs → index.html)."""
+def deploy_index_worker(bucket: str, host: str, zone_name: str, sso: dict | None = None) -> str:
+    """Deploy the Worker that serves the bucket on its hostname (folder URLs → index.html). With `sso`
+    (Cloudflare Access's team domain and the application's AUD), it also accepts Access's sign-in."""
     with tempfile.TemporaryDirectory() as tmp:
         shutil.copy(WORKER_SRC, Path(tmp) / "index.js")
         (Path(tmp) / "wrangler.json").write_text(json.dumps({
@@ -2667,6 +2678,7 @@ def deploy_index_worker(bucket: str, host: str, zone_name: str) -> str:
             "workers_dev": False, "preview_urls": False,
             "routes": [{"pattern": f"{host}/*", "zone_name": zone_name}],
             "r2_buckets": [{"binding": "BUCKET", "bucket_name": bucket}],
+            **({"vars": {"ACCESS_TEAM": sso["team"], "ACCESS_AUD": sso["aud"]}} if sso else {}),
         }, indent=1))
         run("wrangler", "deploy", "--config", str(Path(tmp) / "wrangler.json"), cwd=Path(tmp))
     return worker_name(bucket)
@@ -2689,7 +2701,7 @@ def index_check(base_url: str) -> tuple[bool | None, str]:
 
 
 def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None,
-               confirmed: bool = False) -> dict:
+               confirmed: bool = False, team: str | None = None, aud: str | None = None) -> dict:
     if step == "status":
         return setup_status(target)
     name, t, ucfg = _target_cfg(target)
@@ -2750,7 +2762,7 @@ def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None
         b = backend(t)
         if b.get(INDEX_PROBE) is None:
             b.put(INDEX_PROBE, b"<!doctype html><p>" + INDEX_MARK + b"</p>\n", "text/html; charset=utf-8")
-        deploy_index_worker(bucket, host, zone_name)
+        deploy_index_worker(bucket, host, zone_name, t.get("sso"))
         for _ in range(10):  # a new route takes a few seconds to reach the edge
             ok, detail = index_check(t["base_url"])
             if ok is not False:
@@ -2780,7 +2792,7 @@ def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None
         if not key:
             key = secrets.token_urlsafe(32)
             where = store_key(name, key)
-        deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]))
+        deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), t.get("sso"))
         proc = subprocess.run(["wrangler", "secret", "put", "SIGNING_KEY", "--name", worker_name(bucket)],
                               input=key, text=True, capture_output=True, cwd=user_config_path().parent)
         if proc.returncode != 0:
@@ -2795,6 +2807,8 @@ def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None
         _mark(ucfg, name, step, ok)
         return {"step": step, "ok": ok, "detail": detail + (f"; signing key kept in {where}" if where else ""),
                 "next": "sign in with `signin` (opens a link in your browser)" if ok else None}
+    if step == "sso":
+        return setup_sso(name, t, ucfg, team, aud, yes, zone)
     if step == "retention":
         locks = r2_locks(bucket)
         if "_v/" in locks and "ndefinite" in locks:
@@ -2828,6 +2842,75 @@ def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None
 
 
 SETUP_ORDER = ("login", "bucket", "domain", "index", "access", "retention", "smoke")
+
+# Cloudflare Access (optional, after `access`): the owner signs in with Cloudflare's own sign-in (an emailed
+# one-time code) on any device, instead of a signed link. The Access application is made by the owner in the
+# Cloudflare dashboard (it holds their email, so we never send it); this step wires the Worker to it and checks.
+SSO_STEPS = """In the Cloudflare dashboard (one.dash.cloudflare.com), Zero Trust:
+  1. Settings → Authentication → Login methods: One-time PIN is there by default. Note your team domain
+     (Settings → Custom Pages, e.g. <team>.cloudflareaccess.com).
+  2. Access → Applications → Add an application → Self-hosted:
+       name: artefacts; session duration: 1 month
+       public hostname: {host}  (path empty: the whole site)
+       policy "owner": Action Allow, Include → Emails → your email address
+     Save, then open the application and copy its Application Audience (AUD) tag.
+  3. Add a second Self-hosted application:
+       name: artefacts share links; public hostname: {host}, path: _share
+       policy "share links": Action Bypass, Include → Everyone
+     (share links are still checked by the Worker: a signed, expiring token for one artefact)
+Then: artefacts.py setup sso --team <team>.cloudflareaccess.com --aud <AUD tag> --yes"""
+
+
+def setup_sso(name: str, t: dict, ucfg: dict, team: str | None, aud: str | None, yes: bool, zone: str | None) -> dict:
+    host, bucket = t["host"], t["bucket"]
+    if not (team and aud):
+        current = t.get("sso")
+        return {"step": "sso", "ok": bool(current), "detail": (f"wired to {current['team']}" if current else "not set up"),
+                "how": SSO_STEPS.format(host=host), "next": "do the dashboard steps, then re-run with --team, --aud and --yes"}
+    team = team.strip().lower().removeprefix("https://").rstrip("/")
+    if "." not in team:
+        team += ".cloudflareaccess.com"
+    if not re.fullmatch(r"[a-z0-9-]+\.cloudflareaccess\.com", team):
+        raise Fail(f"--team {team!r}: use your team domain, like myteam.cloudflareaccess.com")
+    aud = aud.strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", aud):
+        raise Fail("--aud: the application's Audience (AUD) tag, 64 hex characters, from its Overview page")
+    if not yes:
+        return {"step": "sso", "ok": False, "would_run": f"wrangler deploy Worker {worker_name(bucket)} with "
+                f"ACCESS_TEAM={team} and ACCESS_AUD set (it then accepts Access's sign-in; share links move to /_share/)",
+                "next": "confirm, then re-run with --yes"}
+    sso = {"team": team, "aud": aud}
+    deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), sso)
+    t["sso"] = sso
+    save_yaml(user_config_path(), ucfg)
+    ok, detail = sso_check(t["base_url"], team)
+    _mark(ucfg, name, "sso", ok)
+    return {"step": "sso", "ok": ok, "detail": detail,
+            "next": "open the site and sign in (`signin` opens it)" if ok else "check the dashboard steps (`setup sso`)"}
+
+
+def sso_check(base_url: str, team: str) -> tuple[bool, str]:
+    """Access in front of the site (a redirect to the team's sign-in), and /_share let through to the Worker."""
+    base = base_url.rstrip("/")
+    msgs, ok = [], True
+    for _ in range(10):
+        status, headers, _body = http_probe(base + "/_/")
+        loc = {k.lower(): v for k, v in headers.items()}.get("location", "")
+        if status in (301, 302, 303, 307, 308) and team in loc:
+            break
+        time.sleep(3)
+    else:
+        ok = False
+        msgs.append(f"{base}/ answered {status} without sending you to {team}: is the Access application saved?")
+    status, headers, _body = http_probe(base + "/_share/")
+    if status == 401 and {k.lower(): v for k, v in headers.items()}.get("x-sdlc-auth") == "required":
+        msgs.append("share links reach the Worker")
+    else:
+        ok = False
+        msgs.append(f"{base}/_share/ answered {status}: add the Bypass application for path _share")
+    if ok:
+        msgs.insert(0, f"{base} asks for Cloudflare Access sign-in")
+    return ok, "; ".join(msgs)
 
 
 def serve(target: str | None, port: int | None) -> dict:
@@ -2876,7 +2959,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("setup")
-    s.add_argument("step", choices=["status", "target", *SETUP_ORDER])
+    s.add_argument("step", choices=["status", "target", *SETUP_ORDER, "sso"])
     s.add_argument("--target")
     s.add_argument("--yes", action="store_true", help="carry out the outward-facing action the step proposed")
     s.add_argument("--confirmed", action="store_true", help="index: the user saw the probe page in a browser")
@@ -2888,6 +2971,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--layout")
     s.add_argument("--zone-id")
     s.add_argument("--default", action="store_true")
+    s.add_argument("--team", help="sso: your Cloudflare Access team domain (<team>.cloudflareaccess.com)")
+    s.add_argument("--aud", help="sso: the Access application's Audience (AUD) tag")
 
     s = sub.add_parser("init")
     s.add_argument("--project")
@@ -2992,7 +3077,7 @@ def dispatch(a):
             if not (a.name and a.backend):
                 raise Fail("setup target needs --name and --backend")
             return setup_target(a.name, a.backend, a.bucket, a.host, a.path, a.layout, a.default)
-        return setup_step(a.step, a.target, a.yes, a.zone_id, a.confirmed)
+        return setup_step(a.step, a.target, a.yes, a.zone_id, a.confirmed, a.team, a.aud)
     if a.cmd == "signin":
         return signin(a.target, a.ttl, a.show)
     if a.cmd == "viewer":

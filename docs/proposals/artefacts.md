@@ -442,3 +442,26 @@ archived features):
     Esc in a fixed order.
 - chrome-headless-shell works as `SDLC_CHROME` with the current flags (checked: `--headless=new`,
   `--headless` and none all render).
+
+## Changed 2026-12-05: Cloudflare Access sign-in
+
+Signed links were awkward on a second machine: the key, or a link printed in a terminal, had to be carried
+across. Cloudflare Access adds its own sign-in in front of the hostname, so any device can sign in with an
+emailed one-time code.
+
+- **The owner makes two Access applications in the dashboard.** The first covers the whole hostname
+  (Allow: their email). The second covers the path `_share` (Bypass: everyone). We don't make them: the
+  policy holds the owner's email, and wrangler can't create them.
+- **`setup sso --team --aud --yes`** redeploys the Worker with `ACCESS_TEAM` and `ACCESS_AUD`. It then
+  checks that the site redirects to the team's sign-in and that `/_share/` reaches the Worker. The
+  result is kept as `sso` on the target, with a `verified.sso` date.
+- **The Worker checks Access's own token** (`Cf-Access-Jwt-Assertion`, or the `CF_Authorization`
+  cookie). It must be RS256, signed by one of the team's published keys (cached for an hour, refetched
+  for an unknown key id), for this AUD, from this team, and unexpired. A request that reaches the Worker
+  some other way is still refused.
+- **Share links move under `/_share/<scope>/?t=`.** The token is checked, kept in a cookie for `/_share`
+  only, and only its scope is served, from the bucket path without the prefix. Viewer pages link
+  relatively, so they work there.
+- **`signin` opens the site.** The signing key is still used for share links, and owner links keep working
+  where Access isn't set up.
+
