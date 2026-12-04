@@ -236,7 +236,9 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   - **Rows, then clusters.** Cards sit in rows either side of the axis, as many as fit the view's
     height (or width, vertically) at the chosen size, spread to fill it. A card takes the free row nearest the axis,
     the sides alternating, so close cards interleave. Only when every row is taken does a card join the
-    nearest cluster: a fanned stack with a count and its date span. Artefacts with the very same time
+    nearest cluster: a fanned stack with a count and its date span. With titles beside, a cluster also
+    lists its members' names (shortened) in the text area: as many as its height and width hold, in up
+    to three columns, then "+N more". Artefacts with the very same time
     always share a cluster. Clicking a cluster zooms in to spread it out, animated (as are Fit and
     `+` `−`; the wheel and pinch follow the hand directly, and Reduce Motion turns the animation off); one
     made at a single moment opens as a sheet of all of them.

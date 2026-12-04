@@ -639,6 +639,18 @@
             parts.push(el("div", { class: `tl-tick${tk.major ? " major" : ""}`, style: at(pos(tk.t), axis) }, el("span", {}, label)));
           }
         }
+        // A cluster's members by name, in the text beside its stack: as many lines as the card's height holds
+        // (the last saying how many more), each cut short with an ellipsis. Below or pictures-only: none.
+        const LINE = 15, HEAD = 42;
+        const names = (items) => {
+          if (tl.lay !== "beside") return null;
+          const lines = Math.floor((CARD.h - HEAD) / LINE), textW = CARD.w - Math.round(tl.size * 1.6) - 28;
+          const cols = Math.max(1, Math.min(3, Math.floor(textW / 120))), room = lines * cols;
+          if (room < 1) return null;
+          const shown = items.length > room ? items.slice(0, room - 1) : items;
+          return el("span", { class: "tl-names", style: `--cols:${cols}` }, ...shown.map((r) => el("span", {}, r.c.title || r.name)),
+            items.length > shown.length ? el("span", { class: "more" }, `+${items.length - shown.length} more`) : null);
+        };
         for (const cl of clusters) {
           const ts = cl.items.map(timeOf), lo = pos(Math.min(...ts)), hi = pos(Math.max(...ts));
           const up = cl.lane % 2 === 0, cs = H ? CARD.h : CARD.w, reach = OFF + (cl.lane >> 1) * PITCH;
@@ -664,7 +676,8 @@
               el("span", { class: "tl-stack" }, cl.items.slice(0, 3).reverse().map((r, k, arr) =>
                 el("span", { class: "tl-layer", style: `--k:${arr.length - 1 - k}` }, picture(r.c, "tl-pic")))),
               el("span", { class: "tl-count" }, String(n)),
-              el("span", { class: "tl-meta" }, el("strong", {}, `${n} artefacts`), el("span", { class: "muted" }, span(tMin, tMax)))));
+              el("span", { class: "tl-meta" }, el("strong", {}, `${n} artefacts`), el("span", { class: "muted" }, span(tMin, tMax)),
+                names(cl.items))));
           }
         }
         track.replaceChildren(...parts);
