@@ -205,7 +205,7 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   of a folder artefact included), so a repo's own index can link to the published pages.
 - Each viewer page lists **everything below it, nested by the repo's folders** (where each artefact's files
   live now), with search over the whole subtree. It has four views: Thumbnails, List, Carousel and
-  **Timeline**. The view is remembered per browser, and a link can pick one: `…/_/?view=timeline&dir=v`.
+  **Timeline**. Thumbnails and Timeline use the window's full width. The view is remembered per browser, and a link can pick one: `…/_/?view=timeline&dir=v`.
 - **The viewer's own pages** (`_viewer/`, shared by every index on a target) update on any publish.
   After a change to the viewer alone, `SCRIPT viewer [--target T] [--dry-run]` updates just those pages:
   no artefact, record or log is touched. It writes to the live site, so check with `--dry-run` first, and

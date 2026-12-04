@@ -175,7 +175,9 @@ body.tl-full-open { overflow: hidden; }
 .tl-view { position: relative; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card);
   cursor: grab; overscroll-behavior: contain; touch-action: none; user-select: none; }
 .tl-view { height: 70vh; }  /* until fitHeight sizes it to the rest of the window */
-body.tl-wide main { max-width: none; }
+body.tl-wide main, body.wide main { max-width: none; }
+/* thumbnails across the full width: columns stretch to share it (auto-fill keeps a lone card one column wide) */
+body.wide .cards { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 .tl.full .tl-view { flex: 1; height: auto; }
 .tl-view.dragging { cursor: grabbing; }
 .tl-view:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

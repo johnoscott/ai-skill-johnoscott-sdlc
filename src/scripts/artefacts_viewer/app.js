@@ -731,7 +731,8 @@
     const show = (v = view) => {
       view = v;
       setView(v);
-      document.body.classList.toggle("tl-wide", v === "timeline");  // the timeline uses the window's full width
+      document.body.classList.toggle("tl-wide", v === "timeline");  // the timeline uses the whole page
+      document.body.classList.toggle("wide", v === "timeline" || v === "grid");  // so do the thumbnails: full width
       const ws = words();
       rows = all.filter((r) => ws.every((w) => matches(r, w)));
       const counts = new Map();
