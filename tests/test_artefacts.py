@@ -39,6 +39,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(tmp_path / "user" / "artefacts.yaml"))
     monkeypatch.setenv("SDLC_AGENT", "test")
     monkeypatch.setenv("SDLC_ARTEFACTS_THUMBS", "0")  # no headless Chrome in unit tests
+    monkeypatch.setenv("SDLC_ARTEFACTS_RUNTIME", "0")  # nor the page-load check (its own tests turn it on)
     art.setup_target("local", "dir", None, None, str(bucket), None, True)
     r = art.Repo(repo)
     art.init(r, None, None, None)

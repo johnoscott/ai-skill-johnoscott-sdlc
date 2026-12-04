@@ -8,7 +8,9 @@ Read-only. It looks at four things and turns each problem into a recommendation:
    runs hooks in parallel, so the hook's de-dupe can race), and skill names a vendor already uses.
 3. **Repo**: whether it is a git repo, whether it is a workspace root, a workspace child or neither,
    and which skills can actually run given the scripts and files that are present.
-4. **Tools**: ``git``, ``gh`` (authenticated), and a ``python3`` new enough for the hook.
+4. **Board**: when the repo has ``board/``, that it passes the board script's checks, that ``board/out/`` is
+   current, and that no in-progress milestone has gone stale.
+5. **Tools**: ``git``, ``gh`` (authenticated), and a ``python3`` new enough for the hook.
 """
 
 from __future__ import annotations
@@ -309,6 +311,56 @@ def _check_listed(report: Report, ws: Path, project: Path) -> None:
                    f"Add a repos: entry for {project.relative_to(ws)}")
 
 
+# ----------------------------------------------------------------- board
+
+STALE_DAYS = 7
+
+
+def _board_module():
+    import importlib.util
+    import sys
+
+    path = render.SRC / "scripts" / "board.py"
+    spec = importlib.util.spec_from_file_location("sdlc_board_script", path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def check_board(report: Report, project: Path, run=subprocess.run, now=None) -> None:
+    import datetime as dt
+
+    sec = "Board"
+    project = project.resolve()
+    ledger = project if (project / "workspace.yaml").is_file() else (workspace_above(project) or project)
+    if not (ledger / "board" / "README.md").is_file():
+        return
+    board = _board_module()
+    now = now or dt.datetime.now(dt.timezone.utc)
+    data, tracks, problems = board.load(ledger, now)
+    if problems:
+        for prob in problems:
+            report.add(sec, ERROR, prob)
+        return
+    report.add(sec, OK, f"board/ passes its checks: {len(tracks)} tracks, "
+               f"{sum(len(t['milestones']) for t in tracks)} milestones")
+    fresh = {"board.html": board.render_html(data, tracks, now, board.source_name(ledger)),
+             "STATUS.md": board.render_status(data, tracks, now)}
+    for name, text in fresh.items():
+        f = ledger / "board" / "out" / name
+        if not f.is_file() or not board._same(f.read_text(encoding="utf-8"), text):
+            report.add(sec, WARN, f"board/out/{name} is out of date", "Run the board skill's `board.py render`")
+    for t in tracks:
+        if not any(m["status"] == "now" for m in t["milestones"]):
+            continue
+        last = _git(ledger, "log", "-1", "--format=%cI", "--", f"board/{t['file']}", run=run)
+        when = board.parse_time(last) if last else None
+        if when and (now - when).days > STALE_DAYS:
+            report.add(sec, WARN, f"{t['slug']} has a milestone in progress, but board/{t['file']} hasn't changed in "
+                       f"{(now - when).days} days", "Move it, or note why it's still running")
+
+
 # ----------------------------------------------------------------- tools
 
 
@@ -363,6 +415,7 @@ def diagnose(project: Path, home: Path, *, which: Callable | None = None, run: C
     if installs:
         check_conflicts(report, installs, project, home)
     check_repo(report, project, installs, run=run)
+    check_board(report, project, run=run)
     check_tools(report, installs, which=which, run=run)
     return report
 

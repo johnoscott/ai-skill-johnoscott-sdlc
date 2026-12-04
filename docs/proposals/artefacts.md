@@ -336,3 +336,103 @@ the target is configured, and the credentials work (`wrangler whoami`).
 5. **What's the default layout?** `{project}/{id}`, or `{group}/{project}/{id}` from the start,
    which costs nothing now and allows per-client Access policies later?
 6. **What should the bucket and hostname be called?** e.g. `artefacts` and `artefacts.<your-domain>`.
+
+## Changed 2026-12-04: pages in feature folders, nested index pages
+
+Built from deck-factory's request (its `changes/000-INDEX/ARTEFACTS.*`, 68 pages across current and
+archived features):
+
+- **`adopt`** registers pages where they live in `changes/NNN-*/` (no copy, no starter): by path, from an
+  index file, or every feature (`--all-features`). Safe to repeat. A folder holding `index.html` or more
+  than one page is one artefact; any other page is one, with the files it links to.
+- **Identity, not location.** An adopted artefact is the feature's issue (`-iM-` in the folder name),
+  else its leading token, plus the path inside the feature. Archive moves and renumbers are found again
+  (by identity, else git's renames); the address never changes, and a move is recorded (`moves`, a
+  `move` log entry), not a new version. `000-*` folders are never features; two committed copies fail.
+- **Symlinks** are followed only to committed files in the same repo. What a page then lacks (a file
+  outside its folder, or not committed) is an error from `check` (see self-contained artefacts below),
+  and publishing refuses it.
+- **`publish --all | --changed [--dry-run]`**: one at a time, non-zero only on a real failure. The dry run
+  lists files and bytes, for the owner's yes before a first bulk publish (retention keeps everything).
+- **`--dry-run --preview`**: the same publish into a temporary folder, served on localhost until stopped
+  (then deleted), so the owner sees the pages and index before saying yes. The target, the registry and
+  the log are untouched; links between artefacts use the real target's layout.
+- **Self-contained artefacts** (the owner's rule, after deck-factory's pages loaded the app's stylesheet
+  and icons from a nested repo): anything of ours a page depends on is a snapshot copied into it; pinned
+  third-party URLs are allowed with a warning. `check` finds what leaves an artefact, from the markup and
+  by loading each page in headless Chrome (its own requests only, from Chrome's net log, with outside
+  hosts unresolvable). `publish` refuses errors, and the dry run marks them `blocked`. `vendor` copies
+  the files in from their repo at a pinned commit (default: the last one on or before the page's own)
+  into `_deps/<repo>@<sha>/` and rewrites the references. A missing file is an error, never a fallback.
+  - **What counts as a load.** A URL that appears only in a script counts only if the loaded page
+    requests it. Namespace URIs (`http://www.w3.org/…`) and `preconnect`/`dns-prefetch` hints never
+    count. Imports resolve from the importing module's folder.
+  - **A file artefact's files** also include committed files beside the page that its scripts name by a
+    bare path, and those the loaded page fetches.
+  - **Folders scripts build paths from.** For a prefix like `ROOT = '../../repo/app/dozable/'`, only the
+    subfolders the scripts name below it, plus what the page load fetched, are copied. A whole repo is
+    refused (its root, `Package.swift`, `package.json`, `.github/`, …). Source code is never copied
+    unless fetched. Over 5 MB needs `--allow-large`.
+  - **Bundles and stray strings.** Strings in bundles already inside the artefact (`vendor/`, `lib/`,
+    `*.min.js`) aren't read. A path that only a script mentions and that exists nowhere is a warning.
+  - **Moved pages.** A page that was moved (archived) resolves its `../` paths from where git says it
+    was first added.
+  - **Unpinnable outside URLs** (Google Fonts) are fetched with what their CSS names into
+    `_deps/web/<host>/…`. URL, fetch time and sha256 are recorded.
+  - **npm** (`--npm REF=PKG@X.Y.Z[/file]`): taken from a `node_modules` copy at exactly that version,
+    else the registry with its integrity hash checked. The module and its relative imports go into
+    `_deps/npm/<pkg>@<ver>/`. Another package imported is an error.
+  - `vendor` takes several pages per call. Everything it pins is recorded in `_deps/snapshot.json`.
+- **A folder named outright** (`adopt …/artefacts/02-show`) is one folder artefact even when its pages
+  sit in subfolders (the rounds of a study). Its generated entry lists every page by subfolder, in
+  natural order, with titles; `.md` notes are rendered beside themselves. Pages inside a folder artefact
+  are never registered on their own. Ids leave out a leading `artefacts/` (`i666-01-stations`).
+- **`urls`**: URL and viewer by id and by repo path.
+- **Tags** (`tags:` per artefact; `tag`, `tags`, `adopt --tag`, `--tag` filters): kept in each record
+  and folder summary. A tag change is a `retag`, not a version. The viewer shows chips, a tag bar per
+  folder page and `#tag` search, kept in `?q=` so a filtered view can be linked.
+- **The viewer's index pages nest**: every artefact below a node, placed by `location` (where its files
+  live now), in collapsible folders; the list view gains a Folder column; search covers the subtree.
+- **`created` per artefact**, kept in `artefacts.yaml` so it survives moves, rewrites and republishing.
+  - Set by `adopt` from git (the first commit that added the files, `--follow` for a file, the earliest
+    commit under a folder) and by `new` (now). `publish` fills in a missing one (not on a dry run).
+  - `created <id> [DATE] [--auto]` shows, sets or recomputes it. DATE is ISO 8601: a date stays a date;
+    a time without a zone is UTC.
+  - It goes into each record and folder summary beside `made`; a change updates the record with no new
+    version.
+- **`viewer`** updates a target's `_viewer/` pages alone (compared by their hash; `--dry-run` says
+  whether it would), for a viewer-only change, with no publish.
+- **A Timeline view**, the fourth after Thumbnails, List and Carousel. Artefacts are placed by `created`,
+  or by `made` (the current version's commit date) with a toggle (`?by=made`). Both are kept in each
+  record, version and folder summary, and backfilled on the next publish with no new version.
+  - It takes the whole page: a one-line heading, then the timeline to the window's edges.
+  - Card layouts (title beside, the default, with 220 to 320px for the text and no divider; title below;
+    pictures only) and a thumbnail-size slider (28 to 220px, default 44),
+    remembered and linkable (`?lay=`, `?size=`). The card's size comes from these; the rows from the
+    card's size (as many as fit, spread to fill), so a smaller size means more rows and narrower cards.
+  - A calendar behind the cards, after the company projects' town timeline (month and year lines "in
+    three strengths, as on the ground"): year, month, week and day lines, alternate months shaded, and
+    the names along the edge. Hour ticks on the axis only once days are wide.
+  - Zooms by click (a cluster, Fit, `+` `−`) glide over 0.42s: the scale on a log curve and the middle
+    time together, ease in-out, the layout redrawn each frame; a wheel stops a glide; Reduce Motion
+    jumps straight there.
+  - Rows each side of the axis. A card takes the free
+    row nearest the axis, sides alternating, so close cards interleave; a cluster forms only when every
+    row is taken (a fanned stack, a count and a span). A click zooms in, and a cluster made at one
+    moment opens as a sheet. Identical times always share a cluster. The fit is kept on resize until
+    the user zooms.
+  - Empty stretches longer than about five cards collapse into a marked break showing their length. Its
+    length on screen is fixed, and the scale for fitting is found by bisection, since breaks make length
+    non-linear in scale.
+  - Horizontal: the wheel and pinch zoom around the pointer; drag, a sideways swipe or Shift + wheel
+    pans. Vertical swaps the wheel's roles (the wheel pans along time; sideways, Shift + wheel or pinch
+    zooms), so it scrolls like a page. Drag pans in both, and a click opens on release only if the
+    pointer didn't travel.
+  - Clicking a card opens a full-page preview: ← → step through time, and Esc closes the preview, then
+    the sheet, then full screen.
+  - Horizontal or vertical, remembered; `?view=timeline&dir=v` in a link.
+  - Lessons taken from the company projects' timelines: time breaks for bursty history, visible when
+    time is distorted; wheel-zoom and drag-pan; click on release; overlays above the expanded view; and
+    Esc in a fixed order.
+- chrome-headless-shell works as `SDLC_CHROME` with the current flags (checked: `--headless=new`,
+  `--headless` and none all render).

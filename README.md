@@ -42,6 +42,8 @@ commands for anything wrong, and exits 1 on an error. `-q` shows only the proble
 - **Repo.** Whether the repo is a git repo, a workspace root, a workspace child (and listed in
   `workspace.yaml`) or neither. It also lists which skills can actually run given the `Scripts/`
   and files present at the ledger root.
+- **Board.** When the ledger root has `board/`: it passes the board's checks, `board/out/` matches a
+  fresh render, and no in-progress milestone's track file has sat unchanged for over 7 days.
 - **Tools.** `git`, an authenticated `gh`, and Python 3.9+ when a hook is installed.
 
 ### As a Claude Code plugin (namespaced skills)
@@ -113,6 +115,38 @@ All are **manual-only**: `disable-model-invocation: true` (Claude, Cursor) and
 them on its own. Antigravity has no equivalent flag; it may pick a skill up from its
 description.
 
+Two more skills carry their own scripts (`src/scripts/`, bundled by the `scripts:` frontmatter key)
+and may be picked up from what the user asks:
+
+- **`artefacts`** publishes committed pages, documents and PDFs to the user's own bucket, every
+  version kept, private behind signed links (`docs/proposals/artefacts.md`). `artefacts.py` also:
+  - **`adopt`** registers pages where they already live in feature folders, following archive moves
+    and renumbers without changing their address. A folder of pages, or a folder named outright (a
+    study with its rounds), is one artefact.
+  - **`check`** tests that an artefact is self-contained: from its markup, and by loading each page in
+    headless Chrome to catch what its scripts fetch. `publish` refuses what fails.
+  - **`vendor`** makes a page self-contained. It snapshots what the page loads from outside: our files
+    from their repo at a pinned commit, unpinnable web fonts, and npm modules at an exact version. These
+    go into `_deps/` beside the page, and the references are rewritten.
+  - **`publish --all|--changed [--dry-run] [--preview]`** publishes in batches. The preview serves a
+    throwaway copy on localhost.
+  - **`tag`** adds tags, and the viewer's `#tag` search and tag bar filter by them.
+  - The viewer's folder pages nest everything below them by the repo's folders. Four views: Thumbnails,
+    List, Carousel, and a zoomable **Timeline**. The timeline places artefacts by when they were created
+    (kept as `created` in `artefacts.yaml`, from git or set with `created <id> <date>`) over a calendar
+    of years, months, weeks and days, using the whole page. A size slider and three card layouts (title
+    below, title beside, pictures only) trade detail for how many fit. It interleaves close thumbnails
+    in rows that fill the window,
+    clustering only when the rows are full, shortens empty stretches, opens a full-page preview on click
+    (Esc to close), and runs horizontally or vertically.
+- **`board`** keeps the work-tracks board: each stream of work is a track (`board/<slug>.md`) of
+  milestones that are done, in progress or planned, named by address (`motion/M2`). `board.py`
+  checks the rules (times only from a record, only done has an end, …), makes every edit without
+  disturbing the file, links milestones to features (`feature: 123`, `feature-done 123` on ship),
+  runs only trusted tracks' `checks:`, and renders `board/out/board.html` and `STATUS.md`. The page
+  is published as an artefact. `/loop /sdlc:board tick` runs it on a schedule in Claude Code
+  (`docs/proposals/board.md`).
+
 The `loop-*` skills carry `references/LOOP-PROCESS.md` and `references/WHY-LOOPS-STOP-AND-HOW-TO-FIX.md`.
 A workspace's own `process/LOOP-PROCESS.md` still wins when present.
 
@@ -122,6 +156,7 @@ A workspace's own `process/LOOP-PROCESS.md` still wins when present.
 src/                          ← THE SOURCE. Edit here.
   skills/<name>/SKILL.md        vendor-neutral skill: frontmatter + templated body
   shared/*.md                   docs bundled into skills (frontmatter `bundle:`)
+  scripts/                      helpers copied into skills/<name>/scripts/ (frontmatter `scripts:`)
   hooks/log_history.py          the Stop hook (stdlib-only, Python 3.9+, all four vendors)
 sdlc/                         ← the build + install tool (UV + Click)
   vendors.py                    every vendor fact: prefixes, paths, hook-config shapes

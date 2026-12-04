@@ -67,50 +67,127 @@
 
   // Grid (thumbnails) or list, remembered per browser.
   const VIEW_KEY = "sdlc-artefacts-view";
-  const VIEWS = ["grid", "list", "carousel"];
-  const getView = () => { try { const v = localStorage.getItem(VIEW_KEY); return VIEWS.includes(v) ? v : "grid"; } catch { return "grid"; } };
+  const VIEWS = ["grid", "list", "carousel", "timeline"];
+  const URLQ = new URLSearchParams(location.search);  // ?view=timeline&dir=v: a link can pick the view
+  const getView = () => {
+    if (VIEWS.includes(URLQ.get("view"))) return URLQ.get("view");
+    try { const v = localStorage.getItem(VIEW_KEY); return VIEWS.includes(v) ? v : "grid"; } catch { return "grid"; }
+  };
   const setView = (v) => { try { localStorage.setItem(VIEW_KEY, v); } catch { /* private mode */ } };
 
-  function renderNode(node) {
-    const kids = Object.entries(node.children || {}).sort((a, b) => (b[1].updated || "").localeCompare(a[1].updated || ""));
-    // Search: this page's items only, by title, name, file, feature or commit.
-    let q = "";
-    const hay = ([name, c]) => [c.title, name, c.source, c.feature && `feature ${c.feature}`, c.current, c.type]
-      .filter(Boolean).join(" ").toLowerCase();
-    const shown = () => {
-      const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-      return kids.filter((k) => words.every((w) => hay(k).includes(w)));
+  // Everything below a node, nested: the artefacts here and in every folder node beneath it (their index.json
+  // fetched), each placed by where its files live in the repo (`location`), so the page mirrors the repo's
+  // folders even when the bucket keeps every artefact flat under its project. An artefact's own address never
+  // changes when its files move; only where it shows here does.
+  const locDirs = (c) => {
+    let loc = c.location;
+    if (!loc && c.source) loc = c.source.startsWith("artefacts/") ? c.source.split("/").slice(0, 2).join("/") : c.source;
+    return loc ? loc.split("/").slice(0, -1).map((label) => ({ label })) : [];
+  };
+  async function collect(node, trail = []) {
+    const rows = [], subs = [];
+    for (const [name, c] of Object.entries(node.children || {})) {
+      const bpath = node.path ? `${node.path}/${name}` : name;
+      if (c.kind === "artefact") {
+        const dirs = [...trail, ...locDirs(c)];
+        rows.push({ name, c, bpath, dirs, folder: dirs.map((d) => d.label).join("/") });
+      } else {
+        subs.push(fetch(at(bpath, "_", "index.json"), { cache: "no-store" })
+          .then((r) => r.ok ? r.json() : null)
+          .then((sub) => sub ? collect(sub, [...trail, { label: c.title || name, href: viewerOf(bpath) }]) : [])
+          .catch(() => []));
+      }
+    }
+    return rows.concat(...(await Promise.all(subs)));
+  }
+  function tree(rows) {
+    const root = { label: "", dirs: new Map(), items: [] };
+    for (const r of rows) {
+      let t = root;
+      for (const d of r.dirs) {
+        const k = `${d.label}\u0000${d.href || ""}`;
+        if (!t.dirs.has(k)) t.dirs.set(k, { label: d.label, href: d.href, dirs: new Map(), items: [] });
+        t = t.dirs.get(k);
+      }
+      t.items.push(r);
+    }
+    const squash = (t) => {  // a folder that only holds one folder reads as one line: changes / 000-ARCHIVED
+      for (const s of t.dirs.values()) {
+        while (!s.items.length && s.dirs.size === 1) {
+          const [only] = s.dirs.values();
+          s.label = `${s.label} / ${only.label}`; s.href = s.href || only.href; s.dirs = only.dirs; s.items = only.items;
+        }
+        squash(s);
+      }
     };
-    let folders = [], items = [];
-    const href = (name) => viewerOf(node.path ? `${node.path}/${name}` : name);
+    squash(root);
+    return root;
+  }
+  const count = (t) => t.items.length + [...t.dirs.values()].reduce((n, s) => n + count(s), 0);
+  // folders newest first (feature numbers count down; 000-ARCHIVED after the current ones)
+  const dirsOf = (t) => [...t.dirs.values()].sort((a, b) => b.label.localeCompare(a.label, undefined, { numeric: true }));
+
+  async function renderNode(node) {
+    const all = await collect(node);
+    let q = new URLSearchParams(location.search).get("q") || "";
+    const tagsOf = (c) => Array.isArray(c.tags) ? c.tags : [];
+    const hay = (r) => [r.c.title, r.name, r.c.source, r.c.location, r.folder, r.c.feature && `feature ${r.c.feature}`,
+      r.c.current, r.c.type, ...tagsOf(r.c)].filter(Boolean).join(" ").toLowerCase();
+    // a word "#name" (or "tag:name") must be one of the artefact's tags; any other word is searched for anywhere
+    const matches = (r, w) => {
+      const m = /^(?:#|tag:)(.+)$/.exec(w);
+      return m ? tagsOf(r.c).includes(m[1]) : hay(r).includes(w);
+    };
+    const words = () => q.toLowerCase().split(/\s+/).filter(Boolean);
+    const tagOn = (t) => words().includes(`#${t}`) || words().includes(`tag:${t}`);
+    const toggleTag = (t) => {
+      const ws = words().filter((w) => w !== `#${t}` && w !== `tag:${t}`);
+      q = (tagOn(t) ? ws : [...ws, `#${t}`]).join(" ");
+      search.value = q;
+      pos = 0;
+      show();
+    };
+    let rows = [], t = tree([]), flat = [];
     const current = (c) => c.unpublished ? "unpublished" : el("code", {}, (c.current || "—").slice(0, 7));
     document.title = `${node.title || "Artefacts"} · Artefacts`;
 
-    const grid = () => [
-      folders.length ? el("div", { class: "folders" }, folders.map(([name, c]) =>
-        el("a", { class: "folder", href: href(name) }, icon(TYPES.folder, 30),
-          el("span", {}, el("strong", {}, c.title || name), el("span", { class: "muted" }, `updated ${when(c.updated)}`))))) : null,
-      items.length ? el("div", { class: "cards" }, items.map(([name, c]) =>
-        el("a", { class: `card${c.unpublished ? " gone" : ""}`, href: href(name) },
-          picture(c),
-          el("div", { class: "meta" },
-            el("strong", {}, c.title || name),
-            el("div", { class: "line" }, suffix(c), c.feature ? el("span", { class: "tag" }, `feature ${c.feature}`) : null),
-            el("div", { class: "line muted" }, current(c), ` · ${when(c.updated)}`))))) : null];
-
-    // List view: every column heading sorts (click again to reverse). Remembered per browser.
+    // Sorting: every list heading sorts (click again to reverse); cards in a folder follow it too. Remembered.
     const SORT_KEY = "sdlc-artefacts-sort";
     const COLS = {
-      name: { label: "Name", val: ([n, c]) => (c.title || n).toLowerCase(), first: "asc" },
-      file: { label: "File", val: ([, c]) => (c.source ? c.source.split("/").pop() : "").toLowerCase(), first: "asc" },
-      current: { label: "Current", val: ([, c]) => c.unpublished ? "" : (c.current || ""), first: "asc" },
-      updated: { label: "Updated", val: ([, c]) => c.updated || "", first: "desc" },
+      name: { label: "Name", val: (r) => (r.c.title || r.name).toLowerCase(), first: "asc" },
+      folder: { label: "Folder", val: (r) => r.folder.toLowerCase(), first: "desc" },
+      file: { label: "File", val: (r) => (r.c.source ? r.c.source.split("/").pop() : "").toLowerCase(), first: "asc" },
+      current: { label: "Current", val: (r) => r.c.unpublished ? "" : (r.c.current || ""), first: "asc" },
+      updated: { label: "Updated", val: (r) => r.c.updated || "", first: "desc" },
     };
     let sort = (() => { try { const v = JSON.parse(localStorage.getItem(SORT_KEY)); if (v && COLS[v.col]) return v; } catch { /* none */ } return { col: "updated", dir: "desc" }; })();
-    const sorted = (rows) => {
+    const sorted = (list) => {
       const f = COLS[sort.col].val, k = sort.dir === "asc" ? 1 : -1;
-      return [...rows].sort((a, b) => k * f(a).localeCompare(f(b), undefined, { numeric: true }));
+      return [...list].sort((a, b) => k * f(a).localeCompare(f(b), undefined, { numeric: true }));
     };
+    const walk = (tt) => [...sorted(tt.items), ...dirsOf(tt).flatMap(walk)];  // tree order
+    const href = (r) => viewerOf(r.bpath);
+    const tagChip = (t) => el("span", { class: `tag t${tagOn(t) ? " on" : ""}`, role: "button", tabindex: "0",
+      title: tagOn(t) ? `Stop filtering by #${t}` : `Show only #${t}`,
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); toggleTag(t); },
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleTag(t); } } }, `#${t}`);
+    const tag = (c) => [c.feature ? el("span", { class: "tag" }, `feature ${c.feature}`) : null, ...tagsOf(c).map(tagChip)];
+
+    const card = (r) => el("a", { class: `card${r.c.unpublished ? " gone" : ""}`, href: href(r) },
+      picture(r.c),
+      el("div", { class: "meta" },
+        el("strong", {}, r.c.title || r.name),
+        el("div", { class: "line" }, suffix(r.c), tag(r.c)),
+        el("div", { class: "line muted" }, current(r.c), ` · ${when(r.c.updated)}`)));
+    const dirHead = (s) => el("summary", {},
+      icon(TYPES.folder, 18),
+      s.href ? el("a", { href: s.href, class: "dname", title: "Open this folder's own page" }, s.label) : el("span", { class: "dname" }, s.label),
+      el("span", { class: "n" }, String(count(s))));
+    const gridTree = (tt) => [
+      tt.items.length ? el("div", { class: "cards" }, sorted(tt.items).map(card)) : null,
+      ...dirsOf(tt).map((s) => el("details", { class: "dir", open: "" }, dirHead(s), el("div", { class: "dirbody" }, ...gridTree(s))))];
+    const grid = () => gridTree(t);
+
     const heading = (col) => {
       const on = sort.col === col;
       const arrow = on ? (sort.dir === "asc" ? "▲" : "▼") : "";
@@ -122,87 +199,572 @@
             show();
           } }, COLS[col].label, el("span", { class: "arrow", "aria-hidden": "true" }, arrow)));
     };
-    const list = () => folders.length + items.length === 0 ? null : el("table", { class: "list" },
-      el("thead", {}, el("tr", {}, el("th", {}, ""), ...["name", "file", "current", "updated"].map(heading))),
-      el("tbody", {}, [...sorted(folders), ...sorted(items)].map(([name, c]) => {
-        const isArt = c.kind === "artefact";
-        return el("tr", { class: c.unpublished ? "gone" : "" },
-          el("td", { class: "ico" }, isArt ? picture(c, "tiny") : icon(TYPES.folder, 22)),
-          el("td", {}, el("a", { href: href(name) }, c.title || name), c.feature ? el("span", { class: "tag" }, `feature ${c.feature}`) : null),
-          el("td", {}, isArt ? suffix(c) : el("span", { class: "muted" }, "folder")),
-          el("td", {}, isArt ? current(c) : ""),
-          el("td", {}, when(c.updated)));
-      })));
+    const list = () => el("table", { class: "list" },
+      el("thead", {}, el("tr", {}, el("th", {}, ""), ...["name", "folder", "file", "current", "updated"].map(heading))),
+      el("tbody", {}, sorted(rows).map((r) => el("tr", { class: r.c.unpublished ? "gone" : "" },
+        el("td", { class: "ico" }, picture(r.c, "tiny")),
+        el("td", {}, el("a", { href: href(r) }, r.c.title || r.name), tag(r.c)),
+        el("td", { class: "folder-col" }, r.folder ? el("span", { class: "muted", title: r.folder }, r.folder) : ""),
+        el("td", {}, suffix(r.c)),
+        el("td", {}, current(r.c)),
+        el("td", {}, when(r.c.updated))))));
 
-    // Carousel: one artefact at a time, live in a frame (the page, or a PDF itself), with a strip to jump.
+    // Carousel: one artefact at a time, live in a frame (the page, or a PDF itself), in tree order, with a strip.
     let pos = 0;
-    const liveUrl = (name, c) => {
-      const path = node.path ? `${node.path}/${name}` : name;
-      const file = c.type === "pdf" && c.source ? c.source.split("/").pop() : "";
-      return file ? at(path, file) : at(path) + "/";
+    const liveUrl = (r) => {
+      const file = r.c.type === "pdf" && r.c.source ? r.c.source.split("/").pop() : "";
+      return file ? at(r.bpath, file) : at(r.bpath) + "/";
     };
     const carousel = () => {
-      const tiles = grid()[0];  // folders stay as tiles above
-      if (!items.length) return [tiles];
-      pos = Math.min(Math.max(pos, 0), items.length - 1);
-      const [name, c] = items[pos];
-      const go = (d) => { pos = (pos + d + items.length) % items.length; show(); };
+      if (!flat.length) return [];
+      pos = Math.min(Math.max(pos, 0), flat.length - 1);
+      const r = flat[pos], c = r.c;
+      const go = (d) => { pos = (pos + d + flat.length) % flat.length; show(); };
       const arrow = (d, label, glyph) => el("button", { type: "button", class: "nav", title: label, "aria-label": label,
-        onclick: () => go(d), disabled: items.length < 2 }, glyph);
-      const strip = el("div", { class: "strip" }, items.map(([n, ci], i) =>
-        el("button", { type: "button", class: `pick${i === pos ? " on" : ""}`, title: ci.title || n,
-          "aria-label": `Show ${ci.title || n}`, onclick: () => { pos = i; show(); } }, picture(ci, "tiny"))));
+        onclick: () => go(d), disabled: flat.length < 2 }, glyph);
+      const strip = el("div", { class: "strip" }, flat.map((ri, i) =>
+        el("button", { type: "button", class: `pick${i === pos ? " on" : ""}`, title: [ri.folder, ri.c.title || ri.name].filter(Boolean).join(" / "),
+          "aria-label": `Show ${ri.c.title || ri.name}`, onclick: () => { pos = i; show(); } }, picture(ri.c, "tiny"))));
       requestAnimationFrame(() => {  // centre the chosen thumbnail in the strip, without scrolling the page
         const on = strip.querySelector(".on");
         if (on) strip.scrollLeft = on.offsetLeft - strip.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2;
       });
-      return [tiles, el("section", { class: "carousel" },
+      return [el("section", { class: "carousel" },
         c.unpublished
           ? el("div", { class: "slide gone" }, picture(c), el("p", { class: "muted" }, "Unpublished: every version is still kept."))
-          : el("iframe", { class: `slide${c.type === "pdf" ? " pdf" : ""}`, src: liveUrl(name, c), title: c.title || name }),
+          : el("iframe", { class: `slide${c.type === "pdf" ? " pdf" : ""}`, src: liveUrl(r), title: c.title || r.name }),
         el("div", { class: "caption" },
-          el("div", {}, el("a", { href: viewerOf(node.path ? `${node.path}/${name}` : name) }, el("strong", {}, c.title || name)),
-            " ", suffix(c), c.feature ? el("span", { class: "tag" }, `feature ${c.feature}`) : null),
+          el("div", {}, r.folder ? el("span", { class: "muted" }, `${r.folder} / `) : null,
+            el("a", { href: href(r) }, el("strong", {}, c.title || r.name)), " ", suffix(c), tag(c)),
           el("div", { class: "navs" },
-            el("span", { class: "muted" }, c.unpublished ? "unpublished" : el("code", {}, (c.current || "—").slice(0, 7)),
-              ` · ${when(c.updated)}`),
+            el("span", { class: "muted" }, current(c), ` · ${when(c.updated)}`),
             arrow(-1, "Previous (←)", "‹"),
-            el("span", { class: "pos" }, `${pos + 1} / ${items.length}`),
+            el("span", { class: "pos" }, `${pos + 1} / ${flat.length}`),
             arrow(1, "Next (→)", "›"))),
         strip)];
     };
     document.addEventListener("keydown", (e) => {
-      if (view !== "carousel" || !items.length || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+      if (view !== "carousel" || !flat.length || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         e.preventDefault();
-        pos = (pos + (e.key === "ArrowRight" ? 1 : -1) + items.length) % items.length;
+        pos = (pos + (e.key === "ArrowRight" ? 1 : -1) + flat.length) % flat.length;
         show();
       }
     });
 
+    // Timeline: every artefact on a zoomable time axis, placed by when its current version was made
+    // (`made`, else when it was published). Cards sit in two lanes either side of the axis; when they
+    // would overlap they merge into a cluster (a stack with a count and its date span). A cluster zooms
+    // in when clicked, or (made at the same moment) opens as a sheet. A card opens a full-page preview.
+    const TL_KEY = "sdlc-artefacts-timeline";
+    const tl = (() => { try { return { dir: "h", by: "created", ...JSON.parse(localStorage.getItem(TL_KEY) || "{}") }; } catch { return { dir: "h", by: "created" }; } })();
+    if (["h", "v"].includes(URLQ.get("dir"))) tl.dir = URLQ.get("dir");
+    if (["created", "made"].includes(URLQ.get("by"))) tl.by = URLQ.get("by");
+    // the cards: their layout (title below the thumbnail, beside it, or pictures only) and thumbnail height
+    const LAYS = { below: "Title below", beside: "Title beside", pic: "Pictures only" };
+    if (!(tl.lay in LAYS)) tl.lay = "beside";  // the default: small thumbnails, titles beside them
+    if (URLQ.get("lay") in LAYS) tl.lay = URLQ.get("lay");
+    const SIZE = [28, 220];
+    tl.size = Math.round(Math.min(SIZE[1], Math.max(SIZE[0], Number(URLQ.get("size")) || Number(tl.size) || 44)));
+    let tlScale = null, tlFitted = true, tlKey = "", tlFocus = null;  // px per ms (null: fit); what it was fitted to; a time to centre on
+    // placed by when each artefact was created (`created`), or by when its current version was made (`made`)
+    const timeOf = (r) => { const t = Date.parse((tl.by === "made" ? r.c.made : r.c.created || r.c.made) || r.c.updated || ""); return Number.isFinite(t) ? t : null; };
+    const MIN = 60e3, HOUR = 36e5, DAY = 864e5;
+    const tickUnits = [  // [step in ms, kind]: the first that leaves room between labels
+      [MIN, "m"], [5 * MIN, "m"], [15 * MIN, "m"], [HOUR, "h"], [3 * HOUR, "h"], [6 * HOUR, "h"], [12 * HOUR, "h"],
+      [DAY, "d"], [2 * DAY, "d"], [7 * DAY, "w"], [30 * DAY, "mo"], [91 * DAY, "q"], [365 * DAY, "y"], [5 * 365 * DAY, "y5"]];
+    function ticks(t0, t1, scale, room) {
+      const [step, kind] = tickUnits.find(([u]) => u * scale >= room) || tickUnits[tickUnits.length - 1];
+      const out = [], d = new Date(t0);
+      if (kind === "y" || kind === "y5") { d.setMonth(0, 1); d.setHours(0, 0, 0, 0); }
+      else if (kind === "mo" || kind === "q") { d.setDate(1); d.setHours(0, 0, 0, 0); if (kind === "q") d.setMonth(d.getMonth() - d.getMonth() % 3); }
+      else if (kind === "d" || kind === "w") { d.setHours(0, 0, 0, 0); if (kind === "w") d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); }
+      else { d.setTime(Math.floor(t0 / step) * step); }
+      let prevDay = "";
+      for (let guard = 0; d.getTime() <= t1 && guard < 600; guard++) {
+        const t = d.getTime();
+        if (t >= t0) {
+          const day = d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+          let label;
+          if (kind === "y" || kind === "y5") label = String(d.getFullYear());
+          else if (kind === "mo" || kind === "q") label = d.toLocaleDateString(undefined, { month: "short", year: "numeric" });
+          else if (kind === "d" || kind === "w") label = day;
+          else { const hm = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }); label = day !== prevDay ? `${day} ${hm}` : hm; prevDay = day; }
+          out.push({ t, label, major: kind === "m" || kind === "h" ? d.getHours() === 0 && d.getMinutes() === 0 : kind === "d" || kind === "w" ? d.getDate() === 1 : d.getMonth() === 0 });
+        }
+        if (kind === "y") d.setFullYear(d.getFullYear() + 1);
+        else if (kind === "y5") d.setFullYear(d.getFullYear() + 5);
+        else if (kind === "mo") d.setMonth(d.getMonth() + 1);
+        else if (kind === "q") d.setMonth(d.getMonth() + 3);
+        else if (kind === "d" || kind === "w") d.setDate(d.getDate() + step / DAY);
+        else d.setTime(t + step);
+      }
+      return out;
+    }
+    const span = (a, b) => {
+      const da = new Date(a), db = new Date(b);
+      const f = (x, o) => x.toLocaleString(undefined, o);
+      if (a === b) return f(da, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      if (da.toDateString() === db.toDateString())
+        return `${f(da, { day: "numeric", month: "short" })}, ${f(da, { hour: "2-digit", minute: "2-digit" })}–${f(db, { hour: "2-digit", minute: "2-digit" })}`;
+      return `${f(da, { day: "numeric", month: "short" })} – ${f(db, { day: "numeric", month: "short", year: da.getFullYear() === db.getFullYear() ? undefined : "numeric" })}`;
+    };
+
+    // The full-page preview: the artefact live in a frame over everything; ← → step through time; Esc closes.
+    let modal = null;
+    function closeModal() {
+      if (!modal) return;
+      if (modal.sheet) { const sh = modal.sheet; modal.node.remove(); modal = null; sh(); return; }  // back to the sheet it came from
+      modal.node.remove();
+      document.body.classList.remove("modal-open");
+      if (modal.back && modal.back.focus) modal.back.focus();
+      modal = null;
+    }
+    function openPreview(list, i, back, sheet) {
+      const r = list[i], c = r.c;
+      const step = (d) => openPreview(list, (i + d + list.length) % list.length, back, sheet);
+      const node = el("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": c.title || r.name },
+        el("div", { class: "modal-bar" },
+          el("div", { class: "modal-title" },
+            r.folder ? el("span", { class: "muted" }, `${r.folder} / `) : null,
+            el("strong", {}, c.title || r.name), " ", suffix(c),
+            el("span", { class: "muted" }, (c.created ? ` · created ${when(c.created)}` : "") + ` · changed ${when(c.made || c.updated)}`)),
+          el("div", { class: "navs" },
+            el("a", { href: href(r), class: "btn" }, "Versions"),
+            el("button", { type: "button", class: "nav", title: "Earlier (←)", "aria-label": "Earlier", onclick: () => step(-1), disabled: list.length < 2 }, "‹"),
+            el("span", { class: "pos" }, `${i + 1} / ${list.length}`),
+            el("button", { type: "button", class: "nav", title: "Later (→)", "aria-label": "Later", onclick: () => step(1), disabled: list.length < 2 }, "›"),
+            el("button", { type: "button", class: "nav close", title: "Close (Esc)", "aria-label": "Close", onclick: closeModal }, "×"))),
+        c.unpublished
+          ? el("div", { class: "modal-body gone" }, picture(c), el("p", { class: "muted" }, "Unpublished: every version is still kept."))
+          : el("iframe", { class: "modal-body", src: liveUrl(r), title: c.title || r.name }));
+      if (modal) modal.node.remove();
+      modal = { node, back: modal ? modal.back : back, step, sheet };
+      document.body.classList.add("modal-open");
+      document.body.append(node);
+      node.querySelector(".close").focus();
+    }
+    function openSheet(items, back) {  // a cluster made at one moment: all of it at once
+      const node = el("div", { class: "modal sheet", role: "dialog", "aria-modal": "true", "aria-label": `${items.length} artefacts` },
+        el("div", { class: "modal-bar" },
+          el("div", { class: "modal-title" }, el("strong", {}, `${items.length} artefacts`),
+            el("span", { class: "muted" }, ` · made ${span(timeOf(items[0]), timeOf(items[items.length - 1]))}`)),
+          el("div", { class: "navs" }, el("button", { type: "button", class: "nav close", title: "Close (Esc)", "aria-label": "Close", onclick: closeModal }, "×"))),
+        el("div", { class: "modal-body sheet-body" }, el("div", { class: "cards" }, items.map((r, i) =>
+          el("button", { type: "button", class: "card", onclick: () => openPreview(items, i, back, () => openSheet(items, back)) },
+            picture(r.c), el("div", { class: "meta" }, el("strong", {}, r.c.title || r.name),
+              el("div", { class: "line muted" }, when(r.c.made || r.c.updated))))))));
+      if (modal) modal.node.remove();
+      modal = { node, back, step: null };
+      document.body.classList.add("modal-open");
+      document.body.append(node);
+      node.querySelector(".close").focus();
+    }
+    document.addEventListener("keydown", (e) => {
+      if (modal) {
+        if (e.key === "Escape") { e.preventDefault(); closeModal(); }
+        else if (modal.step && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { e.preventDefault(); modal.step(e.key === "ArrowRight" ? 1 : -1); }
+        return;
+      }
+      if (view !== "timeline" || /INPUT|TEXTAREA/.test(document.activeElement.tagName) || !tlApi) return;
+      if (e.key === "Escape" && tlApi.full()) { e.preventDefault(); tlApi.exitFull(); }
+      else if (e.key === "+" || e.key === "=") { e.preventDefault(); tlApi.zoom(1.6); }
+      else if (e.key === "-" || e.key === "_") { e.preventDefault(); tlApi.zoom(1 / 1.6); }
+      else if (e.key === "0") { e.preventDefault(); tlApi.fit(); }
+    });
+
+    let tlApi = null, tlFull = false;
+    const timeline = () => {
+      const dated = rows.filter((r) => timeOf(r) !== null).sort((a, b) => timeOf(a) - timeOf(b));
+      const undated = rows.length - dated.length;
+      const H = tl.dir === "h";
+      const key = `${tl.dir}|${tl.by}|${dated.map((r) => r.bpath).join(",")}`;
+      if (key !== tlKey) { tlScale = null; tlKey = key; }
+      // card size along the axis (ext) and across it, grown to fill the view (sizeCards); the stem between the
+      // axis and the cards (OFF); the calendar's label band along the top (H) or the left (V) edge (CAL)
+      const GAP = 10, OFF = H ? 30 : 104, CAL = H ? 44 : 86;
+      let CARD = H ? { w: 148, h: 136 } : { w: 250, h: 74 }, ext, M, BREAK_MIN, BREAK_W, maxScale, DEPTH = 1, PITCH = 0;
+      const setCard = (c) => {
+        CARD = c; ext = H ? c.w : c.h; M = ext / 2 + 24;
+        BREAK_MIN = 5 * ext; BREAK_W = 1.6 * ext;  // an empty stretch longer than BREAK_MIN collapses to a break
+        maxScale = (4 * ext) / MIN;  // at most: a minute spans four cards
+      };
+      setCard(CARD);
+      const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+      // The card's size comes from the thumbnail height (the slider) and the layout; then as many rows each side
+      // of the axis as fit (DEPTH), spread to fill the view across (PITCH, a row's step out from the axis).
+      // Smaller thumbnails: more rows and narrower cards, so more of them interleave rather than cluster.
+      function sizeCards() {
+        const th = tl.size, tw = Math.round(th * 1.6), lay = tl.lay;
+        const text = Math.round(clamp(th * 4, 220, 320));  // room for the whole title beside the thumbnail
+        CARD = lay === "below" ? { w: Math.max(tw, 120), h: th + (th < 44 ? 26 : 44) }
+          : lay === "beside" ? { w: tw + text, h: Math.max(th, 30) } : { w: tw, h: th };
+        setCard(CARD);
+        const cross = (H ? view.clientHeight : view.clientWidth) || 400, cs = H ? CARD.h : CARD.w;
+        const side = (cross - CAL) / 2 - OFF - 10;
+        DEPTH = Math.max(1, Math.floor((side + GAP) / (cs + GAP)));
+        PITCH = DEPTH > 1 ? Math.min((side - cs) / (DEPTH - 1), (cs + GAP) * 1.35) : cs + GAP;
+        view.style.setProperty("--tl-th", `${th}px`);
+        view.style.setProperty("--tl-tw", `${tw}px`);
+        view.classList.toggle("tiny", th < 44);
+      }
+      const wrap = el("div", { class: `tl${tlFull ? " full" : ""}` });
+      const view = el("div", { class: `tl-view ${H ? "h" : "v"}`, tabindex: "0",
+        "aria-label": H ? "Timeline: scroll or pinch to zoom, drag or Shift + scroll to pan" : "Timeline: scroll or drag to move through time, pinch or Shift + scroll to zoom" });
+      const track = el("div", { class: "tl-track" });
+      view.append(track);
+      const save = () => { try { localStorage.setItem(TL_KEY, JSON.stringify({ dir: tl.dir, by: tl.by, lay: tl.lay, size: tl.size })); } catch { /* private mode */ } };
+      const relayout = () => {  // keep the time in the middle where it is
+        if (!segs.length) return;
+        const mid = timeAt(scrollPos() + len() / 2);
+        layout();
+        if (!tlFitted) setScroll(pos(mid) - len() / 2);
+      };
+      const layBtns = Object.entries(LAYS).map(([k, label]) => el("button", { type: "button", "aria-pressed": String(tl.lay === k), title: label,
+        onclick: (e) => { tl.lay = k; save(); for (const b of layBtns) b.setAttribute("aria-pressed", String(b === e.currentTarget)); relayout(); } },
+      el("span", { class: `lay-icon ${k}`, "aria-hidden": "true" }), el("span", { class: "sr-only" }, label)));
+      const layToggle = el("div", { class: "toggle small", role: "group", "aria-label": "Card layout" }, ...layBtns);
+      const sizeIn = el("input", { type: "range", min: String(SIZE[0]), max: String(SIZE[1]), step: "2", value: String(tl.size),
+        "aria-label": "Thumbnail size", title: "Thumbnail size: smaller shows more" });
+      let sizeRaf = 0;
+      sizeIn.addEventListener("input", () => {
+        tl.size = Number(sizeIn.value);
+        cancelAnimationFrame(sizeRaf); sizeRaf = requestAnimationFrame(relayout);
+      });
+      sizeIn.addEventListener("change", save);
+      const sizer = el("label", { class: "tl-size" }, el("span", { class: "muted small" }, "Size"), sizeIn);
+      const setDir = (d) => { if (d === tl.dir) return; tl.dir = d; save(); show(); };
+      const setBy = (b) => { if (b === tl.by) return; tl.by = b; tlKey = ""; save(); show(); };
+      const byToggle = el("div", { class: "toggle small", role: "group", "aria-label": "Place by" },
+        el("button", { type: "button", "aria-pressed": String(tl.by !== "made"), title: "Place each artefact by when it was created", onclick: () => setBy("created") }, "Created"),
+        el("button", { type: "button", "aria-pressed": String(tl.by === "made"), title: "Place each artefact by when its current version was made", onclick: () => setBy("made") }, "Last changed"));
+      const orient = el("div", { class: "toggle small", role: "group", "aria-label": "Orientation" },
+        el("button", { type: "button", "aria-pressed": String(H), title: "Time runs left to right", onclick: () => setDir("h") }, "⟷ Horizontal"),
+        el("button", { type: "button", "aria-pressed": String(!H), title: "Time runs top to bottom", onclick: () => setDir("v") }, "↕ Vertical"));
+      const zoomBtns = el("div", { class: "toggle small", role: "group", "aria-label": "Zoom" },
+        el("button", { type: "button", title: "Zoom out (−)", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.6) }, "−"),
+        el("button", { type: "button", title: "Fit everything (0)", onclick: () => fit() }, "Fit"),
+        el("button", { type: "button", title: "Zoom in (+)", "aria-label": "Zoom in", onclick: () => zoomBy(1.6) }, "+"));
+      const fullBtn = el("button", { type: "button", class: "tl-expand", title: tlFull ? "Leave full screen (Esc)" : "Full screen",
+        "aria-label": tlFull ? "Leave full screen" : "Full screen", "aria-pressed": String(tlFull), onclick: () => setFull(!tlFull) }, tlFull ? "⤡" : "⤢");
+      const rangeNote = el("span", { class: "muted small" });
+      const bar = el("div", { class: "tl-bar" }, orient, byToggle, layToggle, sizer, zoomBtns, rangeNote,
+        el("span", { class: "muted hint", tabindex: "0", role: "note",
+          title: (H ? "Scroll or pinch to zoom · drag, swipe sideways or Shift + scroll to pan"
+            : "Scroll or drag to move through time · pinch, swipe sideways or Shift + scroll to zoom")
+            + " · click a card to preview · +, −, 0 zoom · Esc closes",
+          "aria-label": H ? "Scroll or pinch to zoom, drag or Shift + scroll to pan, click a card to preview"
+            : "Scroll or drag to move through time, pinch or Shift + scroll to zoom, click a card to preview" }, "ⓘ"), fullBtn);
+      wrap.append(bar, view);
+      const setFull = (on) => { tlFull = on; document.body.classList.toggle("tl-full-open", on); show(); };
+      if (!dated.length) return [el("p", { class: "muted empty" }, "Nothing here has a date yet.")];
+      const times = dated.map(timeOf);
+      const t0 = times[0], t1 = times[times.length - 1];
+      const len = () => (H ? view.clientWidth : view.clientHeight) || 800;
+
+      // Time → position, piecewise: real time at the current scale, except that an empty stretch longer than
+      // BREAK_MIN pixels is drawn as a break of fixed size (marked, with how long it was).
+      const uniq = [...new Set(times)];
+      function segments(scale) {
+        const segs = [];  // {ta, tb, pa, pb, brk}
+        let p = M;
+        const lead = Math.max(HOUR, (t1 - t0) * 0.02);
+        segs.push({ ta: t0 - lead, tb: t0, pa: p, pb: p += lead * scale, brk: false });
+        for (let i = 1; i < uniq.length; i++) {
+          const ta = uniq[i - 1], tb = uniq[i], d = (tb - ta) * scale;
+          const brk = d > BREAK_MIN;
+          segs.push({ ta, tb, pa: p, pb: p += brk ? BREAK_W : d, brk });
+        }
+        segs.push({ ta: t1, tb: t1 + lead, pa: p, pb: p += lead * scale, brk: false });
+        return segs;
+      }
+      const lengthAt = (scale) => { const g = segments(scale); return g[g.length - 1].pb + M; };
+      function fitScale() {  // the largest scale at which everything fits (breaks make length non-linear: bisect)
+        let lo = 1e-15, hi = maxScale;
+        if (lengthAt(hi) <= len()) return hi;
+        for (let i = 0; i < 60; i++) { const mid = Math.sqrt(lo * hi); if (lengthAt(mid) <= len()) lo = mid; else hi = mid; }
+        return lo;
+      }
+      let segs = [];
+      const pos = (t) => {
+        let lo = 0, hi = segs.length - 1;
+        while (lo < hi) { const m = (lo + hi) >> 1; if (segs[m].tb < t) lo = m + 1; else hi = m; }
+        const g = segs[lo];
+        return g.tb === g.ta ? g.pa : g.pa + (g.pb - g.pa) * Math.min(1, Math.max(0, (t - g.ta) / (g.tb - g.ta)));
+      };
+      const timeAt = (p) => {
+        const g = segs.find((x) => p <= x.pb) || segs[segs.length - 1];
+        return g.pb === g.pa ? g.ta : g.ta + (g.tb - g.ta) * Math.min(1, Math.max(0, (p - g.pa) / (g.pb - g.pa)));
+      };
+      const scrollPos = () => H ? view.scrollLeft : view.scrollTop;
+      const setScroll = (v) => { if (H) view.scrollLeft = v; else view.scrollTop = v; };
+
+      // The calendar behind the cards, as on the town's ground: year, month, week and day lines in falling
+      // strengths, alternate months shaded, and their names along the edge. Finer lines appear as you zoom in.
+      function calendar(L, cross) {
+        const out = [], perDay = tlScale * DAY;
+        const real = (t) => segs.some((g) => !g.brk && t >= g.ta && t <= g.tb);  // not inside a shortened stretch
+        const line = (t, kind) => out.push(el("div", { class: `tl-cal-line ${kind}`, style: H ? `left:${pos(t)}px` : `top:${pos(t)}px` }));
+        const label = (t, kind, text, row = 0) => out.push(el("div", { class: `tl-cal-label ${kind}`,
+          style: H ? `left:${pos(t)}px;top:${6 + row * 18}px` : `top:${pos(t)}px;left:${8}px;margin-top:${row * 16}px` }, text));
+        const from = timeAt(0), to = timeAt(L);
+        const d = new Date(from); d.setHours(0, 0, 0, 0); d.setDate(1);
+        const mName = (x, year) => x.toLocaleDateString(undefined, year ? { month: "short", year: "numeric" } : { month: H && perDay * 30 > 160 ? "long" : "short" });
+        // months: shade every other one, a line at each first, its name where there's room
+        let lastLabel = -Infinity, first = true;
+        for (; d.getTime() <= to; d.setMonth(d.getMonth() + 1)) {
+          const a = d.getTime(), next = new Date(d); next.setMonth(next.getMonth() + 1);
+          const pa = pos(Math.max(a, from)), pb = pos(Math.min(next.getTime(), to));
+          if (d.getMonth() % 2) out.push(el("div", { class: "tl-cal-band", style: H ? `left:${pa}px;width:${pb - pa}px` : `top:${pa}px;height:${pb - pa}px` }));
+          const isYear = d.getMonth() === 0;
+          if (a >= from && real(a)) line(a, isYear ? "year" : "month");
+          // the name goes where the month's real time starts (a month that begins in a shortened stretch too)
+          const g = segs.find((x) => !x.brk && x.tb > a && x.ta < next.getTime() && x.pb - x.pa > 2);
+          const at = first ? Math.max(a, from) : g ? Math.max(a, g.ta) : a, p = pos(at);
+          if ((first || g) && p - lastLabel > (H ? 64 : 34) && pb - p > (H ? 30 : 16)) {
+            label(at, isYear || first ? "year" : "month", mName(d, isYear || first));
+            lastLabel = p;
+          }
+          first = false;
+        }
+        // weeks (Mondays) once a week is 14px; days once a day is 14px, numbered once a day is 26px
+        if (perDay * 7 >= 14) {
+          const w = new Date(from); w.setHours(0, 0, 0, 0);
+          for (; w.getTime() <= to; w.setDate(w.getDate() + 1)) {
+            const t = w.getTime();
+            if (!real(t) || w.getDate() === 1) continue;
+            if (w.getDay() === 1) line(t, "week");
+            else if (perDay >= 14) line(t, "day");
+            if (perDay >= 26) label(t + DAY / 2, "day", perDay >= 70 ? w.toLocaleDateString(undefined, { weekday: "short", day: "numeric" }) : String(w.getDate()), 1);
+          }
+        }
+        return out;
+      }
+
+      function layout() {
+        sizeCards();
+        const fs = fitScale();
+        if (tlScale === null || tlFitted || tlScale < fs) { tlScale = fs; tlFitted = true; }  // fitted stays fitted on resize
+        tlScale = Math.min(tlScale, maxScale);
+        segs = segments(tlScale);
+        const L = segs[segs.length - 1].pb + M;
+        const cross = H ? view.clientHeight : view.clientWidth;
+        const axis = Math.round(H ? CAL + (cross - CAL) / 2 : CAL + (cross - CAL) / 2);
+        track.style.width = H ? `${L}px` : "100%";
+        track.style.height = H ? "100%" : `${L}px`;
+        const at = (p, c) => H ? `left:${p}px;top:${c}px` : `top:${p}px;left:${c}px`;
+        // Lanes: DEPTH rows each side of the axis (lane l: side l % 2, 0 above or left; row l >> 1 out from the
+        // axis). A card takes a free lane, nearest rows first and the sides alternating, so close cards interleave;
+        // only when every lane is taken does it join the nearest cluster. Cards at one spot always cluster.
+        const NL = 2 * DEPTH, lanes = Array(NL).fill(-Infinity), last = Array(NL).fill(null), clusters = [];
+        let flip = 0;
+        for (const r of dated) {
+          const p = pos(timeOf(r));
+          const here = last.find((cl) => cl && cl.t === timeOf(r));
+          if (here) { here.items.push(r); continue; }
+          const order = [];
+          for (let d = 0; d < DEPTH; d++) order.push(2 * d + flip, 2 * d + 1 - flip);
+          const l = order.find((x) => lanes[x] + GAP <= p - ext / 2);
+          if (l !== undefined) {
+            flip = 1 - (l % 2);
+            const cl = { items: [r], lane: l, at: p, t: timeOf(r) };
+            clusters.push(cl); last[l] = cl; lanes[l] = p + ext / 2;
+          } else {
+            last.filter(Boolean).sort((x, y) => Math.abs(x.at - p) - Math.abs(y.at - p))[0].items.push(r);
+          }
+        }
+        const parts = calendar(L, cross);
+        // the axis, drawn per segment: solid for real time, a zigzag gap for a break
+        for (const g of segs) {
+          if (g.brk) {
+            parts.push(el("div", { class: "tl-break", style: H ? `left:${g.pa}px;width:${g.pb - g.pa}px;top:${axis}px` : `top:${g.pa}px;height:${g.pb - g.pa}px;left:${axis}px`,
+              title: `Nothing for ${dur(g.tb - g.ta)} (${span(g.ta, g.tb)}): this stretch is shortened` },
+              el("span", {}, `${dur(g.tb - g.ta)}`)));
+          } else {
+            parts.push(el("div", { class: "tl-axis", style: H ? `left:${g.pa}px;width:${g.pb - g.pa}px;top:${axis}px` : `top:${g.pa}px;height:${g.pb - g.pa}px;left:${axis}px` }));
+          }
+        }
+        // ticks, in each stretch of real time; the first one carries the full date
+        let first = true;
+        for (const g of segs) {
+          if (g.brk || g.pb - g.pa < 20) continue;
+          for (const tk of ticks(g.ta, g.tb, tlScale, H ? 110 : 56)) {
+            if (tlScale * DAY < (H ? 220 : 112)) break;  // days and coarser: the calendar names them
+            const label = first ? new Date(tk.t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
+              + (new Date(tk.t).getHours() || new Date(tk.t).getMinutes() ? ` ${new Date(tk.t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}` : "") : tk.label;
+            first = false;
+            parts.push(el("div", { class: `tl-tick${tk.major ? " major" : ""}`, style: at(pos(tk.t), axis) }, el("span", {}, label)));
+          }
+        }
+        for (const cl of clusters) {
+          const ts = cl.items.map(timeOf), lo = pos(Math.min(...ts)), hi = pos(Math.max(...ts));
+          const up = cl.lane % 2 === 0, cs = H ? CARD.h : CARD.w, reach = OFF + (cl.lane >> 1) * PITCH;
+          const crossAt = up ? axis - reach - cs : axis + reach;
+          const style = `${at(cl.at - ext / 2, crossAt)};width:${CARD.w}px;height:${CARD.h}px`;
+          parts.push(el("div", { class: "tl-stem", style: H ? `left:${cl.at}px;top:${up ? axis - reach : axis}px;height:${reach}px`
+            : `top:${cl.at}px;left:${up ? axis - reach : axis}px;width:${reach}px` }));
+          if (hi - lo > 2) parts.push(el("div", { class: "tl-span", style: H ? `left:${lo}px;width:${hi - lo}px;top:${axis}px` : `top:${lo}px;height:${hi - lo}px;left:${axis}px` }));
+          for (const t of ts) parts.push(el("div", { class: "tl-dot", style: at(pos(t), axis) }));
+          if (cl.items.length === 1) {
+            const r = cl.items[0];
+            parts.push(el("button", { type: "button", class: `tl-card lay-${tl.lay}${r.c.unpublished ? " gone" : ""}`, style,
+              title: [r.folder, r.c.title || r.name, when(timeOf(r))].filter(Boolean).join("\n"),
+              onclick: (e) => openPreview(dated, dated.indexOf(r), e.currentTarget) },
+              picture(r.c, "tl-pic"),
+              el("span", { class: "tl-meta" }, el("strong", {}, r.c.title || r.name), el("span", { class: "muted" }, when(timeOf(r))))));
+          } else {
+            const n = cl.items.length, tMin = Math.min(...ts), tMax = Math.max(...ts);
+            const same = (tMax - tMin) * maxScale < ext;  // even fully zoomed in they'd overlap: show them as a sheet
+            parts.push(el("button", { type: "button", class: `tl-card cluster lay-${tl.lay}`, style,
+              title: cl.items.map((r) => `${r.c.title || r.name} · ${when(timeOf(r))}`).join("\n") + (same ? "\n\nClick to see them all" : "\n\nClick to zoom in"),
+              onclick: (e) => same ? openSheet(cl.items, e.currentTarget) : zoomTo(tMin, tMax) },
+              el("span", { class: "tl-stack" }, cl.items.slice(0, 3).reverse().map((r, k, arr) =>
+                el("span", { class: "tl-layer", style: `--k:${arr.length - 1 - k}` }, picture(r.c, "tl-pic")))),
+              el("span", { class: "tl-count" }, String(n)),
+              el("span", { class: "tl-meta" }, el("strong", {}, `${n} artefacts`), el("span", { class: "muted" }, span(tMin, tMax)))));
+          }
+        }
+        track.replaceChildren(...parts);
+        const nBreaks = segs.filter((g) => g.brk).length;
+        rangeNote.textContent = `${dated.length} artefact${dated.length === 1 ? "" : "s"}, ${span(t0, t1)}`
+          + (nBreaks ? ` · ${nBreaks} empty stretch${nBreaks === 1 ? "" : "es"} shortened` : "");
+      }
+      const dur = (ms) => ms < HOUR ? `${Math.round(ms / MIN)} min` : ms < 2 * DAY ? `${Math.round(ms / HOUR)} h` : ms < 60 * DAY ? `${Math.round(ms / DAY)} days`
+        : ms < 730 * DAY ? `${Math.round(ms / (30 * DAY))} months` : `${Math.round(ms / (365 * DAY))} years`;
+      // zoom keeping the time under `client` (a pointer position, else the middle) where it is
+      function zoom(f, client) {
+        const rect = view.getBoundingClientRect();
+        const rel = client === undefined ? len() / 2 : client - (H ? rect.left : rect.top);
+        const t = timeAt(scrollPos() + rel);
+        tlScale = Math.min(Math.max(tlScale * f, fitScale()), maxScale);
+        tlFitted = tlScale <= fitScale();
+        layout();
+        setScroll(pos(t) - rel);
+      }
+      // An animated zoom: the scale (on a log curve, so each frame looks like the same step) and the time in
+      // the middle glide to their targets, the layout redrawn each frame. Reduce Motion: straight there.
+      let glideRaf = 0;
+      function glide(s1, c1, done) {
+        cancelAnimationFrame(glideRaf);
+        const s0 = tlScale, c0 = timeAt(scrollPos() + len() / 2), T = 420, start = performance.now();
+        const frame = (k) => {
+          tlScale = Math.exp(Math.log(s0) + (Math.log(s1) - Math.log(s0)) * k);
+          tlFitted = false;
+          layout();
+          setScroll(pos(c0 + (c1 - c0) * k) - len() / 2);
+        };
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches || !(s0 > 0)) { frame(1); if (done) done(); return; }
+        const step = (now) => {
+          const x = Math.min(1, (now - start) / T), k = x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2;  // ease in-out
+          frame(k);
+          if (x < 1) glideRaf = requestAnimationFrame(step); else if (done) done();
+        };
+        glideRaf = requestAnimationFrame(step);
+      }
+      function zoomTo(lo, hi) {  // a cluster: glide in until it spreads out
+        const w = Math.max(hi - lo, MIN);
+        glide(Math.min(Math.max((len() - 2 * M) / (w * 1.8), fitScale()), maxScale), (lo + hi) / 2);
+      }
+      function zoomBy(f) {  // the − + buttons and keys: a glided step about the middle
+        glide(Math.min(Math.max(tlScale * f, fitScale()), maxScale), timeAt(scrollPos() + len() / 2),
+          () => { tlFitted = tlScale <= fitScale(); });
+      }
+      function fit() {
+        const fs = fitScale(), now = segs;
+        segs = segments(fs);  // the time that will be in the middle once fitted
+        const c = timeAt(len() / 2);
+        segs = now;
+        glide(fs, c, () => { tlScale = null; layout(); setScroll(0); });
+      }
+      tlApi = { zoom: zoomBy, fit, full: () => tlFull, exitFull: () => setFull(false) };
+      view.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        cancelAnimationFrame(glideRaf);
+        // Horizontal: the wheel (up/down) zooms; a sideways swipe or Shift + wheel pans along time.
+        // Vertical, the other way round, so scrolling moves along time as on any page: the wheel pans; a
+        // sideways swipe or Shift + wheel zooms. A pinch (ctrl + wheel) zooms in both.
+        const side = Math.abs(e.deltaX) > Math.abs(e.deltaY), d = side ? e.deltaX : e.deltaY;
+        const zooms = e.ctrlKey || (H ? !(e.shiftKey || side) : e.shiftKey || side);
+        if (zooms) {
+          zoom(Math.exp(-Math.max(-60, Math.min(60, d)) * (e.ctrlKey ? 0.02 : 0.006)), H ? e.clientX : e.clientY);
+        } else if (H) view.scrollLeft += d; else view.scrollTop += d;
+      }, { passive: false });
+      // drag anywhere to pan; a card opens on release only if the pointer didn't travel (a drag never opens one)
+      let drag = null;
+      view.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        drag = { x: e.clientX, y: e.clientY, l: view.scrollLeft, t: view.scrollTop, moved: false, id: e.pointerId };
+      });
+      view.addEventListener("pointermove", (e) => {
+        if (!drag) return;
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        if (!drag.moved && Math.hypot(dx, dy) > 4) { drag.moved = true; view.setPointerCapture(drag.id); view.classList.add("dragging"); }
+        if (drag.moved) { view.scrollLeft = drag.l - dx; view.scrollTop = drag.t - dy; }
+      });
+      const stop = () => { setTimeout(() => { drag = null; }, 0); view.classList.remove("dragging"); };
+      view.addEventListener("pointerup", stop);
+      view.addEventListener("pointercancel", stop);
+      view.addEventListener("click", (e) => { if (drag && drag.moved) { e.stopPropagation(); e.preventDefault(); } }, true);
+      let resizeRaf = 0;
+      new ResizeObserver(() => { cancelAnimationFrame(resizeRaf); resizeRaf = requestAnimationFrame(() => { if (view.isConnected) layout(); }); }).observe(view);
+      // the view fills the rest of the window's height (the page itself stays put); full screen sizes by flex
+      const fitHeight = () => {
+        if (!view.isConnected) { removeEventListener("resize", fitHeight); return; }
+        if (tlFull) { view.style.height = ""; return; }
+        const top = view.getBoundingClientRect().top + scrollY;
+        view.style.height = `${Math.max(360, innerHeight - top - 10)}px`;
+      };
+      addEventListener("resize", fitHeight);
+      requestAnimationFrame(() => {
+        fitHeight();
+        layout();
+        if (tlFocus !== null) { setScroll(pos(tlFocus) - len() / 2); tlFocus = null; }
+      });
+      return [wrap, undated ? el("p", { class: "muted small" }, `${undated} without a date aren't shown.`) : null];
+    };
+
     const body = el("div", {});
     const buttons = {};
     let view = getView();
-    const count = el("p", { class: "muted" });
+    const countLine = el("p", { class: "muted" });
+    const nFolders = (tt) => tt.dirs.size + [...tt.dirs.values()].reduce((n, s) => n + nFolders(s), 0);
     const show = (v = view) => {
       view = v;
       setView(v);
-      const hits = shown();
-      folders = hits.filter(([, c]) => c.kind !== "artefact");
-      items = hits.filter(([, c]) => c.kind === "artefact");
-      count.textContent = q
-        ? `${hits.length} of ${kids.length} item${kids.length === 1 ? "" : "s"} match`
-        : `${kids.length} item${kids.length === 1 ? "" : "s"} · updated ${when(node.updated)}`;
-      const content = (v === "list" ? [list()] : v === "carousel" ? carousel() : grid()).filter(Boolean);
+      document.body.classList.toggle("tl-wide", v === "timeline");  // the timeline uses the window's full width
+      const ws = words();
+      rows = all.filter((r) => ws.every((w) => matches(r, w)));
+      const counts = new Map();
+      for (const r of all) for (const tg of tagsOf(r.c)) counts.set(tg, (counts.get(tg) || 0) + 1);
+      tagBar.replaceChildren(...[...counts.keys()].sort().map((tg) =>
+        el("span", {}, tagChip(tg), el("span", { class: "n" }, String(counts.get(tg))))));
+      tagBar.hidden = !counts.size;
+      try {  // the search is in the address, so a filtered view can be linked
+        const u = new URL(location.href);
+        if (q) u.searchParams.set("q", q); else u.searchParams.delete("q");
+        history.replaceState(null, "", u);
+      } catch { /* file: pages */ }
+      t = tree(rows);
+      flat = walk(t);
+      const total = `${all.length} artefact${all.length === 1 ? "" : "s"}`;
+      const f = nFolders(tree(all));
+      countLine.textContent = q
+        ? `${rows.length} of ${all.length} match`
+        : `${total}${f ? ` in ${f} folder${f === 1 ? "" : "s"}` : ""} · updated ${when(node.updated)}`;
+      if (v !== "timeline") tlApi = null;
+      const content = rows.length ? (v === "list" ? [list()] : v === "carousel" ? carousel() : v === "timeline" ? timeline() : grid()).filter(Boolean) : [];
       body.replaceChildren(...(content.length ? content : [el("p", { class: "muted empty" }, `Nothing here matches “${q}”.`)]));
       for (const [k, btn] of Object.entries(buttons)) btn.setAttribute("aria-pressed", String(k === v));
     };
     const toggle = el("div", { class: "toggle", role: "group", "aria-label": "View" },
       buttons.grid = el("button", { type: "button", title: "Thumbnails", onclick: () => show("grid") }, "▦ Thumbnails"),
       buttons.list = el("button", { type: "button", title: "List", onclick: () => show("list") }, "☰ List"),
-      buttons.carousel = el("button", { type: "button", title: "Carousel (← → to move)", onclick: () => show("carousel") }, "◧ Carousel"));
-    const search = el("input", { type: "search", class: "search", placeholder: "Search this page  (/)",
-      "aria-label": "Search this page", autocomplete: "off", spellcheck: "false" });
+      buttons.carousel = el("button", { type: "button", title: "Carousel (← → to move)", onclick: () => show("carousel") }, "◧ Carousel"),
+      buttons.timeline = el("button", { type: "button", title: "Timeline (zoom with pinch, Ctrl/⌘ + scroll, + −)", onclick: () => show("timeline") }, "◷ Timeline"));
+    const search = el("input", { type: "search", class: "search", placeholder: "Search below, or #tag  (/)",
+      "aria-label": "Search everything below this folder; #name finds a tag", autocomplete: "off", spellcheck: "false" });
+    search.value = q;
+    const tagBar = el("div", { class: "tagbar", "aria-label": "Tags" });
     search.addEventListener("input", () => { q = search.value.trim(); pos = 0; show(); });
     search.addEventListener("keydown", (e) => { if (e.key === "Escape") { search.value = ""; q = ""; show(); } });
     document.addEventListener("keydown", (e) => {  // "/" jumps to the search box
@@ -210,14 +772,15 @@
         e.preventDefault(); search.focus();
       }
     });
-    if (kids.length) show();
+    if (all.length) show();
 
     return el("main", {},
       crumbs(node.path),
       el("div", { class: "head" },
-        el("div", {}, el("h1", {}, node.title || "Artefacts"), count),
-        kids.length ? el("div", { class: "toolbar" }, search, toggle) : null),
-      kids.length ? body : el("p", {}, "Nothing published here yet."));
+        el("div", {}, el("h1", {}, node.title || "Artefacts"), countLine),
+        all.length ? el("div", { class: "toolbar" }, search, toggle) : null),
+      all.length ? tagBar : null,
+      all.length ? body : el("p", {}, "Nothing published here yet."));
   }
 
   function expandIcon() {
@@ -306,8 +869,13 @@
       el("div", { class: "infoline" },
         el("p", { class: "muted" },
           a.unpublished ? "Unpublished (every version below is still kept). " : null,
-          `${typeOf({ type: a.artefact_kind, kind: "artefact" }).label}${a.source ? ` · ${a.source}` : ""} · ${versions.length} version${versions.length === 1 ? "" : "s"} · updated ${when(a.updated)}`,
-          a.feature ? ` · feature ${a.feature}` : ""),
+          `${typeOf({ type: a.artefact_kind, kind: "artefact" }).label}${a.location || a.source ? ` · ${a.location || a.source}` : ""} · ${versions.length} version${versions.length === 1 ? "" : "s"} · updated ${when(a.updated)}`,
+          a.feature ? ` · feature ${a.feature}` : "",
+          ...(Array.isArray(a.tags) ? a.tags : []).map((t) => el("a", { class: "tag t",
+            href: `${viewerOf(a.path.split("/").slice(0, -1).join("/"))}?q=${encodeURIComponent("#" + t)}`,
+            title: `Everything tagged #${t} in this folder` }, `#${t}`)),
+          (a.moves || []).length ? el("span", { class: "moves", title: a.moves.map((m) => `${when(m.at)}: ${m.from} → ${m.to}`).join("\n") },
+            ` · moved ${a.moves.length}×, last ${when(a.moves[a.moves.length - 1].at)}`) : null),
         a.unpublished ? null : el("a", { class: "expand", href: currentUrl, title: "Open the current version full page", "aria-label": "Open the current version full page" }, expandIcon())),
       a.unpublished ? null : frame,
       a.unpublished ? null : el("p", { class: "files" }, "Files: ", (a.files || []).map((f) =>
@@ -373,6 +941,6 @@
 
   fetch(app.dataset.index || "index.json", { cache: "no-store" })
     .then((r) => { if (!r.ok) throw new Error(`index.json: ${r.status}`); return r.json(); })
-    .then((data) => app.replaceChildren(data.kind === "artefact" ? renderArtefact(data) : renderNode(data)))
+    .then(async (data) => app.replaceChildren(data.kind === "artefact" ? renderArtefact(data) : await renderNode(data)))
     .catch((err) => app.replaceChildren(el("main", {}, crumbs(PATH), el("h1", {}, "Can't load this node"), el("p", {}, String(err)))));
 })();

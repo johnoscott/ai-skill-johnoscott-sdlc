@@ -183,7 +183,7 @@ def doctor(project_dir, home, quiet) -> None:
     """
     report = doctor_mod.diagnose(project_dir, home)
     click.secho(f"sdlc doctor — {project_dir.resolve()}", bold=True)
-    for section in ("Installs", "Conflicts", "Repo", "Tools"):
+    for section in ("Installs", "Conflicts", "Repo", "Board", "Tools"):
         rows = [f for f in report.findings if f.section == section
                 and not (quiet and f.level in (doctor_mod.OK, doctor_mod.INFO))]
         if not rows:

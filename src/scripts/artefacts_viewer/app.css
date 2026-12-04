@@ -27,6 +27,13 @@ tr.current td { background: var(--accent-soft); }
 tr.gone td { color: var(--muted); }
 .tag { display: inline-block; margin-left: 8px; font-size: 0.72rem; padding: 0 7px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
 .tag.on { border-color: var(--accent); color: var(--accent); }
+.tag.t { cursor: pointer; text-decoration: none; }
+.tag.t:hover, .tag.t:focus-visible { border-color: var(--accent); color: var(--accent); outline: none; }
+.tag.t.on { background: var(--accent-soft); }
+.card .line .tag.t { margin-left: 4px; }
+.tagbar { display: flex; flex-wrap: wrap; gap: 6px 4px; margin: -4px 0 14px; }
+.tagbar .tag { margin-left: 0; }
+.tagbar .n { font-size: 0.7rem; color: var(--muted); margin: 0 6px 0 3px; }
 iframe { width: 100%; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 iframe.preview { height: 60vh; margin-top: 8px; }
 .side { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -135,3 +142,156 @@ th .sort { all: unset; cursor: pointer; display: inline-flex; align-items: cente
 th .sort:hover, th .sort.on { color: var(--fg); }
 th .sort:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 th .sort .arrow { font-size: .65rem; color: var(--accent); min-width: .7em; }
+
+/* nested index: one collapsible section per folder (the repo's folders), cards or nested folders inside */
+details.dir { margin-top: 14px; }
+details.dir > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 6px 4px; border-bottom: 1px solid var(--line);
+  font-weight: 600; list-style: none; }
+details.dir > summary::-webkit-details-marker { display: none; }
+details.dir > summary::before { content: "▸"; color: var(--muted); font-size: .8rem; width: .8em; transition: transform .15s; }
+details.dir[open] > summary::before { transform: rotate(90deg); }
+details.dir > summary .dname { font: 600 .92rem ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+details.dir > summary a.dname { text-decoration: none; }
+details.dir > summary a.dname:hover { text-decoration: underline; }
+details.dir > summary .n { margin-left: auto; font-size: .78rem; color: var(--muted); padding: 0 8px; border: 1px solid var(--line); border-radius: 99px; }
+.dirbody { padding-left: 18px; border-left: 1px solid var(--line); margin-left: 7px; }
+.dirbody > .cards { margin-top: 12px; }
+td.folder-col { max-width: 320px; font: .8rem ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { details.dir > summary::before { transition: none; } }
+/* the same card size at every depth */
+.cards { grid-template-columns: repeat(auto-fill, minmax(220px, 250px)); }
+
+/* Timeline: a zoomable time axis, cards in two lanes either side of it, clusters stacked. */
+.tl { margin-top: 8px; }
+.tl.full { position: fixed; inset: 0; z-index: 50; background: var(--bg); padding: 14px 18px; display: flex; flex-direction: column; }
+body.tl-full-open { overflow: hidden; }
+.tl-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.tl-bar .toggle { margin-bottom: 0; }
+.toggle.small button { padding: 3px 10px; font-size: .8rem; }
+.small { font-size: .8rem; }
+.tl-bar .hint { margin-left: auto; }
+.tl-expand { width: 30px; height: 30px; padding: 0; border-radius: 8px; font-size: 1rem; line-height: 1; color: var(--muted); }
+.tl-expand:hover { color: var(--accent); border-color: var(--accent); }
+.tl-view { position: relative; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card);
+  cursor: grab; overscroll-behavior: contain; touch-action: none; user-select: none; }
+.tl-view { height: 70vh; }  /* until fitHeight sizes it to the rest of the window */
+body.tl-wide main { max-width: none; }
+.tl.full .tl-view { flex: 1; height: auto; }
+.tl-view.dragging { cursor: grabbing; }
+.tl-view:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tl-track { position: relative; }
+.tl-axis { position: absolute; background: var(--line); }
+.tl-view.h .tl-axis { height: 2px; margin-top: -1px; }
+.tl-view.v .tl-axis { width: 2px; margin-left: -1px; }
+.tl-break { position: absolute; display: grid; place-items: center; color: var(--muted); font-size: .7rem; }
+.tl-view.h .tl-break { height: 14px; margin-top: -7px;
+  background: repeating-linear-gradient(135deg, transparent 0 4px, var(--line) 4px 6px) center / 100% 8px no-repeat; }
+.tl-view.v .tl-break { width: 14px; margin-left: -7px;
+  background: repeating-linear-gradient(45deg, transparent 0 4px, var(--line) 4px 6px) center / 8px 100% no-repeat; }
+.tl-break span { background: var(--card); padding: 0 4px; border-radius: 4px; white-space: nowrap; }
+.tl-view.h .tl-break span { transform: translateY(16px); }
+.tl-view.v .tl-break span { transform: translateX(44px); }
+.tl-tick { position: absolute; }
+.tl-tick span { position: absolute; font-size: .7rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tl-view.h .tl-tick { width: 1px; height: 7px; margin-top: -3px; background: var(--muted); }
+.tl-view.h .tl-tick span { top: 10px; left: 4px; }
+.tl-view.v .tl-tick { height: 1px; width: 7px; margin-left: -3px; background: var(--muted); }
+.tl-view.v .tl-tick span { left: 10px; top: -8px; }
+.tl-tick.major span { color: var(--fg); font-weight: 600; }
+.tl-view.h .tl-tick span, .tl-view.v .tl-tick span { background: var(--card); padding: 0 3px; border-radius: 3px; }
+.tl-stem { position: absolute; background: var(--line); }
+.tl-view.h .tl-stem { width: 1px; }
+.tl-view.v .tl-stem { height: 1px; }
+.tl-dot { position: absolute; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 99px; background: var(--accent); }
+.tl-span { position: absolute; background: var(--accent); opacity: .35; border-radius: 99px; }
+.tl-view.h .tl-span { height: 5px; margin-top: -2.5px; }
+.tl-view.v .tl-span { width: 5px; margin-left: -2.5px; }
+.tl-card { position: absolute; padding: 0; text-align: left; font: inherit; color: inherit; background: var(--card);
+  border: 1px solid var(--line); border-radius: 10px; overflow: visible; cursor: pointer; display: flex; transition: border-color .15s, box-shadow .15s; }
+.tl-card:hover, .tl-card:focus-visible { border-color: var(--accent); box-shadow: 0 4px 14px rgb(0 0 0 / .12); z-index: 2; outline: none; }
+.tl-card.gone { opacity: .55; }
+/* card layouts: the title below the thumbnail, beside it, or pictures only (the title on hover) */
+.tl-card.lay-below { flex-direction: column; }
+.tl-card.lay-beside, .tl-card.lay-pic { flex-direction: row; align-items: stretch; }
+.tl-card .thumb.tl-pic { flex: none; aspect-ratio: auto; }
+.tl-card.lay-below .thumb.tl-pic { width: 100%; height: var(--tl-th, 88px); border-radius: 9px 9px 0 0; }
+.tl-card.lay-beside .thumb.tl-pic { width: var(--tl-tw, 108px); height: 100%; border-radius: 9px 0 0 9px; border: none; }
+.tl-card.lay-pic .thumb.tl-pic { width: 100%; height: 100%; border-radius: 9px; border: none; }
+.tl-card .thumb.tl-pic svg { width: 26px; height: auto; max-height: 70%; }
+.tl-meta { display: grid; gap: 1px; padding: 5px 8px; min-width: 0; font-size: .78rem; line-height: 1.3; }
+.tl-meta strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-meta .muted { font-size: .72rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-card.lay-beside .tl-meta { align-content: center; }
+.tl-card.lay-pic .tl-meta { display: none; }
+.tl-view.tiny .tl-meta { padding: 2px 6px; font-size: .72rem; }
+.tl-view.tiny .tl-meta .muted { display: none; }  /* small thumbnails: the title only (the date is in its tooltip) */
+/* a cluster: up to three thumbnails fanned behind each other, with a count */
+.tl-card.cluster { border-style: solid; border-width: 1px; }
+.tl-stack { position: relative; display: block; flex: none; }
+.tl-card.lay-below .tl-stack { width: 100%; height: var(--tl-th, 88px); }
+.tl-card.lay-beside .tl-stack { width: var(--tl-tw, 108px); height: 100%; margin-right: 10px; }
+.tl-card.lay-pic .tl-stack { width: 100%; height: 100%; }
+.tl-layer { position: absolute; inset: 0; transform: translate(calc(var(--k) * 4px), calc(var(--k) * -4px)); }
+.tl-layer .thumb.tl-pic { width: 100%; height: 100%; border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 1px 3px rgb(0 0 0 / .15); }
+.tl-view.tiny .tl-count { transform: scale(.8); }
+.tl-count { position: absolute; top: -9px; right: -9px; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 99px; background: var(--accent);
+  color: #fff; font-size: .75rem; font-weight: 700; display: grid; place-items: center; z-index: 3; box-shadow: 0 0 0 2px var(--card); }
+/* the full-page preview, and a cluster's sheet: above everything, the expanded timeline included */
+body.modal-open { overflow: hidden; }
+.modal { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; background: var(--bg); }
+.modal-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.modal-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal-bar .btn { font-size: .85rem; }
+.modal-body { flex: 1; width: 100%; border: 0; background: #fff; }
+.modal-body.gone { display: grid; place-items: center; background: var(--bg); }
+.sheet-body { overflow: auto; padding: 20px; background: var(--bg); }
+.sheet-body .card { font: inherit; color: inherit; text-align: left; padding: 0; cursor: pointer; }
+
+/* the calendar behind the timeline: year, month, week and day lines; alternate months shaded; names on the edge */
+.tl-cal-band, .tl-cal-line { position: absolute; pointer-events: none; }
+.tl-view.h .tl-cal-band { top: 0; bottom: 0; }
+.tl-view.v .tl-cal-band { left: 0; right: 0; }
+.tl-cal-band { background: color-mix(in srgb, var(--fg) 3.5%, transparent); }
+.tl-view.h .tl-cal-line { top: 0; bottom: 0; width: 0; border-left: 1px solid var(--line); }
+.tl-view.v .tl-cal-line { left: 0; right: 0; height: 0; border-top: 1px solid var(--line); }
+.tl-cal-line.year { border-color: color-mix(in srgb, var(--fg) 55%, transparent) !important; border-width: 2px !important; }
+.tl-cal-line.month { border-color: color-mix(in srgb, var(--fg) 22%, transparent); }
+.tl-cal-line.week { border-color: color-mix(in srgb, var(--fg) 7%, transparent); }
+.tl-cal-line.day { border-color: color-mix(in srgb, var(--fg) 5%, transparent); }
+.tl-cal-label { position: absolute; pointer-events: none; white-space: nowrap; font-size: .78rem; color: var(--muted);
+  font-variant-numeric: tabular-nums; }
+.tl-cal-label:not(.day) { background: var(--card); border-radius: 4px; z-index: 1; }
+.tl-view.h .tl-cal-label { padding: 0 6px; }
+.tl-view.v .tl-cal-label { padding-top: 3px; }
+.tl-cal-label.year { color: var(--fg); font-weight: 800; font-size: .86rem; }
+.tl-cal-label.month { color: var(--fg); font-weight: 600; }
+.tl-cal-label.day { font-size: .7rem; }
+.tl-view.h .tl-cal-label.day { transform: translateX(-50%); padding-left: 0; }
+.tl-view.v .tl-cal-label.day { transform: translateY(-50%); margin-top: 0 !important; left: 8px; }
+.tl-card { z-index: 1; }  /* above the stems of the rows further out */
+
+/* the timeline's own controls: card layout icons and the size slider */
+.lay-icon { display: inline-block; width: 22px; height: 14px; vertical-align: middle; position: relative; }
+.lay-icon::before, .lay-icon::after { content: ""; position: absolute; border-radius: 2px; }
+.lay-icon.below::before { left: 4px; right: 4px; top: 0; height: 8px; background: currentColor; opacity: .75; }
+.lay-icon.below::after { left: 4px; right: 8px; bottom: 0; height: 3px; background: currentColor; }
+.lay-icon.beside::before { left: 0; width: 10px; top: 1px; bottom: 1px; background: currentColor; opacity: .75; }
+.lay-icon.beside::after { left: 13px; right: 0; top: 5px; height: 3px; background: currentColor; }
+.lay-icon.pic::before { left: 0; width: 9px; top: 2px; bottom: 2px; background: currentColor; opacity: .75; }
+.lay-icon.pic::after { left: 12px; width: 9px; top: 2px; bottom: 2px; background: currentColor; opacity: .75; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tl-size { display: inline-flex; align-items: center; gap: 6px; }
+.tl-size input { width: 120px; accent-color: var(--accent); }
+
+/* the timeline uses the whole page: the heading shrinks to one line, the margins to a few pixels */
+body.tl-wide main { padding: 10px 14px 0; }
+body.tl-wide .crumbs { font-size: .8rem; }
+body.tl-wide .head { align-items: center; padding-right: 44px; gap: 6px 14px; }
+body.tl-wide .head > div:first-child { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+body.tl-wide h1 { font-size: 1.25rem; margin: 2px 0; }
+body.tl-wide .head p { margin: 0; font-size: .82rem; }
+body.tl-wide .toolbar { margin-bottom: 6px; }
+body.tl-wide .tagbar { margin: 0 0 6px; }
+body.tl-wide .tl { margin-top: 0; }
+body.tl-wide .tl-bar { margin-bottom: 6px; }
+body.tl-wide .theme { top: 10px; right: 10px; width: 30px; height: 30px; }

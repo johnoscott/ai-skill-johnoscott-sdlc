@@ -8,7 +8,9 @@ scripts: [artefacts.py, artefacts_viewer, artefacts_worker]
 ---
 
 Publish **artefacts** from this repo to storage the user owns. Usage: `{%cmd artefacts%}` (status),
-`{%cmd artefacts%} setup`, `{%cmd artefacts%} new <id> [--feature NNN]`, `{%cmd artefacts%} publish <id>`,
+`{%cmd artefacts%} setup`, `{%cmd artefacts%} new <id> [--feature NNN]`, `{%cmd artefacts%} adopt <path…>`,
+`{%cmd artefacts%} check [id]`, `{%cmd artefacts%} vendor <page>`, `{%cmd artefacts%} tag <id> <tag>…`,
+`{%cmd artefacts%} publish <id>|--all|--changed`, `{%cmd artefacts%} urls`,
 `{%cmd artefacts%} versions <id>`, `{%cmd artefacts%} rollback <id> <commit>`, `{%cmd artefacts%} unpublish <id>`,
 `{%cmd artefacts%} open [id]`, `{%cmd artefacts%} signin`, `{%cmd artefacts%} share <id> [--ttl 7d]`, `{%cmd artefacts%} link`, `{%cmd artefacts%} serve` (local targets).
 
@@ -69,6 +71,88 @@ Setup is safe to repeat: every step checks first and only acts on what is missin
   For `html`, `index.html` plus any assets in the same folder. For a PDF, declare the file itself as the
   source in `artefacts.yaml`.
 
+### Pages that already live in feature folders: adopt
+
+A page (or a set of pages) written inside a feature folder, `changes/NNN-*/`, is published **where it
+lives**, never copied: `SCRIPT --json adopt <path…>`, or `--from-index <file listing paths>`, or
+`--all-features` (every committed `.html` in every feature folder, current and archived). Add `--dry-run`
+to see what it would register. It writes no starter page. Safe to repeat (for example from a ship or
+index script): known pages are left alone and new ones are added.
+
+- **One artefact per set of pages.** A folder below the feature that holds `index.html`, or more than one
+  page, is one artefact (its `index.html`, or a generated list of its pages, is the entry). **A folder
+  named outright** (`adopt changes/810-*/artefacts/02-show`) is one artefact even when its pages sit in
+  subfolders (the rounds of a study). Its generated entry lists every round's pages in natural order
+  (v2 before v10) with their titles, and its `.md` notes are rendered beside themselves. Pages inside a
+  folder artefact are never registered again on their own. Any other page
+  is one artefact with the files it links to beside it (images, CSS and what the CSS links to).
+- Ids are `i<issue>-<path>` when the feature folder names its issue (`794-i634-…`), else `<NNN>-<path>`.
+  A leading `artefacts/` in the path is left out (`changes/810-i666-*/artefacts/01-stations` → `i666-01-stations`).
+  Titles: the page's `<title>`, else its first `<h1>`, else the file name.
+- **Moves are followed.** The identity is the feature's issue (else its number) plus the path inside the
+  feature. When a feature is archived (`changes/000-ARCHIVED/<chunk>/`) or renumbered, the page is found
+  again, by that identity or by git's renames. Its address, URL and versions **stay the same**; the next
+  publish records a `moved` event instead of a new version. Two committed copies of one page is an error:
+  say which with `source:` in `artefacts.yaml`.
+- A page's own files are what it links to beside it, every committed file or folder beside it that one of
+  its scripts names (`'shots-before/'`), and (with Chrome) the committed files beside it that it fetches
+  when loaded. Symlinks whose target isn't committed in this repo are
+  skipped, with a warning.
+
+### Self-contained pages: check, vendor
+
+**An artefact is self-contained.** Anything of ours it depends on (stylesheets, scripts, icons, our own
+libraries) is a snapshot copied into it, never a reference to a file outside it. It may load a pinned
+third-party URL (a CDN address with an exact version, `name@1.2.3`), and that is reported as a warning.
+
+- `SCRIPT --json check [<id>]` (every artefact without an id) reports each artefact's **errors**: what it
+  loads from outside itself (root-absolute `/…` and `../` paths to our files), files it needs but doesn't
+  have, and outside URLs with no exact version. Warnings cover pinned third-party URLs, links (`<a>`)
+  that leave it, and loads from another artefact's published copy. It reads the markup, stylesheets
+  and scripts, then **loads each page in headless Chrome** on localhost to catch what scripts fetch. A
+  URL that only appears in a script counts only if the loaded page asks for it. Namespace URIs
+  (`http://www.w3.org/…`) and `preconnect` hints are never loads. Inline `<script>` text is read as
+  code, never as markup attributes.
+  Outside hosts are blocked, so nothing leaves the machine. `--no-load` skips the load. The page load
+  needs Chrome, Chromium or Edge (or `SDLC_CHROME` pointing at one, chrome-headless-shell included).
+  Without one, only the markup is read: each row says `page_load_checked: false`, and you must tell
+  the user that what scripts fetch went unchecked.
+- **`publish` refuses a page with errors**, and the dry run (and `--preview`) lists it as `blocked`.
+  Don't work around it: make the page self-contained.
+- **`SCRIPT --json vendor <page or folder>… [--dry-run]`** makes it self-contained. It copies what the page
+  loads from outside itself out of the git repo that holds it, **at a pinned commit**, into
+  `_deps/<repo>@<sha>/` beside the page, then points the page's references there. That covers markup,
+  stylesheets, and script paths (a folder a script builds paths from is copied whole). A copied
+  stylesheet's own fonts and images come too.
+  - An outside URL with no version to pin (Google Fonts' `css2?family=…`) is fetched and copied in with
+    the font files its CSS names, under `_deps/web/<host>/…`. Its URL, fetch time and sha256 are
+    recorded in `snapshot.json`. A dry run lists these URLs without fetching them.
+  - The commit defaults to that repo's last commit on or before the page's own, so the page keeps the
+    look it was made with. `--commit <sha>` overrides it.
+  - `--map OLD=NEW` reads a path the page names from where it lives now (a renamed repo or folder).
+  - A folder a script builds paths from is not copied whole. Only the folders below it that the
+    scripts name (`ROOT + 'Sources/…/icons/'`) are copied, plus what the page fetched under it. A whole
+    repo is refused (a `.git` root, `Package.swift`, `.github/`, …). Source code (`.swift`, `.py`, …) is
+    never copied unless fetched. Anything over 5 MB needs `--allow-large`.
+  - Strings in third-party bundles already in the artefact (`vendor/`, `lib/`, `*.min.js`) are not read.
+    A path only a script mentions that exists nowhere is left alone, with a warning.
+  - A page that was moved (archived, renumbered) has its `../` paths resolved from where it was made.
+  - **npm packages**: `--npm <ref>=<package>@<X.Y.Z>[/<file>]` (repeatable) copies an npm module in for a
+    reference the page makes (`--npm ./isometric-diagram.js=@scope/engine@0.25.0`). The version must be
+    exact. The file defaults to the package's export named like the reference (`"./isometric-diagram.js"`
+    in its `exports`), else its `"."` export (browser/import), else `module`, else `main`.
+    - It is read from a `node_modules` copy in the workspace at exactly that version, else from the npm
+      registry, with the tarball's integrity hash checked.
+    - The module and every module it imports by a relative path go to `_deps/npm/<package>@<version>/`,
+      recorded under `npm` in `snapshot.json`.
+    - A module importing another package fails: add an `--npm` for that one, or use a bundled file.
+    - Pin the version that was in use when the page was made (the lockfile's history in git says which).
+  - A file missing at that commit is an error, never a silent skip.
+  - It loads the page too, and reports anything fetched by a path built at runtime, which it can't
+    rewrite: fix those by hand.
+  - It writes only the working tree, and records the pins in `_deps/snapshot.json`. Show the user the
+    result (`publish <id> --dry-run --preview`), commit the page with its `_deps/`, then publish.
+
 ## 2. Publish
 
 1. **Commit first.** The script refuses uncommitted or untracked content, and says so.
@@ -78,7 +162,29 @@ Setup is safe to repeat: every step checks first and only acts on what is missin
 4. Reply with the **artefact URL** and its **viewer URL** (`<url>_/`). Every version stays reachable
    there, and the viewer compares versions.
 
-`--dry-run` shows the files and address without writing anything.
+`--dry-run` shows the files and address without writing anything. It is a report, not a page: to let
+the user *see* the result first, add `--preview` (`publish --all --dry-run --preview`, or one id). That
+builds everything, thumbnails and nested index pages included, into a temporary folder and serves it at
+`http://localhost:<port>/…/_/` until stopped (`--port N` picks the port, else a free one); the copy is
+deleted then. Nothing goes to the target, and
+the registry and the log are untouched. It serves until stopped, so start it in the background{%if claude%}
+(Bash with `run_in_background`){%endif%}, give the user the `preview at …` URL it prints on stderr, and
+stop it when they are done.
+
+**Many at once:** `SCRIPT --json publish --changed` publishes only what changed or moved since its last
+publish (it asks the bucket nothing about the rest); `--all` checks every artefact. One at a time; a
+failure is reported and the rest carry on; the exit is non-zero only on a real failure. Unpublished
+artefacts are left alone. `--tag <tag>` limits a batch to artefacts with that tag.
+Each row's `action`:
+- **On a real run:** `published` (a new version), `moved` (same content, new folder: no version),
+  `retagged` (only its tags changed: no version), `unchanged`, `failed` (with the `error`; a page that
+  isn't self-contained fails here), or `skipped (unpublished)`.
+- **On a dry run:** `would-publish`, `would-move`, `would-retag`, `unchanged`, or `blocked` (not
+  self-contained, with its `errors`). The totals under `to_publish` leave out the blocked ones.
+
+**Before the first bulk publish, run `publish --all --dry-run`** and show the user its list and the
+totals (artefacts, files, bytes): with retention on, everything published is kept for good. Offer the
+`--preview` so they can look before they decide. Publish only after their yes.
 
 ## 3. Versions, rollback, unpublish
 
@@ -95,6 +201,62 @@ Setup is safe to repeat: every step checks first and only acts on what is missin
 - `SCRIPT status`: each artefact, whether its source is committed, and whether the published version is
   current, behind or never published. Offer to publish the ones that are behind.
 - `SCRIPT link` recreates feature symlinks (e.g. after `{%cmd ship%}` archived a feature folder).
+- `SCRIPT --json urls`: every artefact's URL and viewer, `by_id` and `by_source` (each repo path, every page
+  of a folder artefact included), so a repo's own index can link to the published pages.
+- Each viewer page lists **everything below it, nested by the repo's folders** (where each artefact's files
+  live now), with search over the whole subtree. It has four views: Thumbnails, List, Carousel and
+  **Timeline**. The view is remembered per browser, and a link can pick one: `…/_/?view=timeline&dir=v`.
+- **The viewer's own pages** (`_viewer/`, shared by every index on a target) update on any publish.
+  After a change to the viewer alone, `SCRIPT viewer [--target T] [--dry-run]` updates just those pages:
+  no artefact, record or log is touched. It writes to the live site, so check with `--dry-run` first, and
+  run it only when the owner has asked for the site to be updated.
+- **Created dates.** Each artefact keeps when it was created as `created:` in `artefacts.yaml`.
+  - `adopt` sets it from git: the author date of the commit that first added its files, followed through
+    renames and archive moves. `new` sets it to now. `publish` fills it in if it's missing.
+  - `SCRIPT created <id>` shows it (and what git says). `SCRIPT created <id> 2025-03-01` (or a date and
+    time; with no zone it's UTC) sets it, for work older than its repo or brought in from elsewhere.
+    `--auto` recomputes it from git. Commit `artefacts.yaml`, then `publish --changed`: the record
+    updates with no new version.
+  - Records carry `created` beside `made` (when the current version's commit was made). Both are added
+    to older records on their next publish; `publish --all` backfills every one without a new version.
+- **The timeline** places each artefact by `created` (the **Created** toggle, the default), or by `made`
+  (**Last changed**); either falls back to `made`, then to when it was published. A link can pick it:
+  `?by=made`.
+  - **Calendar.** Behind the cards, as on a calendar: year, month, week and day lines in falling
+    strengths, alternate months shaded, and the year and month names along the top (or left) edge. Finer
+    lines and day numbers appear as you zoom in; the axis shows hours once a day is wide enough.
+  - **Cards.** Three layouts: the title **beside** the thumbnail (the default: short cards with room for
+    the whole title, so more rows fit), **below** it, or **pictures only** (the title and date in the
+    tooltip). The **Size** slider sets the thumbnail height (28 to 220px; 44 by default): smaller shows
+    more at once. Both are remembered per browser, and a
+    link can set them: `?lay=beside&size=56`.
+  - **Rows, then clusters.** Cards sit in rows either side of the axis, as many as fit the view's
+    height (or width, vertically) at the chosen size, spread to fill it. A card takes the free row nearest the axis,
+    the sides alternating, so close cards interleave. Only when every row is taken does a card join the
+    nearest cluster: a fanned stack with a count and its date span. Artefacts with the very same time
+    always share a cluster. Clicking a cluster zooms in to spread it out, animated (as are Fit and
+    `+` `−`; the wheel and pinch follow the hand directly, and Reduce Motion turns the animation off); one
+    made at a single moment opens as a sheet of all of them.
+  - **Breaks.** An empty stretch longer than a few cards is drawn as a marked, shortened break with its
+    length (for example "41 days"), so bursts of work stay readable.
+  - **Moving around.** Horizontal: scroll or pinch zooms around the pointer; drag, a sideways swipe or
+    Shift + scroll pans. Vertical flips the wheel, so scrolling moves through time as on any page: scroll
+    or drag pans; a sideways swipe, Shift + scroll or pinch zooms. `+`, `−`, `0` and the Fit button zoom
+    in both. A drag never opens a card. Ticks run from minutes to years, and
+    the first one carries the full date.
+  - **Preview.** Clicking a card opens the artefact full page, with ← → stepping through time and a
+    link to its versions. **Esc** closes, in order: the preview (back to its sheet, if it came from
+    one), the sheet, then full screen.
+  - **Layout.** It uses the whole page: the heading shrinks to one line, and the timeline fills the
+    window's width and the rest of its height. The controls' help is in the ⓘ tooltip. Horizontal or vertical (the
+    toggle; remembered), and a full-screen button.
+- **Tags.** `SCRIPT tag <id> <tag>… [--remove]` tags an artefact (lowercase words: `wizard`, `ux`, `v2`).
+  `adopt --tag <tag>` tags what it adds. `SCRIPT --json tags` lists the tags in use. `status`, `urls`,
+  `check` and `publish --all|--changed` take `--tag <tag>` (repeat it to need all of them). A tag change
+  is in `artefacts.yaml`: commit it, then `publish --changed` updates the record (`retagged`) with no new
+  version. In the viewer, tags show on each artefact. A folder page has a bar of the tags below it, and
+  clicking one filters to it. Search takes `#tag` (that exact tag), and the search is kept in the
+  address (`…/_/?q=%23wizard`) so a filtered view can be shared as a link.
 - `SCRIPT open [id]` opens the viewer for this project (or one artefact). Every level of the layout has
   its own viewer at `<level>/_/`, from the target's root down to each artefact.
 
@@ -115,3 +277,10 @@ Setup is safe to repeat: every step checks first and only acts on what is missin
   domain, adding a lock, and the smoke test.
 - A published URL needs a signed link. Don't describe it as public, never print a `signin` link, and
   make `share` links only when asked.
+- **Publish only self-contained artefacts.** When `check` or the dry run reports errors, fix the page,
+  with `vendor` or by hand. Never get round a check: don't drop files from an artefact, edit a page's
+  references to hide them, or add an unpinned URL's version by guessing.
+- `vendor` changes the working tree only. Show the user the result (the dry run and `--preview`), and
+  commit the page with its `_deps/` before publishing. Pin versions and commits from records (git
+  history, a lockfile), never by guessing. It fetches from outside (fonts, the npm registry) only on a
+  real run, never on a dry run.
