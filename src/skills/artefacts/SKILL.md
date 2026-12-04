@@ -247,7 +247,9 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   - **Moving around.** Horizontal: scroll or pinch zooms around the pointer; drag, a sideways swipe or
     Shift + scroll pans. Vertical flips the wheel, so scrolling moves through time as on any page: scroll
     or drag pans; a sideways swipe, Shift + scroll or pinch zooms. `+`, `−`, `0` and the Fit button zoom
-    in both. A drag never opens a card. Ticks run from minutes to years, and
+    in both. **Today** (`T`) glides to now, marked by an accent line (the axis always runs to today, a
+    long gap before it shortened). **Day**, **Week** and **Month** (`D`, `W`, `M`) zoom so that one of
+    them fills the view, about the time in the middle. A drag never opens a card. Ticks run from minutes to years, and
     the first one carries the full date.
   - **Preview.** Clicking a card opens the artefact full page, with ← → stepping through time and a
     link to its versions. **Esc** closes, in order: the preview (back to its sheet, if it came from

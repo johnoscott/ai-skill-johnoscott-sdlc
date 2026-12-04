@@ -416,7 +416,10 @@ archived features):
   - A calendar behind the cards, after the company projects' town timeline (month and year lines "in
     three strengths, as on the ground"): year, month, week and day lines, alternate months shaded, and
     the names along the edge. Hour ticks on the axis only once days are wide.
-  - Zooms by click (a cluster, Fit, `+` `−`) glide over 0.42s: the scale on a log curve and the middle
+  - Today and Day / Week / Month buttons (keys T, D, W, M): the axis is extended to now (so a stretch
+    since the last artefact collapses into a break like any other) with a Today line; the span buttons
+    set the scale so a day, week or month (30.44 days) fills the view, about the middle.
+  - Zooms by click (a cluster, Fit, `+` `−`, Today, the spans) glide over 0.42s: the scale on a log curve and the middle
     time together, ease in-out, the layout redrawn each frame; a wheel stops a glide; Reduce Motion
     jumps straight there.
   - Rows each side of the axis. A card takes the free

@@ -414,6 +414,10 @@
       else if (e.key === "+" || e.key === "=") { e.preventDefault(); tlApi.zoom(1.6); }
       else if (e.key === "-" || e.key === "_") { e.preventDefault(); tlApi.zoom(1 / 1.6); }
       else if (e.key === "0") { e.preventDefault(); tlApi.fit(); }
+      else if (e.key === "t" || e.key === "T") { e.preventDefault(); tlApi.today(); }
+      else if (/^[dwm]$/i.test(e.key) && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault(); tlApi.span({ d: DAY, w: 7 * DAY, m: 30.44 * DAY }[e.key.toLowerCase()]);
+      }
     });
 
     let tlApi = null, tlFull = false;
@@ -488,10 +492,17 @@
         el("button", { type: "button", title: "Zoom out (−)", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.6) }, "−"),
         el("button", { type: "button", title: "Fit everything (0)", onclick: () => fit() }, "Fit"),
         el("button", { type: "button", title: "Zoom in (+)", "aria-label": "Zoom in", onclick: () => zoomBy(1.6) }, "+"));
+      // Today: glide to now (at the current zoom, or a week's if fitted); Day, Week, Month: glide to the zoom where
+      // one of them fills the view, about the time in the middle
+      const toToday = () => glide(tlFitted ? spanScale(7 * DAY) : tlScale, NOW);
+      const spanBtns = el("div", { class: "toggle small", role: "group", "aria-label": "Go to" },
+        el("button", { type: "button", title: "Go to today (T)", onclick: toToday }, "Today"),
+        ...[["Day", DAY, "D"], ["Week", 7 * DAY, "W"], ["Month", 30.44 * DAY, "M"]].map(([label, ms, k]) =>
+          el("button", { type: "button", title: `Zoom to a ${label.toLowerCase()} (${k})`, onclick: () => zoomSpan(ms) }, label)));
       const fullBtn = el("button", { type: "button", class: "tl-expand", title: tlFull ? "Leave full screen (Esc)" : "Full screen",
         "aria-label": tlFull ? "Leave full screen" : "Full screen", "aria-pressed": String(tlFull), onclick: () => setFull(!tlFull) }, tlFull ? "⤡" : "⤢");
       const rangeNote = el("span", { class: "muted small" });
-      const bar = el("div", { class: "tl-bar" }, orient, byToggle, layToggle, sizer, zoomBtns, rangeNote,
+      const bar = el("div", { class: "tl-bar" }, orient, byToggle, layToggle, sizer, zoomBtns, spanBtns, rangeNote,
         el("span", { class: "muted hint", tabindex: "0", role: "note",
           title: (H ? "Scroll or pinch to zoom · drag, swipe sideways or Shift + scroll to pan"
             : "Scroll or drag to move through time · pinch, swipe sideways or Shift + scroll to zoom")
@@ -502,12 +513,13 @@
       const setFull = (on) => { tlFull = on; document.body.classList.toggle("tl-full-open", on); show(); };
       if (!dated.length) return [el("p", { class: "muted empty" }, "Nothing here has a date yet.")];
       const times = dated.map(timeOf);
-      const t0 = times[0], t1 = times[times.length - 1];
+      // the axis runs to today (an empty stretch before it shortened like any other), so Today can go there
+      const NOW = Date.now(), t0 = times[0], t1 = Math.max(times[times.length - 1], NOW);
       const len = () => (H ? view.clientWidth : view.clientHeight) || 800;
 
       // Time → position, piecewise: real time at the current scale, except that an empty stretch longer than
       // BREAK_MIN pixels is drawn as a break of fixed size (marked, with how long it was).
-      const uniq = [...new Set(times)];
+      const uniq = [...new Set([...times, t1])];
       function segments(scale) {
         const segs = [];  // {ta, tb, pa, pb, brk}
         let p = M;
@@ -617,6 +629,8 @@
           }
         }
         const parts = calendar(L, cross);
+        parts.push(el("div", { class: "tl-today", style: H ? `left:${pos(NOW)}px` : `top:${pos(NOW)}px`, title: when(new Date(NOW).toISOString()) },
+          el("span", {}, "Today")));
         // the axis, drawn per segment: solid for real time, a zigzag gap for a break
         for (const g of segs) {
           if (g.brk) {
@@ -682,7 +696,7 @@
         }
         track.replaceChildren(...parts);
         const nBreaks = segs.filter((g) => g.brk).length;
-        rangeNote.textContent = `${dated.length} artefact${dated.length === 1 ? "" : "s"}, ${span(t0, t1)}`
+        rangeNote.textContent = `${dated.length} artefact${dated.length === 1 ? "" : "s"}, ${span(t0, times[times.length - 1])}`
           + (nBreaks ? ` · ${nBreaks} empty stretch${nBreaks === 1 ? "" : "es"} shortened` : "");
       }
       const dur = (ms) => ms < HOUR ? `${Math.round(ms / MIN)} min` : ms < 2 * DAY ? `${Math.round(ms / HOUR)} h` : ms < 60 * DAY ? `${Math.round(ms / DAY)} days`
@@ -725,6 +739,8 @@
         glide(Math.min(Math.max(tlScale * f, fitScale()), maxScale), timeAt(scrollPos() + len() / 2),
           () => { tlFitted = tlScale <= fitScale(); });
       }
+      const spanScale = (ms) => Math.min(Math.max((len() - 2 * M) / ms, fitScale()), maxScale);
+      function zoomSpan(ms) { glide(spanScale(ms), timeAt(scrollPos() + len() / 2)); }
       function fit() {
         const fs = fitScale(), now = segs;
         segs = segments(fs);  // the time that will be in the middle once fitted
@@ -732,7 +748,7 @@
         segs = now;
         glide(fs, c, () => { tlScale = null; layout(); setScroll(0); });
       }
-      tlApi = { zoom: zoomBy, fit, full: () => tlFull, exitFull: () => setFull(false) };
+      tlApi = { zoom: zoomBy, fit, today: toToday, span: zoomSpan, full: () => tlFull, exitFull: () => setFull(false) };
       view.addEventListener("wheel", (e) => {
         e.preventDefault();
         cancelAnimationFrame(glideRaf);

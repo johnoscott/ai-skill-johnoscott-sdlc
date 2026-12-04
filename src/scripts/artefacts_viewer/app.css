@@ -320,3 +320,11 @@ body.tl-wide .theme { top: 10px; right: 10px; width: 30px; height: 30px; }
 .tl-names span::before { content: "· "; opacity: .6; }
 .tl-names .more { font-style: italic; }
 .tl-names .more::before { content: ""; }
+
+/* today: an accent line across the timeline, labelled at the edge */
+.tl-today { position: absolute; pointer-events: none; z-index: 0; }
+.tl-view.h .tl-today { top: 0; bottom: 0; border-left: 2px solid var(--accent); }
+.tl-view.v .tl-today { left: 0; right: 0; border-top: 2px solid var(--accent); }
+.tl-today span { position: absolute; background: var(--accent); color: #fff; font-size: .68rem; font-weight: 700; padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
+.tl-view.h .tl-today span { bottom: 6px; left: 4px; }
+.tl-view.v .tl-today span { right: 8px; top: 4px; }
