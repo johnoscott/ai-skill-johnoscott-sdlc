@@ -214,7 +214,7 @@
       try {
         const u = new URL(location.href);
         if (labels.length) u.searchParams.set("in", labels.join("|")); else u.searchParams.delete("in");
-        history.replaceState(null, "", u);
+        history.replaceState(history.state, "", u);
       } catch { /* file: pages */ }
       show();
     };
@@ -307,7 +307,7 @@
     // in when clicked, or (made at the same moment) opens as a sheet. A card opens a full-page preview.
     const TL_KEY = "sdlc-artefacts-timeline";
     const tl = (() => { try { return { dir: "h", by: "created", ...JSON.parse(localStorage.getItem(TL_KEY) || "{}") }; } catch { return { dir: "h", by: "created" }; } })();
-    if (["h", "v"].includes(URLQ.get("dir"))) tl.dir = URLQ.get("dir");
+    if (["h", "v", "iso"].includes(URLQ.get("dir"))) tl.dir = URLQ.get("dir");
     if (["created", "made"].includes(URLQ.get("by"))) tl.by = URLQ.get("by");
     // the cards: their layout (title below the thumbnail, beside it, or pictures only) and thumbnail height
     const LAYS = { below: "Title below", beside: "Title beside", pic: "Pictures only" };
@@ -359,19 +359,59 @@
       return `${f(da, { day: "numeric", month: "short" })} – ${f(db, { day: "numeric", month: "short", year: da.getFullYear() === db.getFullYear() ? undefined : "numeric" })}`;
     };
 
-    // The full-page preview: the artefact live in a frame over everything; ← → step through time; Esc closes.
-    let modal = null;
-    function closeModal() {
-      if (!modal) return;
-      if (modal.sheet) { const sh = modal.sheet; modal.node.remove(); modal = null; sh(); return; }  // back to the sheet it came from
-      modal.node.remove();
-      document.body.classList.remove("modal-open");
-      if (modal.back && modal.back.focus) modal.back.focus();
-      modal = null;
+    // Layers over the page, each a step in the browser's history, so Back or Esc closes only the top one:
+    //  - a day's grid (?group=YYYY-MM-DD): a cluster whose members all fall on one day opens as a grid of their
+    //    thumbnails over three quarters of the screen, rather than zooming in;
+    //  - the full-page preview (?open=<path>): the artefact live in a frame; ← → step through the day's grid, or
+    //    through time. A preview opened from a grid goes back to the grid.
+    // The layers follow the address: a link with ?group= or ?open= opens them, and Back walks them down.
+    const layers = [];  // [{kind, key, node, back}]
+    const dayKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+    const datedRows = () => rows.filter((r) => timeOf(r) !== null).sort((a, b) => timeOf(a) - timeOf(b));
+    const dayRows = (key) => datedRows().filter((r) => dayKey(timeOf(r)) === key);
+    const dayLabel = (key) => new Date(`${key}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    const addr = () => { const u = new URL(location.href); return { group: u.searchParams.get("group"), open: u.searchParams.get("open") }; };
+    function navigate(params, push = true) {
+      const back = document.activeElement;
+      try {
+        const u = new URL(location.href);
+        for (const [k, v] of Object.entries(params)) if (v == null) u.searchParams.delete(k); else u.searchParams.set(k, v);
+        if (push) history.pushState({ layer: (history.state && history.state.layer || 0) + 1 }, "", u);
+        else history.replaceState(history.state, "", u);
+      } catch { /* file: pages */ }
+      syncLayers(back);
     }
-    function openPreview(list, i, back, sheet) {
-      const r = list[i], c = r.c;
-      const step = (d) => openPreview(list, (i + d + list.length) % list.length, back, sheet);
+    function closeTop() {
+      const top = layers[layers.length - 1];
+      if (!top) return;
+      // opened here: Back undoes it (and the forward button can redo it); opened by a link: just drop it
+      if (history.state && history.state.layer) history.back();
+      else navigate(top.kind === "open" ? { open: null } : { group: null }, false);
+    }
+    const closeBtn = () => el("button", { type: "button", class: "nav close", title: "Close (Esc, or Back)", "aria-label": "Close", onclick: closeTop }, "×");
+    function groupNode(key) {
+      const items = dayRows(key);
+      if (!items.length) return null;
+      return el("div", { class: "popup-wrap", role: "presentation", onclick: (e) => { if (e.target === e.currentTarget) closeTop(); } },
+        el("div", { class: "popup", role: "dialog", "aria-modal": "true", "aria-label": `${items.length} artefacts, ${dayLabel(key)}` },
+          el("div", { class: "modal-bar" },
+            el("div", { class: "modal-title" }, el("strong", {}, `${items.length} artefact${items.length === 1 ? "" : "s"}`),
+              el("span", { class: "muted" }, ` · ${tl.by === "made" ? "last changed" : "created"} ${dayLabel(key)}`)),
+            el("div", { class: "navs" }, closeBtn())),
+          el("div", { class: "sheet-body" }, el("div", { class: "cards" }, items.map((r) =>
+            el("button", { type: "button", class: `card${r.c.unpublished ? " gone" : ""}`, title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name,
+              onclick: () => navigate({ open: r.bpath }) },
+              picture(r.c), el("div", { class: "meta" }, el("strong", {}, r.c.title || r.name),
+                el("div", { class: "line" }, suffix(r.c)),
+                el("div", { class: "line muted" }, when(r.c.made || r.c.updated)))))))));
+    }
+    function previewNode(group, open) {
+      const list = group ? dayRows(group) : datedRows();
+      let i = list.findIndex((r) => r.bpath === open);
+      const r = i >= 0 ? list[i] : all.find((x) => x.bpath === open);
+      if (!r) return null;
+      const c = r.c, many = i >= 0 && list.length > 1;
+      const step = (d) => navigate({ open: list[(i + d + list.length) % list.length].bpath }, false);
       const node = el("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": c.title || r.name },
         el("div", { class: "modal-bar" },
           el("div", { class: "modal-title" },
@@ -380,39 +420,43 @@
             el("span", { class: "muted" }, (c.created ? ` · created ${when(c.created)}` : "") + ` · changed ${when(c.made || c.updated)}`)),
           el("div", { class: "navs" },
             el("a", { href: href(r), class: "btn" }, "Versions"),
-            el("button", { type: "button", class: "nav", title: "Earlier (←)", "aria-label": "Earlier", onclick: () => step(-1), disabled: list.length < 2 }, "‹"),
-            el("span", { class: "pos" }, `${i + 1} / ${list.length}`),
-            el("button", { type: "button", class: "nav", title: "Later (→)", "aria-label": "Later", onclick: () => step(1), disabled: list.length < 2 }, "›"),
-            el("button", { type: "button", class: "nav close", title: "Close (Esc)", "aria-label": "Close", onclick: closeModal }, "×"))),
+            el("button", { type: "button", class: "nav", title: "Earlier (←)", "aria-label": "Earlier", onclick: () => step(-1), disabled: !many }, "‹"),
+            el("span", { class: "pos" }, i >= 0 ? `${i + 1} / ${list.length}` : ""),
+            el("button", { type: "button", class: "nav", title: "Later (→)", "aria-label": "Later", onclick: () => step(1), disabled: !many }, "›"),
+            closeBtn())),
         c.unpublished
           ? el("div", { class: "modal-body gone" }, picture(c), el("p", { class: "muted" }, "Unpublished: every version is still kept."))
           : el("iframe", { class: "modal-body", src: liveUrl(r), title: c.title || r.name }));
-      if (modal) modal.node.remove();
-      modal = { node, back: modal ? modal.back : back, step, sheet };
-      document.body.classList.add("modal-open");
-      document.body.append(node);
-      node.querySelector(".close").focus();
+      node.step = many ? step : null;
+      return node;
     }
-    function openSheet(items, back) {  // a cluster made at one moment: all of it at once
-      const node = el("div", { class: "modal sheet", role: "dialog", "aria-modal": "true", "aria-label": `${items.length} artefacts` },
-        el("div", { class: "modal-bar" },
-          el("div", { class: "modal-title" }, el("strong", {}, `${items.length} artefacts`),
-            el("span", { class: "muted" }, ` · made ${span(timeOf(items[0]), timeOf(items[items.length - 1]))}`)),
-          el("div", { class: "navs" }, el("button", { type: "button", class: "nav close", title: "Close (Esc)", "aria-label": "Close", onclick: closeModal }, "×"))),
-        el("div", { class: "modal-body sheet-body" }, el("div", { class: "cards" }, items.map((r, i) =>
-          el("button", { type: "button", class: "card", onclick: () => openPreview(items, i, back, () => openSheet(items, back)) },
-            picture(r.c), el("div", { class: "meta" }, el("strong", {}, r.c.title || r.name),
-              el("div", { class: "line muted" }, when(r.c.made || r.c.updated))))))));
-      if (modal) modal.node.remove();
-      modal = { node, back, step: null };
-      document.body.classList.add("modal-open");
-      document.body.append(node);
-      node.querySelector(".close").focus();
+    function syncLayers(back) {
+      const { group, open } = addr();
+      const want = [];
+      if (group) want.push({ kind: "group", key: group });
+      if (open) want.push({ kind: "open", key: `${group || ""}|${open}` });
+      let keep = 0;
+      while (keep < layers.length && keep < want.length && layers[keep].kind === want[keep].kind && layers[keep].key === want[keep].key) keep++;
+      let refocus = null;
+      while (layers.length > keep) { const l = layers.pop(); l.node.remove(); refocus = l.back; }
+      for (const w of want.slice(keep)) {
+        const node = w.kind === "group" ? groupNode(group) : previewNode(group, open);
+        if (!node) break;
+        layers.push({ ...w, node, back: refocus || back });
+        refocus = null;
+        document.body.append(node);
+      }
+      document.body.classList.toggle("modal-open", layers.length > 0);
+      const top = layers[layers.length - 1];
+      if (top) { const b = top.node.querySelector(".close"); if (b && !top.node.contains(document.activeElement)) b.focus(); }
+      else if (refocus && refocus.isConnected && refocus.focus) refocus.focus();
     }
+    addEventListener("popstate", () => syncLayers());
     document.addEventListener("keydown", (e) => {
-      if (modal) {
-        if (e.key === "Escape") { e.preventDefault(); closeModal(); }
-        else if (modal.step && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { e.preventDefault(); modal.step(e.key === "ArrowRight" ? 1 : -1); }
+      if (layers.length) {
+        const top = layers[layers.length - 1].node;
+        if (e.key === "Escape") { e.preventDefault(); closeTop(); }
+        else if (top.step && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { e.preventDefault(); top.step(e.key === "ArrowRight" ? 1 : -1); }
         return;
       }
       if (view !== "timeline" || /INPUT|TEXTAREA/.test(document.activeElement.tagName) || !tlApi) return;
@@ -430,7 +474,12 @@
     const timeline = () => {
       const dated = rows.filter((r) => timeOf(r) !== null).sort((a, b) => timeOf(a) - timeOf(b));
       const undated = rows.length - dated.length;
-      const H = tl.dir === "h";
+      // Isometric: the horizontal layout laid on the ground, seen from above at an angle, as the town's avenue of
+      // weeks: time runs away down to the right, the calendar is painted on the ground, and each card stands up on
+      // its own plot, nearer ones in front.
+      const ISO = tl.dir === "iso", H = tl.dir !== "v";
+      let isoCross = 0, isoAxis = 0, isoOY = 0;
+      const proj = (u, v) => [u - v + isoCross, (u + v) / 2 + isoOY];
       const key = `${tl.dir}|${tl.by}|${dated.map((r) => r.bpath).join(",")}`;
       if (key !== tlKey) { tlScale = null; tlKey = key; }
       // card size along the axis (ext) and across it, grown to fill the view (sizeCards); the stem between the
@@ -453,7 +502,7 @@
         CARD = lay === "below" ? { w: Math.max(tw, 120), h: th + (th < 44 ? 26 : 44) }
           : lay === "beside" ? { w: tw + text, h: Math.max(th, 30) } : { w: tw, h: th };
         setCard(CARD);
-        const cross = (H ? view.clientHeight : view.clientWidth) || 400, cs = H ? CARD.h : CARD.w;
+        const cross = crossOf(), cs = ISO ? 2 * CARD.h + 14 : H ? CARD.h : CARD.w;
         const side = (cross - CAL) / 2 - OFF - 10;
         DEPTH = Math.max(1, Math.floor((side + GAP) / (cs + GAP)));
         PITCH = DEPTH > 1 ? Math.min((side - cs) / (DEPTH - 1), (cs + GAP) * 1.35) : cs + GAP;
@@ -461,8 +510,9 @@
         view.style.setProperty("--tl-tw", `${tw}px`);
         view.classList.toggle("tiny", th < 44);
       }
+      const crossOf = () => ISO ? Math.round(Math.max(420, (view.clientHeight || 400) * 1.15)) : (H ? view.clientHeight : view.clientWidth) || 400;
       const wrap = el("div", { class: `tl${tlFull ? " full" : ""}` });
-      const view = el("div", { class: `tl-view ${H ? "h" : "v"}`, tabindex: "0",
+      const view = el("div", { class: `tl-view ${H ? "h" : "v"}${ISO ? " iso" : ""}`, tabindex: "0",
         "aria-label": H ? "Timeline: scroll or pinch to zoom, drag or Shift + scroll to pan" : "Timeline: scroll or drag to move through time, pinch or Shift + scroll to zoom" });
       const track = el("div", { class: "tl-track" });
       view.append(track);
@@ -492,8 +542,9 @@
         el("button", { type: "button", "aria-pressed": String(tl.by !== "made"), title: "Place each artefact by when it was created", onclick: () => setBy("created") }, "Created"),
         el("button", { type: "button", "aria-pressed": String(tl.by === "made"), title: "Place each artefact by when its current version was made", onclick: () => setBy("made") }, "Last changed"));
       const orient = el("div", { class: "toggle small", role: "group", "aria-label": "Orientation" },
-        el("button", { type: "button", "aria-pressed": String(H), title: "Time runs left to right", onclick: () => setDir("h") }, "⟷ Horizontal"),
-        el("button", { type: "button", "aria-pressed": String(!H), title: "Time runs top to bottom", onclick: () => setDir("v") }, "↕ Vertical"));
+        el("button", { type: "button", "aria-pressed": String(H && !ISO), title: "Time runs left to right", onclick: () => setDir("h") }, "⟷ Horizontal"),
+        el("button", { type: "button", "aria-pressed": String(!H), title: "Time runs top to bottom", onclick: () => setDir("v") }, "↕ Vertical"),
+        el("button", { type: "button", "aria-pressed": String(ISO), title: "Time runs along the ground, seen at an angle", onclick: () => setDir("iso") }, "◇ Isometric"));
       const zoomBtns = el("div", { class: "toggle small", role: "group", "aria-label": "Zoom" },
         el("button", { type: "button", title: "Zoom out (−)", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.6) }, "−"),
         el("button", { type: "button", title: "Fit everything (0)", onclick: () => fit() }, "Fit"),
@@ -521,7 +572,9 @@
       const times = dated.map(timeOf);
       // the axis runs to today (an empty stretch before it shortened like any other), so Today can go there
       const NOW = Date.now(), t0 = times[0], t1 = Math.max(times[times.length - 1], NOW);
-      const len = () => (H ? view.clientWidth : view.clientHeight) || 800;
+      // the length of time the view shows; isometric, the axis runs at a slope, so less of it fits across
+      const len = () => ISO ? Math.round(Math.min(view.clientWidth || 800, 2 * (view.clientHeight || 400)) * 0.72)
+        : (H ? view.clientWidth : view.clientHeight) || 800;
 
       // Time → position, piecewise: real time at the current scale, except that an empty stretch longer than
       // BREAK_MIN pixels is drawn as a break of fixed size (marked, with how long it was).
@@ -557,8 +610,17 @@
         const g = segs.find((x) => p <= x.pb) || segs[segs.length - 1];
         return g.pb === g.pa ? g.ta : g.ta + (g.tb - g.ta) * Math.min(1, Math.max(0, (p - g.pa) / (g.pb - g.pa)));
       };
-      const scrollPos = () => H ? view.scrollLeft : view.scrollTop;
-      const setScroll = (v) => { if (H) view.scrollLeft = v; else view.scrollTop = v; };
+      // Isometric: the view scrolls over the projected ground; a time position is where the axis crosses the view
+      // (the time at the view's middle is where the axis crosses it: x = u − axis + cross, y = (u + axis) / 2 + oy)
+      const scrollPos = () => ISO ? view.scrollLeft + view.clientWidth / 2 + isoAxis - isoCross - len() / 2 : H ? view.scrollLeft : view.scrollTop;
+      const setScroll = (v) => {
+        if (ISO) {
+          const uc = v + len() / 2;
+          view.scrollLeft = uc - isoAxis + isoCross - view.clientWidth / 2;
+          view.scrollTop = (uc + isoAxis) / 2 + isoOY - view.clientHeight / 2;
+        }
+        else if (H) view.scrollLeft = v; else view.scrollTop = v;
+      };
 
       // The calendar behind the cards, as on the town's ground: year, month, week and day lines in falling
       // strengths, alternate months shaded, and their names along the edge. Finer lines appear as you zoom in.
@@ -609,10 +671,16 @@
         tlScale = Math.min(tlScale, maxScale);
         segs = segments(tlScale);
         const L = segs[segs.length - 1].pb + M;
-        const cross = H ? view.clientHeight : view.clientWidth;
+        const cross = ISO ? crossOf() : H ? view.clientHeight : view.clientWidth;
         const axis = Math.round(H ? CAL + (cross - CAL) / 2 : CAL + (cross - CAL) / 2);
-        track.style.width = H ? `${L}px` : "100%";
-        track.style.height = H ? "100%" : `${L}px`;
+        if (ISO) {
+          isoCross = cross; isoAxis = axis; isoOY = CARD.h + 24;
+          track.style.width = `${L + cross}px`;
+          track.style.height = `${(L + cross) / 2 + isoOY + 24}px`;
+        } else {
+          track.style.width = H ? `${L}px` : "100%";
+          track.style.height = H ? "100%" : `${L}px`;
+        }
         const at = (p, c) => H ? `left:${p}px;top:${c}px` : `top:${p}px;left:${c}px`;
         // Lanes: DEPTH rows each side of the axis (lane l: side l % 2, 0 above or left; row l >> 1 out from the
         // axis). A card takes a free lane, nearest rows first and the sides alternating, so close cards interleave;
@@ -675,7 +743,12 @@
           const ts = cl.items.map(timeOf), lo = pos(Math.min(...ts)), hi = pos(Math.max(...ts));
           const up = cl.lane % 2 === 0, cs = H ? CARD.h : CARD.w, reach = OFF + (cl.lane >> 1) * PITCH;
           const crossAt = up ? axis - reach - cs : axis + reach;
-          const style = `${at(cl.at - ext / 2, crossAt)};width:${CARD.w}px;height:${CARD.h}px`;
+          let style = `${at(cl.at - ext / 2, crossAt)};width:${CARD.w}px;height:${CARD.h}px`;
+          if (ISO) {  // its plot on the ground, and the card standing on the plot's middle
+            parts.push(el("div", { class: "tl-plot", style }));
+            const [x, y] = proj(cl.at, crossAt + cs / 2);
+            style = `left:${x - CARD.w / 2}px;top:${y - CARD.h - 6}px;width:${CARD.w}px;height:${CARD.h}px;z-index:${Math.round(y) + 10}`;
+          }
           parts.push(el("div", { class: "tl-stem", style: H ? `left:${cl.at}px;top:${up ? axis - reach : axis}px;height:${reach}px`
             : `top:${cl.at}px;left:${up ? axis - reach : axis}px;width:${reach}px` }));
           if (hi - lo > 2) parts.push(el("div", { class: "tl-span", style: H ? `left:${lo}px;width:${hi - lo}px;top:${axis}px` : `top:${lo}px;height:${hi - lo}px;left:${axis}px` }));
@@ -684,15 +757,16 @@
             const r = cl.items[0];
             parts.push(el("button", { type: "button", class: `tl-card lay-${tl.lay}${r.c.unpublished ? " gone" : ""}`, style,
               title: [r.folder, r.c.title || r.name, when(timeOf(r))].filter(Boolean).join("\n"),
-              onclick: (e) => openPreview(dated, dated.indexOf(r), e.currentTarget) },
+              onclick: () => navigate({ open: r.bpath }) },
               picture(r.c, "tl-pic"),
               el("span", { class: "tl-meta" }, el("strong", {}, r.c.title || r.name), el("span", { class: "muted" }, when(timeOf(r))))));
           } else {
             const n = cl.items.length, tMin = Math.min(...ts), tMax = Math.max(...ts);
-            const same = (tMax - tMin) * maxScale < ext;  // even fully zoomed in they'd overlap: show them as a sheet
+            // all on one day (or so close that even fully zoomed in they'd overlap): a grid of them, not a zoom
+            const same = dayKey(tMin) === dayKey(tMax) || (tMax - tMin) * maxScale < ext;
             parts.push(el("button", { type: "button", class: `tl-card cluster lay-${tl.lay}`, style,
               title: cl.items.map((r) => `${r.c.title || r.name} · ${when(timeOf(r))}`).join("\n") + (same ? "\n\nClick to see them all" : "\n\nClick to zoom in"),
-              onclick: (e) => same ? openSheet(cl.items, e.currentTarget) : zoomTo(tMin, tMax) },
+              onclick: () => same ? navigate({ group: dayKey(tMin) }) : zoomTo(tMin, tMax) },
               el("span", { class: "tl-stack" }, cl.items.slice(0, 3).reverse().map((r, k, arr) =>
                 el("span", { class: "tl-layer", style: `--k:${arr.length - 1 - k}` }, picture(r.c, "tl-pic")))),
               el("span", { class: "tl-count" }, String(n)),
@@ -700,7 +774,13 @@
                 names(cl.items))));
           }
         }
-        track.replaceChildren(...parts);
+        if (ISO) {
+          const isCard = (n) => n.classList.contains("tl-card");
+          const ground = el("div", { class: "tl-ground", style: `width:${L}px;height:${cross}px;transform:matrix(1,0.5,-1,0.5,${isoCross},${isoOY})` },
+            ...parts.filter((n) => !isCard(n)));
+          track.replaceChildren(ground, ...parts.filter(isCard));
+          if (tlFitted) setScroll(0);  // fitted: the whole axis across the view
+        } else track.replaceChildren(...parts);
         const nBreaks = segs.filter((g) => g.brk).length;
         rangeNote.textContent = `${dated.length} artefact${dated.length === 1 ? "" : "s"}, ${span(t0, times[times.length - 1])}`
           + (nBreaks ? ` · ${nBreaks} empty stretch${nBreaks === 1 ? "" : "es"} shortened` : "");
@@ -710,7 +790,7 @@
       // zoom keeping the time under `client` (a pointer position, else the middle) where it is
       function zoom(f, client) {
         const rect = view.getBoundingClientRect();
-        const rel = client === undefined ? len() / 2 : client - (H ? rect.left : rect.top);
+        const rel = client === undefined ? len() / 2 : client - (H ? rect.left : rect.top) - (ISO ? (view.clientWidth - len()) / 2 : 0);
         const t = timeAt(scrollPos() + rel);
         tlScale = Math.min(Math.max(tlScale * f, fitScale()), maxScale);
         tlFitted = tlScale <= fitScale();
@@ -765,7 +845,8 @@
         const zooms = e.ctrlKey || (H ? !(e.shiftKey || side) : e.shiftKey || side);
         if (zooms) {
           zoom(Math.exp(-Math.max(-60, Math.min(60, d)) * (e.ctrlKey ? 0.02 : 0.006)), H ? e.clientX : e.clientY);
-        } else if (H) view.scrollLeft += d; else view.scrollTop += d;
+        } else if (ISO) setScroll(scrollPos() + d);
+        else if (H) view.scrollLeft += d; else view.scrollTop += d;
       }, { passive: false });
       // drag anywhere to pan; a card opens on release only if the pointer didn't travel (a drag never opens one)
       let drag = null;
@@ -821,7 +902,7 @@
       try {  // the search is in the address, so a filtered view can be linked
         const u = new URL(location.href);
         if (q) u.searchParams.set("q", q); else u.searchParams.delete("q");
-        history.replaceState(null, "", u);
+        history.replaceState(history.state, "", u);
       } catch { /* file: pages */ }
       t = tree(rows);
       flat = walk(t);
@@ -851,7 +932,7 @@
         e.preventDefault(); search.focus();
       }
     });
-    if (all.length) show();
+    if (all.length) { show(); syncLayers(); }
 
     return el("main", {},
       crumbs(node.path),

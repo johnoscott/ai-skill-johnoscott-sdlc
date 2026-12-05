@@ -328,3 +328,24 @@ body.tl-wide .theme { top: 10px; right: 10px; width: 30px; height: 30px; }
 .tl-today span { position: absolute; background: var(--accent); color: #fff; font-size: .68rem; font-weight: 700; padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
 .tl-view.h .tl-today span { bottom: 6px; left: 4px; }
 .tl-view.v .tl-today span { right: 8px; top: 4px; }
+
+/* a day's grid: a popup over three quarters of the screen, the page dimmed behind it; the preview opens above it */
+.popup-wrap { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgb(0 0 0 / .38); animation: pop-fade .16s ease-out; }
+.popup { width: 75vw; height: 75vh; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--line);
+  border-radius: 14px; box-shadow: 0 18px 60px rgb(0 0 0 / .3); overflow: hidden; animation: pop-in .18s ease-out; }
+.popup .sheet-body { flex: 1; }
+.popup .cards { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.sheet-body .card.gone { opacity: .55; }
+@keyframes pop-fade { from { opacity: 0; } }
+@keyframes pop-in { from { opacity: 0; transform: scale(.96); } }
+@media (prefers-reduced-motion: reduce) { .popup-wrap, .popup { animation: none; } }
+@media (max-width: 700px) { .popup { width: 94vw; height: 86vh; } }
+
+/* isometric: the horizontal timeline laid on the ground (a 2:1 projection), cards standing on their plots */
+.tl-ground { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: color-mix(in srgb, var(--fg) 2.5%, var(--card));
+  outline: 1px solid var(--line); }
+.tl-plot { position: absolute; background: color-mix(in srgb, var(--fg) 10%, transparent); border-radius: 4px; }
+.tl-view.iso .tl-card { box-shadow: 0 6px 14px rgb(0 0 0 / .14); }
+.tl-view.iso .tl-card:hover, .tl-view.iso .tl-card:focus-visible { z-index: 100000 !important; }
+.tl-view.iso .tl-cal-label:not(.day) { background: transparent; font-size: 1rem; }
+.tl-view.iso .tl-cal-label.year { font-size: 1.15rem; }

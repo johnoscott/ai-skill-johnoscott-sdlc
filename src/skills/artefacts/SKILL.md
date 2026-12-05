@@ -259,9 +259,10 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     nearest cluster: a fanned stack with a count and its date span. With titles beside, a cluster also
     lists its members' names (shortened) in the text area: as many as its height and width hold, in up
     to three columns, then "+N more". Artefacts with the very same time
-    always share a cluster. Clicking a cluster zooms in to spread it out, animated (as are Fit and
-    `+` `−`; the wheel and pinch follow the hand directly, and Reduce Motion turns the animation off); one
-    made at a single moment opens as a sheet of all of them.
+    always share a cluster. Clicking a cluster that spans several days zooms in to spread it out,
+    animated (as are Fit and `+` `−`; the wheel and pinch follow the hand directly, and Reduce Motion turns the
+    animation off). A cluster whose members all fall on **one day** opens instead as a **popup grid** of
+    their thumbnails, over three quarters of the screen.
   - **Breaks.** An empty stretch longer than a few cards is drawn as a marked, shortened break with its
     length (for example "41 days"), so bursts of work stay readable.
   - **Moving around.** Horizontal: scroll or pinch zooms around the pointer; drag, a sideways swipe or
@@ -271,12 +272,20 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     long gap before it shortened). **Day**, **Week** and **Month** (`D`, `W`, `M`) zoom so that one of
     them fills the view, about the time in the middle. A drag never opens a card. Ticks run from minutes to years, and
     the first one carries the full date.
-  - **Preview.** Clicking a card opens the artefact full page, with ← → stepping through time and a
-    link to its versions. **Esc** closes, in order: the preview (back to its sheet, if it came from
-    one), the sheet, then full screen.
+  - **Preview.** Clicking a card, on the timeline or in a day's grid, opens the artefact full page, with
+    ← → stepping through time (or through the grid) and a link to its versions.
+  - **Popups are history.** The grid and the preview are in the address (`?group=2026-11-03`,
+    `&open=<path>`), each a step in the browser's history. So **Back** or **Esc** closes only the top one:
+    the preview returns to its grid, and the grid to the timeline. Forward reopens them, and a link with them opens
+    them. A click outside the grid closes it too. Esc then leaves full screen.
   - **Layout.** It uses the whole page: the heading shrinks to one line, and the timeline fills the
-    window's width and the rest of its height. The controls' help is in the ⓘ tooltip. Horizontal or vertical (the
-    toggle; remembered), and a full-screen button.
+    window's width and the rest of its height. The controls' help is in the ⓘ tooltip. Horizontal, vertical or
+    **isometric** (the toggle; remembered; `?dir=h|v|iso`), and a full-screen button.
+  - **Isometric.** The horizontal timeline is laid on the ground and seen from above at an angle, as in
+    the town's avenue of weeks. The calendar is painted on the ground, and time runs away down to the
+    right towards today. Each card stands up on its own plot, nearer ones in front, and a hovered card
+    comes to the front. Zoom, pan, Fit, Today, Day / Week / Month, clusters and the popups all work as in
+    horizontal.
 - **Tags.** `SCRIPT tag <id> <tag>… [--remove]` tags an artefact (lowercase words: `wizard`, `ux`, `v2`).
   `adopt --tag <tag>` tags what it adds. `SCRIPT --json tags` lists the tags in use. `status`, `urls`,
   `check` and `publish --all|--changed` take `--tag <tag>` (repeat it to need all of them). A tag change
