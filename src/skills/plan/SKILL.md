@@ -4,7 +4,7 @@ description: Create and save a feature implementation plan with acceptance items
 display_name: Plan Feature
 short_description: Write a feature plan with acceptance checks
 default_prompt: Use {%cmd plan%} to create an implementation plan.
-manual: true
+manual: false
 ---
 
 Generate an implementation plan for the current feature and save it to the changes directory.

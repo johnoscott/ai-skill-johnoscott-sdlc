@@ -78,12 +78,12 @@ partial" behaviour.
 
 The supporting evidence in the existing process:
 
-- `loop-next.md` step 7 decides ship-or-continue on "all tests pass,
+- {%skill loop-next%} step 7 decides ship-or-continue on "all tests pass,
   build is green" — a code criterion, not a UI criterion.
 - `{%rules%}` (now amended) previously had no override for the global
   "browser smoke" rule, so the orchestrator either followed an
   inapplicable rule or invented its own.
-- `loop-prep.md` flags sparse plans but not visually-unverifiable
+- {%skill loop-prep%} flags sparse plans but not visually-unverifiable
   steps.
 - 201's `COMMON-CONTEXT.md` already documents per-step "manual smoke"
   blocks — in retrospect this is admitting the loop is partly
@@ -164,7 +164,7 @@ each compiles in isolation.
 ## Cross-references
 
 - [`process/LOOP-PROCESS.md`](../process/LOOP-PROCESS.md) — canonical
-  loop spec. (Note: `loop-next.md` currently mis-references this as
+  loop spec. (Note: {%skill loop-next%} currently mis-references this as
   `workflow/LOOP-PROCESS.md` — separate small fixup.)
 - [`{%rules%}` § Verifying changes](../{%rules%}) — repo-level
   override of the global "browser smoke" rule.

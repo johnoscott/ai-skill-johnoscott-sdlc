@@ -28,7 +28,7 @@ workspace records. Usage: `{%cmd ship%}` (or `{%cmd ship%} force` — see the ac
 > the workspace.
 
 > **Number-allocation exception (active, 2026-08-31):** feature numbers are filling the 500s while
-> **600** stands reserved (see `feature.md` step 2a for the full rule). A 5xx feature number on the
+> **600** stands reserved (see {%skill feature%} step 2a for the full rule). A 5xx feature number on the
 > branch being shipped is correct — do not "fix" it toward 600+, and do not treat the 600/601-era
 > branches as evidence the sequence has moved on.
 

@@ -37,18 +37,19 @@ say so in the description) — see step 5b.
    workspace's local `changes/` dirs, `feature/*` branches on the **workspace** remote, or
    `feature/*` branches on **every child remote in `workspace.yaml`** — because the other clones'
    in-flight work lives on branches in the child repos, and a scan that missed those hands out a
-   number someone is already using. It also encodes the reserved-800 exception below, and it
+   number someone is already using. It also encodes the reserved-900 exception below, and it
    reports an unreachable remote as UNREACHABLE rather than as "no branches" (those look
    identical, and that is exactly how two clones end up sharing a number).
 
-   **⚠️ NUMBER-ALLOCATION EXCEPTION — ACTIVE (user ruling 2026-11-17, replacing 2026-10-02's
-   "700"): 800 is the reserved major.** Sharing & Collaboration (#595) was claimed early as 600,
-   renumbered to 700 on 2026-10-02 because the owner is not ready for it, and to **800** on
-   2026-11-17 when the sequence reached 699 ("change the 700 ruling to 800 and continue");
-   allocation continues from **700**. The maximum is computed **EXCLUDING every number ≥ 800**,
-   then incremented. `Scripts/feature-number` does this; if the sub-800 maximum ever reaches 799 it
-   REFUSES and tells you to ask the user, because 800 is taken and its successor is their call. Do
-   not renumber an existing feature, and do not treat 800 as the max.
+   **⚠️ NUMBER-ALLOCATION EXCEPTION — ACTIVE (user ruling 2026-12-02, replacing 2026-11-17's
+   "800"): 900 is the reserved major.** Sharing & Collaboration (#595) was claimed early as 600,
+   renumbered to 700 on 2026-10-02 because the owner is not ready for it, to 800 on 2026-11-17
+   when the sequence reached 699 ("change the 700 ruling to 800 and continue"), and to **900** on
+   2026-12-02 when it reached 799 ("move reserve again to 900"); allocation continues from **800**.
+   The maximum is computed **EXCLUDING every number ≥ 900**, then incremented.
+   `Scripts/feature-number` does this; if the sub-900 maximum ever reaches 899 it REFUSES and tells
+   you to ask the user, because 900 is taken and its successor is their call. Do not renumber an
+   existing feature, and do not treat 900 as the max.
    (`--no-exception` computes the plain maximum, for the day the ruling is revoked.)
 
    If a remote is unreachable (offline), the script says so explicitly — repeat that warning to

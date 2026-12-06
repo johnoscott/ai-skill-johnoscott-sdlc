@@ -4,7 +4,7 @@ description: Build and relaunch the development app. Use when the user invokes {
 display_name: Run App
 short_description: Build and relaunch the development app
 default_prompt: Use {%cmd run%} to build and relaunch the app.
-manual: true
+manual: false
 ---
 
 Build (incremental debug) and relaunch an app. Sessions run from the workspace root, but every

@@ -110,10 +110,11 @@ pass the flag, and uninstall removes it.
 `feature` · `plan` · `ship` · `quick` · `sync` · `backlog` · `roadmap` · `diary` · `fleet` ·
 `graduate` · `promote` · `run` · `loop-prep` · `loop-next` · `loop-next-sub-branch`
 
-All are **manual-only**: `disable-model-invocation: true` (Claude, Cursor) and
-`allow_implicit_invocation: false` (Codex). They push, tag and merge, so nothing should fire
-them on its own. Antigravity has no equivalent flag; it may pick a skill up from its
-description.
+The five that act outward — `feature`, `ship`, `quick`, `promote`, `graduate` (they push, tag,
+merge and release) — are **manual-only**: `disable-model-invocation: true` (Claude, Cursor) and
+`allow_implicit_invocation: false` (Codex), so only a person typing them starts them. The rest read,
+or change only the clone's own files, so an agent session — a manager, a fleet lane, a loop — can
+run them too. Antigravity has no equivalent flag; it may pick any skill up from its description.
 
 Two more skills carry their own scripts (`src/scripts/`, bundled by the `scripts:` frontmatter key)
 and may be picked up from what the user asks:
@@ -178,7 +179,7 @@ description: Create and save a feature implementation plan … Use when the user
 display_name: Plan Feature      # → Codex agents/openai.yaml
 short_description: …            # → Codex agents/openai.yaml
 default_prompt: Use {%cmd plan%} to create an implementation plan.
-manual: true                    # default true — user-invoked only
+manual: true                    # user-invoked only (the default when left out)
 bundle: [LOOP-PROCESS.md]       # copy src/shared/<f> into references/
 ---
 ```
@@ -237,7 +238,11 @@ The old hook wrote `.claude/hooks/.history-state.json` and needed `.gitignore` l
 
 ```bash
 make import && git diff src/       # pull upstream changes, review, commit
+make import-check                  # is the pack in step with upstream? (exit 1 and a list if not)
 ```
+
+Point `UPSTREAM` at a checkout of deck-factory's `main`, not a working clone on a feature branch:
+the pack was once cut from a stale copy and carried a superseded numbering rule.
 
 Once this repo becomes the source of truth, delete the importer and edit `src/` directly.
 

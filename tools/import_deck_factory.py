@@ -35,6 +35,10 @@ import yaml
 REPO = Path(__file__).resolve().parent.parent
 SKILLS = ["backlog", "diary", "feature", "fleet", "graduate", "loop-next", "loop-next-sub-branch",
           "loop-prep", "plan", "promote", "quick", "roadmap", "run", "ship", "sync"]
+# Skills that act outward — push, merge, tag, release — run only when a person types them. The rest are
+# agent-safe (they read, or change this clone's own files), so an agent session (a manager, a fleet lane, a
+# loop) can run them, as it could the old .claude/commands.
+MANUAL = {"feature", "ship", "promote", "graduate", "quick"}
 # names tokenized as commands; ship-umbrella is referenced in prose but is not (yet) a skill
 COMMANDS = sorted(SKILLS + ["ship-umbrella"], key=len, reverse=True)
 _ALT = "|".join(re.escape(n) for n in COMMANDS)
@@ -100,7 +104,7 @@ PATCHES = [
      LOOP_DOC_REF + " (sub-branch variant TBD; this skill is the de facto spec until that doc covers it)."),
 
     # --- fleet: .claude/agents is Claude Code's agent-definition directory
-    (["fleet"], "owned by {%skill feature%}/`ship.md`/\n`backlog.md`, not this skill;",
+    (["fleet"], "owned by {%skill feature%}/{%skill ship%}/\n{%skill backlog%}, not this skill;",
      "owned by the `{%cmd feature%}`, `{%cmd ship%}`, and `{%cmd backlog%}` skills,\nnot this skill;"),
     (["fleet"],
      "(agents-sync renders there because\nClaude Code loads agent definitions from the directory a session "
@@ -129,6 +133,7 @@ def tokenize(text: str) -> str:
     text = re.sub(r"/loop /(%s)(?![\w/-])" % _ALT, r"{%loop \1%}", text)
     text = re.sub(r"`\.claude/commands/(%s)\.md`" % _ALT, r"{%skill \1%}", text)
     text = re.sub(r"\.claude/commands/(%s)\.md" % _ALT, r"{%skill \1%}", text)
+    text = re.sub(r"`(%s)\.md`" % _ALT, r"{%skill \1%}", text)  # the old command file, named bare
     text = re.sub(r"(?<![\w./$-])/(%s)(?![\w/-])" % _ALT, r"{%cmd \1%}", text)
     text = re.sub(r"(?<![\w./-])\$(%s)(?![\w/-])" % _ALT, r"{%cmd \1%}", text)
     text = text.replace("CLAUDE.md", "{%rules%}")
@@ -167,7 +172,7 @@ def frontmatter(src: Path, name: str) -> dict:
         for key in ("display_name", "short_description", "default_prompt"):
             if iface.get(key):
                 out[key] = tokenize(iface[key])
-    out["manual"] = True  # lifecycle actions push, merge and tag: user-invoked only
+    out["manual"] = name in MANUAL
     if name in BUNDLES:
         out["bundle"] = BUNDLES[name]
     return out
@@ -176,27 +181,34 @@ def frontmatter(src: Path, name: str) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("workflow_dir", type=Path, help="deck-factory's workflow/ directory")
+    ap.add_argument("--check", action="store_true",
+                    help="write nothing; list the files that differ from what an import would write (exit 1 if any)")
     args = ap.parse_args()
     src = args.workflow_dir.expanduser().resolve()
     if not (src / "installer" / "dot-claude").is_dir():
         print(f"{src} does not look like deck-factory's workflow/ dir", file=sys.stderr)
         return 2
 
+    out: dict[Path, str] = {}
     for name in SKILLS:
         body = (src / "installer" / "dot-claude" / f"{name}.md").read_text(encoding="utf-8")
         body = patch(name, tokenize(body))
         fm = yaml.safe_dump(frontmatter(src, name), sort_keys=False, allow_unicode=True, width=10_000)
-        dest = REPO / "src" / "skills" / name / "SKILL.md"
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(f"---\n{fm}---\n\n{body}", encoding="utf-8")
-        print(f"  skill  {name}")
-
-    shared = REPO / "src" / "shared"
-    shared.mkdir(parents=True, exist_ok=True)
+        out[REPO / "src" / "skills" / name / "SKILL.md"] = f"---\n{fm}---\n\n{body}"
     for doc, origin in (("LOOP-PROCESS.md", src / "installer" / "INSTALL-LOOP-PROCESS.md"),
                         ("WHY-LOOPS-STOP-AND-HOW-TO-FIX.md", src / "WHY-LOOPS-STOP-AND-HOW-TO-FIX.md")):
-        (shared / doc).write_text(tokenize(origin.read_text(encoding="utf-8")), encoding="utf-8")
-        print(f"  shared {doc}")
+        out[REPO / "src" / "shared" / doc] = tokenize(origin.read_text(encoding="utf-8"))
+
+    if args.check:  # drift: the pack against its source
+        stale = [p for p, text in out.items() if not p.is_file() or p.read_text(encoding="utf-8") != text]
+        for p in stale:
+            print(f"  differs  {p.relative_to(REPO)}")
+        print(f"{len(stale)} of {len(out)} file(s) differ from {src}" if stale else f"in step with {src}")
+        return 1 if stale else 0
+    for p, text in out.items():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+        print(f"  wrote  {p.relative_to(REPO)}")
     print("\nThe Stop hook (src/hooks/log_history.py) is maintained here, not imported: it was "
           "generalised for four vendors.")
     return 0

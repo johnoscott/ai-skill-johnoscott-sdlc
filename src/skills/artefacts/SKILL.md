@@ -4,6 +4,7 @@ description: Publish and share pages, documents and PDFs from files under source
 display_name: Artefacts
 short_description: Publish committed files to your own storage, every version kept
 default_prompt: Use {%cmd artefacts%} to publish this repo's artefacts to my own storage.
+manual: false
 scripts: [artefacts.py, artefacts_viewer, artefacts_worker, artefacts_templates]
 ---
 

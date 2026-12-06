@@ -4,7 +4,7 @@ description: Bring this workspace clone up to date the one sanctioned way — fe
 display_name: Sync Workspace
 short_description: Fetch and fast-forward every repo in this clone
 default_prompt: Use {%cmd sync%} to bring the workspace and every child up to date.
-manual: true
+manual: false
 ---
 
 Bring this clone up to date. Usage: `{%cmd sync%}` (default), `{%cmd sync%} --fetch-only` (look, don't move),

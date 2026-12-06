@@ -4,7 +4,7 @@ description: Maintain and reconcile the strategic project roadmap. Use when the 
 display_name: Roadmap
 short_description: Maintain and reconcile the product roadmap
 default_prompt: Use {%cmd roadmap%} to review product direction.
-manual: true
+manual: false
 ---
 
 Manage the strategic **`ROADMAP.md`** (WORKSPACE repo root — 601 Phase 6 moved the planning

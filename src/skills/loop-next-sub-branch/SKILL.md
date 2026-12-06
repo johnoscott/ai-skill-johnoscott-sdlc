@@ -4,7 +4,7 @@ description: Advance an implementation loop using isolated sub-branch steps. Use
 display_name: Loop Next Sub-Branch
 short_description: Advance a loop on its sub-branch
 default_prompt: Use {%cmd loop-next-sub-branch%} to advance the active loop.
-manual: true
+manual: false
 bundle:
 - LOOP-PROCESS.md
 - WHY-LOOPS-STOP-AND-HOW-TO-FIX.md

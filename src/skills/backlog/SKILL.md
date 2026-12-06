@@ -4,7 +4,7 @@ description: Manage the controlled project backlog. Use when the user invokes {%
 display_name: Backlog
 short_description: Maintain the controlled project backlog
 default_prompt: Use {%cmd backlog%} to manage deferred project work.
-manual: true
+manual: false
 ---
 
 Manage the controlled backlog in `BACKLOG.md` (WORKSPACE repo root — 601 Phase 6 moved the
@@ -48,7 +48,7 @@ repo under `repo/app/*` / `repo/lib/*`, not just one app — an item may name th
      use it and treat the rest as the description. Otherwise derive `NNN` from the current git branch
      (`feature/NNN-*`). If neither yields a feature number, ask the user which feature instigated it.
      *(Number-allocation exception, active 2026-08-31: features are filling the 500s while 600 stands
-     reserved — see `feature.md` step 2a. A 5xx instigator is normal; never bump one toward 600+.)*
+     reserved — see {%skill feature%} step 2a. A 5xx instigator is normal; never bump one toward 600+.)*
    - Compute the next `Bx`: scan `BACKLOG.md` for existing `**NNN.B<n>**` entries with that `NNN`, take
      the highest `<n>`, add 1 (start at `B1` if none).
    - **May name the repo it concerns.** The backlog is product-level across every child repo now
@@ -101,9 +101,9 @@ repo under `repo/app/*` / `repo/lib/*`, not just one app — an item may name th
      user and still flip the checkbox — the local record must not block on a remote call.
    - **Note — done-flips at ship time**: a backlog item that GRADUATES into a feature (via
      `{%cmd feature%} <NAME> i<M>`) already has its bullet REMOVED at graduation time (step 2b of
-     `feature.md`), so there is nothing left in `BACKLOG.md` for `{%cmd backlog%} done` to flip. Its
+     {%skill feature%}), so there is nothing left in `BACKLOG.md` for `{%cmd backlog%} done` to flip. Its
      issue closes automatically when that feature ships (`{%cmd ship%}`'s `Closes #M` on merge — see
-     `ship.md` step 6/7), and the board's own automation moves it to "Done" — no separate
+     {%skill ship%} step 6/7), and the board's own automation moves it to "Done" — no separate
      `{%cmd backlog%} done` call is needed or possible for a graduated item. `{%cmd backlog%} done` above is
      only for items that reach completion WITHOUT ever becoming a tracked feature.
 

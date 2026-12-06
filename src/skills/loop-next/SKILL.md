@@ -4,7 +4,7 @@ description: Advance the active implementation loop by selecting and executing i
 display_name: Loop Next
 short_description: Advance the current implementation loop
 default_prompt: Use {%cmd loop-next%} to advance the active loop.
-manual: true
+manual: false
 bundle:
 - LOOP-PROCESS.md
 - WHY-LOOPS-STOP-AND-HOW-TO-FIX.md

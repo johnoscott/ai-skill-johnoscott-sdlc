@@ -4,7 +4,7 @@ description: Prepare a feature plan for iterative loop execution, including depe
 display_name: Prepare Loop
 short_description: Prepare a feature plan for iterative work
 default_prompt: Use {%cmd loop-prep%} to prepare the next implementation loop.
-manual: true
+manual: false
 bundle:
 - LOOP-PROCESS.md
 - WHY-LOOPS-STOP-AND-HOW-TO-FIX.md

@@ -4,7 +4,7 @@ description: Post a daily diary entry to DIARY.md (workspace root) — built fro
 display_name: Diary
 short_description: Post today's diary entry from recent activity
 default_prompt: Use {%cmd diary%} to write today's diary entry from recent activity.
-manual: true
+manual: false
 ---
 
 Post a diary entry to `DIARY.md` (WORKSPACE root). Usage: `{%cmd diary%}` (build today's entry from recent activity) or

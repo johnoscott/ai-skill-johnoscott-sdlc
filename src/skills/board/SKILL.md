@@ -4,6 +4,7 @@ description: The work-tracks board — every stream of work as a track of milest
 display_name: Board
 short_description: Work tracks and milestones, rendered to a page
 default_prompt: Use {%cmd board%} to show what's in progress and what's waiting on me.
+manual: false
 scripts: [board.py, board_template.html]
 ---
 

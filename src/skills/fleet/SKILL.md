@@ -4,7 +4,7 @@ description: Coordinate repository development instances, worktrees, servers, an
 display_name: Fleet
 short_description: Coordinate development instances and acceptance
 default_prompt: Use {%cmd fleet%} to manage development instances.
-manual: true
+manual: false
 ---
 
 Drive the `fleet` CLI (`Scripts/fleet` — feature 364; relocated to the WORKSPACE repo by feature
