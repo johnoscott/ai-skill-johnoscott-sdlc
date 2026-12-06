@@ -1244,7 +1244,7 @@
       if (picked) markPicked();
     };
     // The views, as editor tabs
-    const TABS = { home: ["Home", "⌂"], grid: ["Thumbnails", "▦"], list: ["List", "☰"], carousel: ["Carousel", "◧"], timeline: ["Timeline", "◷"] };
+    const TABS = { home: ["Home", "⌂"], grid: ["Cards", "▦"], list: ["List", "☰"], carousel: ["Carousel", "◧"], timeline: ["Timeline", "◷"] };
     const TIPS = { carousel: "Carousel (← → to move)", timeline: "Timeline (zoom with pinch, Ctrl/⌘ + scroll, + −)" };
     const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": "View" }, ...Object.entries(TABS).map(([k, [label, g]]) =>
       (buttons[k] = el("button", { type: "button", role: "tab", class: "tab", title: TIPS[k] || label, onclick: () => show(k) },
@@ -1364,10 +1364,10 @@
         const chev = has
           ? el("button", { type: "button", class: `chev${isOpen ? " open" : ""}`, "aria-label": isOpen ? "Close" : "Open", "aria-expanded": String(!!isOpen), onclick: toggle }, "›")
           : el("span", { class: "chev none" });
-        // a folder's name chooses it and opens or closes it, as in VS Code's explorer
+        // a folder's name chooses it and opens it; clicking the chosen folder's name again closes it
         const choose = () => {
           explicit();
-          if (has) { if (isOpen) opened.delete(key); else opened.add(key); }
+          if (has) { if (isOpen && selKey === key) opened.delete(key); else opened.add(key); }
           openPath(labels); navState.open = [...opened]; saveNav();
           pickDir(labels);
         };
@@ -1434,15 +1434,15 @@
     paintFilesBtn();
     const navButton = el("button", { type: "button", class: "navbtn", title: "Folders and tags", "aria-label": "Folders and tags",
       onclick: () => setNav(!navOpen()) }, el("span", { "aria-hidden": "true" }, "☰"));
+    const tabsBar = el("div", { class: "tabsbar" }, tabs);
     const contentEl = el("main", { class: "content" },
-      el("div", { class: "tabsbar" }, navButton, tabs),
       el("div", { class: "crumbbar" }, where, titleEl, sizeBox),
       body);
     search.addEventListener("input", () => { q = search.value.trim(); pos = 0; show(); });
     search.addEventListener("keydown", (e) => { if (e.key === "Escape") { search.value = ""; q = ""; show(); } });
     document.addEventListener("keydown", (e) => {  // "/" jumps to the search box
       if (e.key === "/" && document.activeElement !== search && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
-        e.preventDefault(); if (!navOpen()) setNav(true); search.focus();
+        e.preventDefault(); search.focus();
       }
       if (e.key === "Escape" && document.body.classList.contains("nav-open")) setNav(false);
     });
@@ -1455,10 +1455,10 @@
     // the theme button lives in the status bar here
     requestAnimationFrame(() => statusBar.querySelector(".sb-right").append(themeBtn));
     return el("div", { class: "shell" },
-      el("aside", { class: "sidenav" },
-        el("div", { class: "side-title" }, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts")),
-        el("div", { class: "side-search" }, search),
-        starSec, folderSec, tagSection),
+      // always shown: ☰ (the side bar), the name and the search; the side bar below them hides and shows
+      el("div", { class: "sidehead" }, navButton, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts"), search),
+      tabsBar,
+      el("aside", { class: "sidenav" }, starSec, folderSec, tagSection),
       el("div", { class: "scrim", onclick: () => setNav(false) }),
       contentEl,
       statusBar);

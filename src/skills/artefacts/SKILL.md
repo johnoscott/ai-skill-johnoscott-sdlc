@@ -268,18 +268,19 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   of a folder artefact included), so a repo's own index can link to the published pages.
 - Each viewer page lists **everything below it, nested by the repo's folders** (where each artefact's files
   live now), with search over the whole subtree. It looks and works like VS Code (its Light+ and Dark+
-  themes): a side bar, the views as editor tabs over a breadcrumb bar, and a status bar; ☰ in the tab bar shows
-  and hides the side bar.
-  The views are **Home**, Thumbnails, List, Carousel and **Timeline**; Home is the default.
+  themes): a side bar, the views as editor tabs over a breadcrumb bar, and a status bar. Above the side bar, always
+  shown: ☰ (shows and hides the side bar), the name and the search.
+  The views are **Home**, Cards, List, Carousel and **Timeline**; Home is the default.
   - **Home** is a dashboard: the latest change as a hero (Preview, its page, Open), figures (artefacts,
     folders, changed this week, starred), recent changes by day, starred ones, and the kinds.
   - **Stars** (☆ on cards, list rows, the carousel, the hero and an artefact's own page) pin artefacts to
     Home and the side bar's Starred section. They're kept in the browser (localStorage), not the bucket.
-  - A **size slider** in the breadcrumb bar sets the thumbnail size of Home, Thumbnails, List and the
+  - A **size slider** in the breadcrumb bar sets the thumbnail size of Home, Cards, List and the
     Carousel's strip, each remembered separately; the Timeline has its own.
   - The side bar has the search, Starred, a **folder tree** with counts, and the tags. Choosing a folder shows only
     what is inside it, in every view (in the address as `?in=`). A folder with its own page (a feature or
-    project) also links there (↗). A folder's chevron or its name opens and closes it (the name also chooses it); on
+    project) also links there (↗). A folder's chevron opens and closes it; its name chooses and opens it, and closes it only when it is
+    already the chosen folder. On
     hover a folder row has expand-all and collapse-all buttons for everything in it. Remembered. ☰ hides the sidebar,
     remembered; on a narrow screen it slides over the page. The file icon in the Folders header (always shown) shows the
     **artefacts in the tree** too, as files with their type's icon (`</>`, `M↓`, `PDF`) after each folder's

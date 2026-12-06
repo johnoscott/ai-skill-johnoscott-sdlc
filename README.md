@@ -132,7 +132,7 @@ below). Two more carry their own scripts and may be picked up from what the user
   - **`publish --all|--changed [--dry-run] [--preview]`** publishes in batches. The preview serves a
     throwaway copy on localhost.
   - **`tag`** adds tags, and the viewer's `#tag` search and tag bar filter by them.
-  - The viewer's folder pages nest everything below them by the repo's folders. Four views: Thumbnails,
+  - The viewer's folder pages nest everything below them by the repo's folders. Four views: Cards,
     List, Carousel, and a zoomable **Timeline**. The timeline places artefacts by when they were created
     (kept as `created` in `artefacts.yaml`, from git or set with `created <id> <date>`) over a calendar
     of years, months, weeks and days, using the whole page. A size slider and three card layouts (title

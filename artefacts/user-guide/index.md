@@ -113,8 +113,8 @@ hidden. A page can name an image instead with `<meta name="artefact:thumbnail" c
 ### The viewer
 
 Every folder of the site has the same viewer, laid out like VS Code (in its Light+ and Dark+ themes):
-a **side bar** (☰ shows and hides it) with the search, starred artefacts, a **folder tree** and the tags, the
-views as tabs, and a status bar. Choosing a folder narrows every view to what's in it; on a phone the
+a **side bar** with starred artefacts, a **folder tree** and the tags, under a head that is always shown:
+☰ (shows and hides the side bar), the name and the search; the views as tabs, and a status bar. Choosing a folder narrows every view to what's in it; on a phone the
 side bar slides over the page. The file icon in the Folders header lists the artefacts in the tree too,
 as files with their type's icon. Clicking one selects it in the view you're in; hover its row for ↗ (its own
 page) and a button that copies its link.
@@ -122,7 +122,7 @@ page) and a button that copies its link.
 - **Home** (the default): the latest change as a hero, a few figures, recent changes by day, and your
   starred artefacts. Star (☆) anything to pin it there and in the side bar; stars are kept in your
   browser.
-- A **size slider** sets the thumbnail size in Home, Thumbnails, List and the Carousel, each remembered.
+- A **size slider** sets the thumbnail size in Home, Cards, List and the Carousel, each remembered.
 
 - **Timeline** (the default). Artefacts placed in time over a calendar of months, weeks and days,
   opening on the last month with today near the right edge. The weeks around today are named (This
@@ -137,7 +137,7 @@ page) and a button that copies its link.
   - **Tracks** split it into swimlanes by tag, group, group / project or kind. The pills above filter
     them.
   - Card layouts (title below, title beside, pictures only) and a size slider trade detail for room.
-- **Thumbnails**: a grid of cards across the full width, in the repo's folders, newest first.
+- **Cards**: a grid of cards across the full width, in the repo's folders, newest first.
 - **List**: sortable columns (name, file, current version, created, published), each folder a heading
   over its rows.
 - **Carousel**: one artefact at a time, live and filling the window: its title and description above,
