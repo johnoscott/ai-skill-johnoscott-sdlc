@@ -274,8 +274,8 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   resize it (remembered; double-click resets).
   The views are **Home**, Cards, List, Carousel and **Timeline**; Home is the default.
   - **Home** is a dashboard: the last ten changes as a hero that moves on by itself (every 7 s, with their
-    thumbnails under it, a thin timer line under the current one, a play / pause button that is remembered; it
-    waits while the pointer is over it, and starts paused for reduced motion; Preview, its page, Open), figures (artefacts,
+    thumbnails under it, a thin timer line under the current one, a play / pause button, always in view and remembered;
+    hovering a thumbnail shows its slide until the pointer leaves; it waits while the pointer is over it, and starts paused for reduced motion; Preview, its page, Open), figures (artefacts,
     folders, changed this week, starred), recent changes by day, starred ones, and the kinds.
   - **Stars** (☆ on cards, list rows, the carousel, the hero and an artefact's own page) pin artefacts to
     Home and the side bar's Starred section. They're kept in the browser (localStorage), not the bucket.

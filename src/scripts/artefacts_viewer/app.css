@@ -748,7 +748,8 @@ body.nav-closed .sash { display: none; }
 
 /* Home's hero as a self-moving carousel: the last ten changes, a thin timer line under the current one (013) */
 .hero-left { min-width: 0; display: grid; gap: 8px; }
-.hero-strip { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 1px 4px; }
+.hero-bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.hero-strip { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 1px 4px; }
 .hero-pick { all: unset; position: relative; flex: none; width: 64px; cursor: pointer; border-radius: 3px; overflow: hidden;
   border: 1px solid var(--line); opacity: .65; transition: opacity .15s; }
 .hero-pick .thumb { border-bottom: 0; }
@@ -758,7 +759,7 @@ body.nav-closed .sash { display: none; }
 .hero-timer { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--focus); transform-origin: left;
   animation: hero-run linear forwards; }
 @keyframes hero-run { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-.hero.paused .hero-timer, .hero:hover .hero-timer { animation-play-state: paused; }
+.hero.paused .hero-timer, .hero:hover .hero-timer, .hero.peek .hero-timer { animation-play-state: paused; }
 .hero.paused .hero-timer { opacity: 0; }
 .hero-play { all: unset; flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: 9px;
   color: var(--muted); border: 1px solid var(--line); cursor: pointer; }

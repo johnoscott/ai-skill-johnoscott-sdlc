@@ -1206,31 +1206,42 @@
         heroPlay = !heroPlay; paintPlay();
         try { localStorage.setItem(HERO_KEY, heroPlay ? "1" : "0"); } catch { /* private mode */ }
       });
+      // the slide (picture and text) shows `i`: the current one, or the thumbnail under the pointer while it's there
+      const left = el("div", { class: "hero-left" }), info = el("div", { class: "hero-info" });
+      const fill = (i) => {
+        const hero = list[i];
+        const pic = el("a", { class: "hero-pic", href: href(hero), title: "Its page: versions and links" }, picture(hero.c));
+        const old = left.querySelector(".hero-pic");
+        if (old) old.replaceWith(pic); else left.prepend(pic);
+        info.replaceChildren(...[
+          el("div", { class: "eyebrow" }, i === 0 ? "Latest change " : `Change ${i + 1} of ${list.length} `,
+            el("span", { title: when(changedAt(hero)) }, `· ${ago(changedAt(hero))}`)),
+          el("h2", {}, el("a", { href: href(hero) }, hero.c.title || hero.name), " ", starBtn(hero.bpath)),
+          descOf(hero.c, "desc full"),
+          el("div", { class: "line" }, hero.folder ? el("span", { class: "mono muted" }, hero.folder) : null, suffix(hero.c), current(hero.c), tag(hero.c)),
+          el("div", { class: "hero-actions" },
+            el("button", { type: "button", class: "primary", onclick: () => navigate({ open: hero.bpath }) }, "Preview"),
+            el("a", { class: "btn", href: href(hero) }, "Versions and links"),
+            el("a", { class: "btn", href: liveUrl(hero), target: "_blank", rel: "noopener" }, "Open ↗"))].filter(Boolean));
+      };
+      // ▶ / ❚❚ sits outside the thumbnails' scrolling row, so it's always in view
+      const strip = el("div", { class: "hero-strip" });
+      const bar = el("div", { class: "hero-bar" }, playBtn, strip);
       const paint = () => {
-        const hero = list[heroIdx];
-        const strip = el("div", { class: "hero-strip" }, playBtn, list.map((r, i) =>
+        strip.replaceChildren(...list.map((r, i) =>
           el("button", { type: "button", class: `hero-pick${i === heroIdx ? " on" : ""}`, title: r.c.title || r.name, "aria-label": `Show ${r.c.title || r.name}`,
-            "aria-current": i === heroIdx ? "true" : null, onclick: () => { heroIdx = i; paint(); } },
+            "aria-current": i === heroIdx ? "true" : null, onclick: () => { heroIdx = i; sec.classList.remove("peek"); paint(); },
+            onmouseenter: () => { sec.classList.add("peek"); fill(i); },
+            onmouseleave: () => { sec.classList.remove("peek"); fill(heroIdx); } },
             picture(r.c, "tiny"),
             i === heroIdx && list.length > 1 ? el("span", { class: "hero-timer", style: `animation-duration:${HERO_MS}ms`,
               onanimationend: () => { heroIdx = (heroIdx + 1) % list.length; paint(); } }) : null)));
-        sec.replaceChildren(
-          el("div", { class: "hero-left" },
-            el("a", { class: "hero-pic", href: href(hero), title: "Its page: versions and links" }, picture(hero.c)),
-            list.length > 1 ? strip : null),
-          el("div", { class: "hero-info" },
-            el("div", { class: "eyebrow" }, heroIdx === 0 ? "Latest change " : `Change ${heroIdx + 1} of ${list.length} `,
-              el("span", { title: when(changedAt(hero)) }, `· ${ago(changedAt(hero))}`)),
-            el("h2", {}, el("a", { href: href(hero) }, hero.c.title || hero.name), " ", starBtn(hero.bpath)),
-            descOf(hero.c, "desc full"),
-            el("div", { class: "line" }, hero.folder ? el("span", { class: "mono muted" }, hero.folder) : null, suffix(hero.c), current(hero.c), tag(hero.c)),
-            el("div", { class: "hero-actions" },
-              el("button", { type: "button", class: "primary", onclick: () => navigate({ open: hero.bpath }) }, "Preview"),
-              el("a", { class: "btn", href: href(hero) }, "Versions and links"),
-              el("a", { class: "btn", href: liveUrl(hero), target: "_blank", rel: "noopener" }, "Open ↗"))));
+        fill(heroIdx);
         const on = strip.querySelector(".on");
         if (on) requestAnimationFrame(() => { strip.scrollLeft = on.offsetLeft - strip.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2; });
       };
+      if (list.length > 1) left.append(bar);
+      sec.append(left, info);
       paintPlay(); paint();
       return sec;
     };
