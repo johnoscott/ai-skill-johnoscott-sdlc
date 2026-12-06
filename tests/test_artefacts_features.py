@@ -849,3 +849,43 @@ def test_a_description_is_published_with_the_artefact_without_a_new_version(deck
     commit(r.root, "undescribe")
     art.publish(fresh(r), "i531-pages")
     assert "description" not in json.loads((bucket / addr / "_" / "index.json").read_text())
+
+
+def test_vendor_names_fetched_files_by_their_bytes_and_reuses_recorded_copies(env, monkeypatch):  # noqa: F811
+    r, _ = env
+    f = "changes/660-i301-FONTS"
+    css_url = "https://fonts.googleapis.com/css2?family=Inter:wght@400&display=swap"
+    page = f'<title>F</title><link href="{css_url.replace("&", "&amp;")}" rel="stylesheet">'
+    write(r.root, f"{f}/fonts.html", page)
+    commit(r.root, "page")
+    got, ver = [], ["v19"]
+
+    def fake(url):
+        got.append(url)
+        if "googleapis" in url:  # Google's CSS changes over time; the font URL has no extension
+            return (f"@font-face{{font-family:Inter;src:url(https://fonts.gstatic.com/l/font?kit={ver[0]}) "
+                    "format('woff2')}").encode(), "text/css"
+        return b"wOF2\x00\x01rest", "text/html"
+    monkeypatch.setattr(art, "fetch_url", fake)
+    out = art.vendor(r, f"{f}/fonts.html", runtime=False)
+    fonts = [p for p in (r.root / f / "_deps/web/fonts.gstatic.com").rglob("*") if p.is_file()]
+    assert [p.suffix for p in fonts] == [".woff2"]  # from the bytes, not the URL or Content-Type
+    before = {p: p.read_bytes() for p in (r.root / f / "_deps").rglob("*") if p.is_file()}
+    # the page is generated again with the outside URL; Google now serves different CSS
+    write(r.root, f"{f}/fonts.html", page)
+    ver[0], got[:] = "v20", []
+    again = art.vendor(r, f"{f}/fonts.html", runtime=False)
+    assert got == [] and again["reused"] == [css_url] and again["web"][css_url] == out["web"][css_url]
+    assert {p: p.read_bytes() for p in (r.root / f / "_deps").rglob("*") if p.is_file()} == before
+    assert "https://fonts.googleapis" not in (r.root / f / "fonts.html").read_text()
+    # --refresh fetches again and says the copy changed
+    write(r.root, f"{f}/fonts.html", page)
+    fresh_out = art.vendor(r, f"{f}/fonts.html", runtime=False, refresh=True)
+    assert css_url in got and any("differs from the copy recorded" in w for w in fresh_out["warnings"])
+
+
+def test_check_warns_when_a_files_bytes_and_extension_disagree():
+    out = art.check_files({"index.html": b"<title>x</title>", "font-1.html": b"wOF2\x00rest",
+                           "ok.woff2": b"wOF2\x00", "a.jpeg": b"\xff\xd8\xff\xe0"}, "g/p/x", runtime=False)
+    assert out["warnings"] == ["font-1.html: its bytes are a .woff2 file, so it would be served with the "
+                               "wrong content type; rename it (re-vendor names fetched files from their bytes)"]

@@ -165,6 +165,13 @@ third-party URL (a CDN address with an exact version, `name@1.2.3`), and that is
     - A module importing another package fails: add an `--npm` for that one, or use a bundled file.
     - Pin the version that was in use when the page was made (the lockfile's history in git says which).
   - A file missing at that commit is an error, never a silent skip.
+  - An outside URL (Google Fonts) is fetched once. A fetched file is named from its bytes (a font is
+    `.woff2` whatever its URL or Content-Type), so it is served with the right type. A re-vendor reuses
+    the copies `snapshot.json` records, so the files don't change because the service's answer did;
+    `--refresh` fetches again and warns when a copy differs. `check` warns when a file's bytes and
+    extension disagree.
+  - **A generated page** loses vendor's rewrite at its next render, and `check` then blocks it. Fix
+    the generator instead (keep the fonts as repo files beside the pages, or have it emit `_deps/` paths).
   - It loads the page too, and reports anything fetched by a path built at runtime, which it can't
     rewrite: fix those by hand.
   - It writes only the working tree, and records the pins in `_deps/snapshot.json`. Show the user the

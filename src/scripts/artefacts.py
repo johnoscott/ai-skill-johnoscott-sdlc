@@ -27,7 +27,7 @@ a static viewer at ``<node>/_/`` on every level of the layout.
     artefacts.py viewer [--target T] [--dry-run] update the target's viewer pages only
     artefacts.py check [ID] [--no-load]          self-contained? (what leaves the artefact, loaded in Chrome too)
     artefacts.py vendor PAGE|FOLDER… [--commit SHA] [--map OLD=NEW] [--npm REF=PKG@X.Y.Z[/FILE]]
-                 [--allow-large] [--no-load] [--dry-run]   copy what a page loads into _deps/, pinned
+                 [--allow-large] [--refresh] [--no-load] [--dry-run]   copy what a page loads into _deps/, pinned
     artefacts.py versions ID                     the versions held in the bucket
     artefacts.py rollback ID COMMIT
     artefacts.py unpublish ID
@@ -1210,6 +1210,10 @@ def check_files(files: dict[str, bytes], addr: str, others: dict[str, str] | Non
 
     pages = sorted(n for n in files if n.lower().endswith(HTML))
     for name, data in sorted(files.items()):
+        bytes_say = ext_disagrees(name, data)
+        if bytes_say:
+            warnings.append(f"{name}: its bytes are a {bytes_say} file, so it would be served with the wrong "
+                            f"content type; rename it (re-vendor names fetched files from their bytes)")
         if not name.lower().endswith((*HTML, ".css", ".svg", ".js", ".mjs")):
             continue
         here = posixpath.dirname(name)
@@ -1319,27 +1323,54 @@ def fetch_url(url: str) -> tuple[bytes, str]:
         return resp.read(), resp.headers.get_content_type()
 
 
-def web_name(url: str, kind: str) -> str:
-    """Where a fetched URL is kept under _deps/: web/<host>/<path>, a hash of its query in the name."""
+MAGIC = ((b"wOF2", ".woff2"), (b"wOFF", ".woff"), (b"OTTO", ".otf"), (b"\x00\x01\x00\x00", ".ttf"),
+         (b"true", ".ttf"), (b"\x89PNG\r\n\x1a\n", ".png"), (b"\xff\xd8\xff", ".jpg"), (b"GIF8", ".gif"),
+         (b"%PDF-", ".pdf"))
+SAME_EXT = {".jpeg": ".jpg", ".htm": ".html", ".mjs": ".js"}
+
+
+def sniff_ext(data: bytes) -> str | None:
+    """The extension a file's bytes say it is (fonts, images, PDF), or None when they don't say."""
+    for magic, ext in MAGIC:
+        if data.startswith(magic):
+            return ext
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+
+def ext_disagrees(name: str, data: bytes) -> str | None:
+    """The extension the bytes say, when the file's own name says something else."""
+    got = sniff_ext(data)
+    have = posixpath.splitext(name)[1].lower()
+    if got and SAME_EXT.get(have, have) != got and not (got in (".ttf", ".otf") and have in (".ttf", ".otf")):
+        return got
+    return None
+
+
+def web_name(url: str, kind: str, data: bytes = b"") -> str:
+    """Where a fetched URL is kept under _deps/: web/<host>/<path>, a hash of its query in the name.
+    The extension comes from the bytes (a font is .woff2 whatever its URL or Content-Type says), then
+    the URL, then the Content-Type."""
     u = urllib.parse.urlsplit(url)
     path = "/".join(p for p in posixpath.normpath("/" + u.path).split("/") if p and p != "..") or "index"
     stem, ext = posixpath.splitext(path)
-    if not ext:
-        ext = WEB_EXT.get(kind) or mimetypes.guess_extension(kind) or ""
+    ext = sniff_ext(data) or ext or WEB_EXT.get(kind) or mimetypes.guess_extension(kind) or ""
     if u.query:
         stem += "-" + sha256(u.query.encode())[:8]
     return f"web/{u.netloc.replace(':', '_')}/{stem}{ext}"
 
 
 def vendor(repo: Repo, path, commit: str | None = None, maps: list[str] | None = None,
-           dry_run: bool = False, runtime: bool = True, allow_large: bool = False, npm: list[str] | None = None) -> dict:
+           dry_run: bool = False, runtime: bool = True, allow_large: bool = False, npm: list[str] | None = None,
+           refresh: bool = False) -> dict:
     """`vendor_one` for a page or folder, or for each of a list of them (a failure doesn't stop the rest)."""
     if isinstance(path, str):
-        return vendor_one(repo, path, commit, maps, dry_run, runtime, allow_large, npm)
+        return vendor_one(repo, path, commit, maps, dry_run, runtime, allow_large, npm, refresh)
     rows, failed = [], 0
     for one in path:
         try:
-            rows.append(vendor_one(repo, one, commit, maps, dry_run, runtime, allow_large, npm))
+            rows.append(vendor_one(repo, one, commit, maps, dry_run, runtime, allow_large, npm, refresh))
         except Fail as exc:
             failed += 1
             rows.append({"page": one, "error": str(exc)})
@@ -1484,7 +1515,7 @@ def _bundle(rel: str) -> bool:
 
 def vendor_one(repo: Repo, path: str, commit: str | None = None, maps: list[str] | None = None,
                dry_run: bool = False, runtime: bool = True, allow_large: bool = False,
-               npm: list[str] | None = None) -> dict:
+               npm: list[str] | None = None, refresh: bool = False) -> dict:
     """Copy what a page (or a folder of pages) loads from outside itself, from the repo it lives in at
     a pinned commit, into `_deps/<repo>@<sha>/` beside it, and point the references there. Writes the
     working tree only: review, commit, then publish."""
@@ -1689,12 +1720,34 @@ def vendor_one(repo: Repo, path: str, commit: str | None = None, maps: list[str]
     web_files: dict[str, bytes] = {}
     web_dest: dict[str, str] = {}
     web_record: dict[str, dict] = {}
+    snap = root / deps_dir / "snapshot.json"
+    known = (json.loads(snap.read_text()).get("web") or {}) if snap.is_file() else {}
+
+    def reuse(url: str) -> str | None:
+        """A URL fetched before whose copy is still here (and named for what it is): keep it, so a
+        re-vendor gives the same files. Its CSS's own URLs are already rewritten to their copies."""
+        rec = known.get(url) or {}
+        have = root / deps_dir / rec.get("file", "\0")
+        if refresh or not rec.get("file") or not have.is_file():
+            return None
+        data = have.read_bytes()
+        if ext_disagrees(rec["file"], data):
+            return None  # an earlier vendor named it wrongly (a font saved as .html): fetch it again
+        if rec["file"].endswith(".css"):
+            for _k, ref in refs_in("x.css", data):
+                if not ref.startswith("data:") and not (have.parent / _bare(ref)).is_file():
+                    return None
+        return f"{deps_dir}/{rec['file']}"
 
     def grab(url: str) -> str:
         if url in web_dest:
             return web_dest[url]
+        kept = reuse(url)
+        if kept:
+            web_dest[url] = kept
+            return kept
         data, kind = fetch_url(url)
-        dest = f"{deps_dir}/{web_name(url, kind)}"
+        dest = f"{deps_dir}/{web_name(url, kind, data)}"
         web_dest[url] = dest
         if dest.endswith(".css"):
             text = data.decode("utf-8", "replace")
@@ -1707,6 +1760,10 @@ def vendor_one(repo: Repo, path: str, commit: str | None = None, maps: list[str]
             data = text.encode("utf-8")
         web_files[dest] = data
         web_record[url] = {"file": dest[len(deps_dir) + 1:], "sha256": sha256(data), "fetched": now()}
+        old = known.get(url)
+        if old and old.get("sha256") and old["sha256"] != web_record[url]["sha256"]:
+            warnings.append(f"{url} — fetched again and it differs from the copy recorded on "
+                            f"{str(old.get('fetched', '?'))[:10]} ({old.get('file')}); the new copy is used")
         return dest
 
     if web and not dry_run and not problems:
@@ -1774,7 +1831,9 @@ def vendor_one(repo: Repo, path: str, commit: str | None = None, maps: list[str]
                         + (f" and {len(skipped) - 12} more" if len(skipped) > 12 else ""))
     size = sum(len(b) for b in blobs.values()) + sum(len(b) for b in web_files.values())
     out = {"page": rel, "into": deps_dir, "files": len(blobs) + len(web_files), "bytes": size,
-           **({"web": sorted(web) if dry_run else {u: r["file"] for u, r in web_record.items()}} if web else {}),
+           **({"web": sorted(web) if dry_run else {u: d[len(deps_dir) + 1:] for u, d in web_dest.items()}} if web else {}),
+           **({"reused": sorted(u for u in web_dest if u not in web_record)}
+              if any(u not in web_record for u in web_dest) else {}),
            **({"npm": npm_record} if npm_record else {}),
            "snapshots": {f"{(o.name if o != root else root.name)}@{s[:7]}": {"repo": o.relative_to(root).as_posix() or ".", "commit": s}
                          for o, s in pins.items()},
@@ -3248,6 +3307,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--map", action="append", default=[], metavar="OLD=NEW",
                    help="read a path the page names from another place (a moved or renamed repo or folder)")
     s.add_argument("--no-load", action="store_true", help="skip loading the pages to find what they fetch")
+    s.add_argument("--refresh", action="store_true",
+                   help="fetch outside URLs again even when snapshot.json already has their copies")
     s.add_argument("--dry-run", action="store_true")
     s = sub.add_parser("viewer", help="update a target's viewer pages only (after a viewer-only change)")
     s.add_argument("--target")
@@ -3332,7 +3393,7 @@ def dispatch(a):
         return check(repo, a.id, a.target, not a.no_load, a.tag)
     if a.cmd == "vendor":
         return vendor(repo, a.path[0] if len(a.path) == 1 else a.path, a.commit, a.map, a.dry_run, not a.no_load,
-                      a.allow_large, a.npm)
+                      a.allow_large, a.npm, a.refresh)
     if a.cmd == "versions":
         return versions(repo, a.id, a.target)
     if a.cmd == "rollback":
