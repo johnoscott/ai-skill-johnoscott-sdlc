@@ -112,7 +112,9 @@ hidden. A page can name an image instead with `<meta name="artefact:thumbnail" c
 
 ### The viewer
 
-Every folder of the site has the same viewer, with four views of everything below it:
+Every folder of the site has the same viewer, with four views of everything below it. A **sidebar**
+holds the search, a **folder tree** with counts, and the tags. Choosing a folder narrows every view to
+what's in it; ☰ hides the sidebar, and on a phone it slides over the page.
 
 - **Timeline** (the default). Artefacts placed in time over a calendar of months, weeks and days,
   opening on the last month with today near the right edge. The weeks around today are named (This
@@ -127,10 +129,10 @@ Every folder of the site has the same viewer, with four views of everything belo
   - **Tracks** split it into swimlanes by tag, group, group / project or kind. The pills above filter
     them.
   - Card layouts (title below, title beside, pictures only) and a size slider trade detail for room.
-- **Thumbnails**: a grid of cards in the repo's folders, newest first.
-- **List**: sortable columns (name, folder, file, current version, created, published), and a folder
-  bar to narrow it.
-- **Carousel**: one artefact at a time, live, with a strip of the rest.
+- **Thumbnails**: a grid of cards across the full width, in the repo's folders, newest first.
+- **List**: sortable columns (name, file, current version, created, published), each folder a heading
+  over its rows.
+- **Carousel**: one artefact at a time, live and filling the window, with a strip of the rest.
 
 Clicking a card opens a full-page **preview**, with ← → to step through time. Popups are in the
 address and in the browser's history, so **Back** or **Esc** closes only the top one, and a link

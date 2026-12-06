@@ -15,6 +15,15 @@
     return n;
   };
   const when = (iso) => iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—";
+  // one line in a list: "6 Dec, 17:03" this year, "6 Dec 2025" before it; the full date in its tooltip
+  const short = (iso) => {
+    if (!iso) return "—";
+    const d = new Date(iso);
+    return d.getFullYear() === new Date().getFullYear()
+      ? d.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+      : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  };
+  const dateCell = (iso, cls) => el("td", { class: `date${cls ? " " + cls : ""}`, title: iso ? when(iso) : "" }, short(iso));
   const size = (b) => b == null ? "" : b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`;
   const at = (...parts) => ROOT + parts.filter(Boolean).join("/");
   const viewerOf = (path) => path ? at(path, "_") + "/" : ROOT; // the root is its own page
@@ -166,7 +175,7 @@
       pos = 0;
       show();
     };
-    let rows = [], t = tree([]), flat = [];
+    let rows = [], t = tree([]), flat = [], scope = t, scopeOk = [];  // scope: the folder chosen in the sidebar
     const current = (c) => c.unpublished ? "unpublished" : el("code", {}, (c.current || "—").slice(0, 7));
     document.title = `${node.title || "Artefacts"} · Artefacts`;
 
@@ -178,7 +187,6 @@
     const dated = (c) => ` · ${when(bornOf(c))}` + (c.updated && day(c.updated) !== day(bornOf(c)) ? ` · published ${when(c.updated)}` : "");
     const COLS = {
       name: { label: "Name", val: (r) => (r.c.title || r.name).toLowerCase(), first: "asc" },
-      folder: { label: "Folder", val: (r) => r.folder.toLowerCase(), first: "desc" },
       file: { label: "File", val: (r) => (r.c.source ? r.c.source.split("/").pop() : "").toLowerCase(), first: "asc" },
       current: { label: "Current", val: (r) => r.c.unpublished ? "" : (r.c.current || ""), first: "asc" },
       created: { label: "Created", val: (r) => bornOf(r.c), first: "desc" },
@@ -213,7 +221,7 @@
     const gridTree = (tt) => [
       tt.items.length ? el("div", { class: "cards" }, sorted(tt.items).map(card)) : null,
       ...dirsOf(tt).map((s) => el("details", { class: "dir", open: "" }, dirHead(s), el("div", { class: "dirbody" }, ...gridTree(s))))];
-    const grid = () => gridTree(t);
+    const grid = () => gridTree(scope);
 
     const heading = (col) => {
       const on = sort.col === col;
@@ -249,35 +257,35 @@
       }
       return { at, ok };
     };
-    const folderBar = (at, ok) => {
-      const path = el("nav", { class: "fpath", "aria-label": "Folder" },
-        ok.length ? el("button", { type: "button", class: "fcrumb", onclick: () => setIn([]) }, "All") : el("strong", {}, "All"),
-        ...ok.flatMap((label, i) => [el("span", { class: "sep" }, "/"),
-          i === ok.length - 1 ? el("strong", { class: "mono" }, label)
-            : el("button", { type: "button", class: "fcrumb mono", onclick: () => setIn(ok.slice(0, i + 1)) }, label)]));
-      // a level holding one folder and nothing else (the repo's changes/): show what's inside that folder
-      let subs = dirsOf(at), via = [];
-      if (!at.items.length && subs.length === 1 && subs[0].dirs.size) { via = [subs[0].label]; subs = dirsOf(subs[0]); }
-      return el("div", { class: "folders" }, path,
-        subs.length ? el("div", { class: "fchips" }, subs.map((d) => el("span", { class: "fchip" },
-          el("button", { type: "button", title: `Show only what's in ${[...via, d.label].join(" / ")}`, onclick: () => setIn([...ok, ...via, d.label]) },
-            icon(TYPES.folder, 14), el("span", { class: "mono" }, d.label), el("span", { class: "n" }, String(count(d)))),
-          d.href ? el("a", { href: d.href, class: "fopen", title: "Open this folder's own page", "aria-label": `Open ${d.label}'s own page` }, "↗") : null)))
-          : null);
+    // The list, grouped by folder: each folder below the chosen one is a heading over its rows (its path from
+    // there, each part a link into it), sorted within; the column headings sort every group alike.
+    const groupsOf = (tt, trail = []) => [...(tt.items.length ? [{ trail, tt }] : []),
+      ...dirsOf(tt).flatMap((s) => groupsOf(s, [...trail, s]))];
+    const COLN = 5;
+    const groupHead = (trail, n) => {
+      const last = trail[trail.length - 1];
+      return el("tr", { class: "grp" }, el("th", { colspan: String(COLN + 1) }, el("div", { class: "grp-in" },
+        icon(TYPES.folder, 15),
+        el("span", { class: "gpath" }, ...trail.flatMap((d, i) => [i ? el("span", { class: "sep" }, "/") : null,
+          el("button", { type: "button", class: "glink", title: `Show only what's in ${d.label}`,
+            onclick: () => setIn([...scopeOk, ...trail.slice(0, i + 1).map((x) => x.label)]) }, d.label)])),
+        el("span", { class: "n" }, String(n)),
+        last.href ? el("a", { href: last.href, class: "fopen", title: "Open this folder's own page" }, "↗") : null)));
     };
     const list = () => {
-      const { at, ok } = resolveIn();
-      const inRows = ok.length ? allRows(at) : rows;
-      return [folderBar(at, ok), el("table", { class: "list" },
-      el("thead", {}, el("tr", {}, el("th", {}, ""), ...["name", "folder", "file", "current", "created", "updated"].map(heading))),
-      el("tbody", {}, sorted(inRows).map((r) => el("tr", { class: r.c.unpublished ? "gone" : "" },
-        el("td", { class: "ico" }, picture(r.c, "tiny")),
-        el("td", {}, el("a", { href: href(r) }, r.c.title || r.name), tag(r.c), descOf(r.c, "desc small")),
-        el("td", { class: "folder-col" }, r.folder ? el("span", { class: "muted", title: r.folder }, r.folder) : ""),
-        el("td", {}, suffix(r.c)),
-        el("td", {}, current(r.c)),
-        el("td", {}, when(bornOf(r.c))),
-        el("td", { class: "muted" }, when(r.c.updated))))))];
+      const gs = groupsOf(scope);
+      return [el("table", { class: "list" },
+        el("thead", {}, el("tr", {}, el("th", { class: "ico" }, ""), ...["name", "file", "current", "created", "updated"].map(heading))),
+        ...gs.map(({ trail, tt }) => el("tbody", {},
+          trail.length ? groupHead(trail, tt.items.length) : null,
+          sorted(tt.items).map((r) => el("tr", { class: r.c.unpublished ? "gone" : "" },
+            el("td", { class: "ico" }, picture(r.c, "tiny")),
+            el("td", { class: "name" }, el("div", { class: "nline" }, el("a", { href: href(r) }, r.c.title || r.name), tag(r.c)),
+              descOf(r.c, "desc small")),
+            el("td", {}, suffix(r.c)),
+            el("td", {}, current(r.c)),
+            dateCell(bornOf(r.c)),
+            dateCell(r.c.updated, "muted"))))))];
     };
 
     // Carousel: one artefact at a time, live in a frame (the page, or a PDF itself), in tree order, with a strip.
@@ -1075,32 +1083,34 @@
     const body = el("div", {});
     const buttons = {};
     let view = getView();
-    const countLine = el("p", { class: "muted" });
+    const countLine = el("span", { class: "count muted" });
     const nFolders = (tt) => tt.dirs.size + [...tt.dirs.values()].reduce((n, s) => n + nFolders(s), 0);
     const show = (v = view) => {
       view = v;
       setView(v);
-      document.body.classList.toggle("tl-wide", v === "timeline");  // the timeline uses the whole page
-      document.body.classList.toggle("wide", v === "timeline" || v === "grid");  // so do the thumbnails: full width
+      for (const k of VIEWS) document.body.classList.toggle(`v-${k}`, k === v);
+      document.body.classList.toggle("tl-wide", v === "timeline");
       const ws = words();
-      rows = all.filter((r) => ws.every((w) => matches(r, w)));
+      const found = all.filter((r) => ws.every((w) => matches(r, w)));
       const counts = new Map();
       for (const r of all) for (const tg of tagsOf(r.c)) counts.set(tg, (counts.get(tg) || 0) + 1);
       tagBar.replaceChildren(...[...counts.keys()].sort().map((tg) =>
         el("span", {}, tagChip(tg), el("span", { class: "n" }, String(counts.get(tg))))));
-      tagBar.hidden = !counts.size;
+      tagSection.hidden = !counts.size;
       try {  // the search is in the address, so a filtered view can be linked
         const u = new URL(location.href);
         if (q) u.searchParams.set("q", q); else u.searchParams.delete("q");
         history.replaceState(history.state, "", u);
       } catch { /* file: pages */ }
-      t = tree(rows);
-      flat = walk(t);
-      const total = `${all.length} artefact${all.length === 1 ? "" : "s"}`;
-      const f = nFolders(tree(all));
-      countLine.textContent = q
-        ? `${rows.length} of ${all.length} match`
-        : `${total}${f ? ` in ${f} folder${f === 1 ? "" : "s"}` : ""} · updated ${when(node.updated)}`;
+      t = tree(found);
+      ({ at: scope, ok: scopeOk } = resolveIn());
+      rows = scopeOk.length ? allRows(scope) : found;
+      flat = walk(scope);
+      const n = rows.length, f = nFolders(scope);
+      countLine.textContent = `${n} artefact${n === 1 ? "" : "s"}${q ? ` match “${q}”` : f ? ` · ${f} folder${f === 1 ? "" : "s"}` : ""}`;
+      countLine.title = `updated ${when(node.updated)}`;
+      paintNav();
+      paintWhere();
       if (v !== "timeline") tlApi = null;
       const content = rows.length ? (v === "list" ? list() : v === "carousel" ? carousel() : v === "timeline" ? timeline() : grid()).filter(Boolean) : [];
       body.replaceChildren(...(content.length ? content : [el("p", { class: "muted empty" }, `Nothing here matches “${q}”.`)]));
@@ -1111,26 +1121,106 @@
       buttons.list = el("button", { type: "button", title: "List", onclick: () => show("list") }, "☰", el("span", { class: "vl" }, " List")),
       buttons.carousel = el("button", { type: "button", title: "Carousel (← → to move)", onclick: () => show("carousel") }, "◧", el("span", { class: "vl" }, " Carousel")),
       buttons.timeline = el("button", { type: "button", title: "Timeline (zoom with pinch, Ctrl/⌘ + scroll, + −)", onclick: () => show("timeline") }, "◷", el("span", { class: "vl" }, " Timeline")));
-    const search = el("input", { type: "search", class: "search", placeholder: "Search below, or #tag  (/)",
+    const search = el("input", { type: "search", class: "search", placeholder: "Search, or #tag  (/)",
       "aria-label": "Search everything below this folder; #name finds a tag", autocomplete: "off", spellcheck: "false" });
     search.value = q;
     const tagBar = el("div", { class: "tagbar", "aria-label": "Tags" });
+    const tagSection = el("section", { class: "nav-tags" }, el("h2", {}, "Tags"), tagBar);
+
+    // The sidebar: search, the folder tree (choosing a folder shows only what's in it, in every view; in the
+    // address as ?in=), and the tags. Folders open and close with their chevron, remembered; the way to the
+    // chosen folder is always open. Hidden with ☰ (remembered); on a narrow screen it slides over the page.
+    const NAV_KEY = "sdlc-artefacts-nav";
+    const navState = (() => { try { return { closed: false, open: null, ...JSON.parse(localStorage.getItem(NAV_KEY) || "{}") }; } catch { return { closed: false, open: null }; } })();
+    const opened = new Set(Array.isArray(navState.open) ? navState.open : []);
+    const saveNav = () => { try { localStorage.setItem(NAV_KEY, JSON.stringify({ closed: navState.closed, open: [...opened] })); } catch { /* private mode */ } };
+    const narrow = () => matchMedia("(max-width: 900px)").matches;
+    const setNav = (show) => {
+      if (narrow()) document.body.classList.toggle("nav-open", show);
+      else { navState.closed = !show; saveNav(); document.body.classList.toggle("nav-closed", !show); }
+    };
+    document.body.classList.toggle("nav-closed", !!navState.closed);
+    const navOpen = () => narrow() ? document.body.classList.contains("nav-open") : !document.body.classList.contains("nav-closed");
+    const navTree = el("nav", { class: "ntree", "aria-label": "Folders" });
+    const pickDir = (labels) => { pos = 0; setIn(labels); if (narrow()) setNav(false); scrollTo({ top: 0 }); };
+    function paintNav() {
+      const selKey = scopeOk.join("\u0001");
+      const row = (d, labels, depth) => {
+        const key = labels.join("\u0001"), kids = dirsOf(d);
+        const onPath = selKey === key || selKey.startsWith(key + "\u0001");
+        const isOpen = kids.length && (onPath || (navState.open === null ? depth < 1 : opened.has(key)));
+        const chev = kids.length
+          ? el("button", { type: "button", class: `chev${isOpen ? " open" : ""}`, "aria-label": isOpen ? "Close" : "Open", "aria-expanded": String(!!isOpen),
+            onclick: () => {
+              if (navState.open === null) { navState.open = []; dirsOf(t).forEach((x) => opened.add(x.label)); }
+              if (isOpen) opened.delete(key); else opened.add(key);
+              navState.open = [...opened]; saveNav(); paintNav();
+            } }, "›")
+          : el("span", { class: "chev none" });
+        return [el("div", { class: `nrow${selKey === key ? " sel" : ""}`, style: `--d:${depth}` },
+          chev,
+          el("button", { type: "button", class: "nlabel", title: d.label, "aria-current": selKey === key ? "true" : null, onclick: () => pickDir(labels) },
+            icon(TYPES.folder, 15), el("span", { class: "nl" }, d.label), el("span", { class: "n" }, String(count(d)))),
+          d.href ? el("a", { href: d.href, class: "fopen", title: "Open this folder's own page", "aria-label": `Open ${d.label}'s own page` }, "↗") : null),
+          isOpen ? kids.flatMap((k) => row(k, [...labels, k.label], depth + 1)) : null];
+      };
+      navTree.replaceChildren(
+        el("div", { class: `nrow root${scopeOk.length ? "" : " sel"}`, style: "--d:0" },
+          el("span", { class: "chev none" }),
+          el("button", { type: "button", class: "nlabel", "aria-current": scopeOk.length ? null : "true", onclick: () => pickDir([]) },
+            el("span", { class: "nl" }, "Everything"), el("span", { class: "n" }, String(count(t))))),
+        ...dirsOf(t).flatMap((d) => row(d, [d.label], 0)).flat(Infinity).filter(Boolean));
+      const sel = navTree.querySelector(".nrow.sel");
+      if (sel && navOpen()) requestAnimationFrame(() => sel.scrollIntoView({ block: "nearest" }));
+    }
+    // the header: this page's place in the site (its own pages up the address), then the folder chosen below it
+    const where = el("nav", { class: "where", "aria-label": "Where" });
+    const titleEl = el("h1", {});
+    function paintWhere() {
+      const parts = node.path ? node.path.split("/") : [];
+      // the pages up the address, then the folder chosen here; this page's own name clears the choice
+      const names = ["Artefacts", ...parts], bits = [];
+      names.forEach((p, i) => {
+        if (i) bits.push(el("span", { class: "sep" }, "/"));
+        const mine = i === names.length - 1;
+        bits.push(mine && scopeOk.length ? el("button", { type: "button", class: "wlink", title: "Show everything here", onclick: () => pickDir([]) }, p)
+          : mine ? el("strong", {}, p) : el("a", { href: viewerOf(parts.slice(0, i).join("/")) }, p));
+      });
+      if (scopeOk.length) {
+        scopeOk.forEach((label, i) => bits.push(el("span", { class: "sep" }, "/"), i === scopeOk.length - 1
+          ? el("strong", {}, label) : el("button", { type: "button", class: "wlink", onclick: () => pickDir(scopeOk.slice(0, i + 1)) }, label)));
+      }
+      where.replaceChildren(...bits);
+      titleEl.textContent = scopeOk.length ? scopeOk[scopeOk.length - 1] : node.title || "Artefacts";
+      document.title = `${titleEl.textContent} · Artefacts`;
+    }
+    const navButton = el("button", { type: "button", class: "navbtn", title: "Folders and tags", "aria-label": "Folders and tags",
+      onclick: () => setNav(!navOpen()) }, el("span", { "aria-hidden": "true" }, "☰"));
     search.addEventListener("input", () => { q = search.value.trim(); pos = 0; show(); });
     search.addEventListener("keydown", (e) => { if (e.key === "Escape") { search.value = ""; q = ""; show(); } });
     document.addEventListener("keydown", (e) => {  // "/" jumps to the search box
       if (e.key === "/" && document.activeElement !== search && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
-        e.preventDefault(); search.focus();
+        e.preventDefault(); if (!navOpen()) setNav(true); search.focus();
       }
+      if (e.key === "Escape" && document.body.classList.contains("nav-open")) setNav(false);
     });
     if (all.length) { show(); syncLayers(); }
 
-    return el("main", {},
-      crumbs(node.path),
-      el("div", { class: "head" },
-        el("div", {}, el("h1", {}, node.title || "Artefacts"), countLine),
-        all.length ? el("div", { class: "toolbar" }, search, toggle) : null),
-      all.length ? tagBar : null,
-      all.length ? body : el("p", {}, "Nothing published here yet."));
+    if (!all.length) {
+      return el("main", {}, crumbs(node.path), el("h1", {}, node.title || "Artefacts"), el("p", {}, "Nothing published here yet."));
+    }
+    document.body.classList.add("index");
+    body.className = "vbody";
+    return el("div", { class: "shell" },
+      el("aside", { class: "sidenav" },
+        el("div", { class: "nav-head" }, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts")),
+        search, navTree, tagSection),
+      el("div", { class: "scrim", onclick: () => setNav(false) }),
+      el("main", { class: "content" },
+        el("header", { class: "topbar" }, navButton,
+          el("div", { class: "title" }, where, el("div", { class: "tline" }, titleEl, countLine)),
+          toggle),
+        body));
   }
 
   function expandIcon() {
