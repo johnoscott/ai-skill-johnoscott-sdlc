@@ -286,6 +286,12 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     right towards today. Each card stands up on its own plot, nearer ones in front, and a hovered card
     comes to the front. Zoom, pan, Fit, Today, Day / Week / Month, clusters and the popups all work as in
     horizontal.
+  - **Touch and small screens.** On a phone or tablet, pinching zooms the timeline, not the page.
+    Two fingers also pan as they move. One finger pans, and a flick keeps it moving as it slows down.
+    Below 900px wide, the view buttons show only their icons. The orientation, placing, tracks, card
+    layout and size settings fold behind a ⚙ button, which closes when you touch the timeline. Zoom
+    and Today / Day / Week / Month stay on one row, and the tags and track pills each scroll in a
+    single row. The timeline gets the rest of the height.
   - **Tracks (swimlanes).** The ☰ Tracks toggle splits the timeline into a band per value of a
     dimension: **Tags**, **Group**, **Group / project** or **Kind**. An artefact with several tags is in
     each of their tracks, and an untagged one is in "(untagged)". Each track has its own name, colour and

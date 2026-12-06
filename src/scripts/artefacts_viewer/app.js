@@ -493,7 +493,7 @@
       }
     });
 
-    let tlApi = null, tlFull = false;
+    let tlApi = null, tlFull = false, tlMore = false;  // tlMore: the options panel open (narrow screens)
     const timeline = () => {
       const datedAll = rows.filter((r) => timeOf(r) !== null).sort((a, b) => timeOf(a) - timeOf(b));
       const dated = datedAll.filter(passes);
@@ -610,7 +610,13 @@
       const fullBtn = el("button", { type: "button", class: "tl-expand", title: tlFull ? "Leave full screen (Esc)" : "Full screen",
         "aria-label": tlFull ? "Leave full screen" : "Full screen", "aria-pressed": String(tlFull), onclick: () => setFull(!tlFull) }, tlFull ? "⤡" : "⤢");
       const rangeNote = el("span", { class: "muted small" });
-      const bar = el("div", { class: "tl-bar" }, orient, byToggle, tracksBtns, layToggle, sizer, zoomBtns, spanBtns, rangeNote,
+      // Narrow screens: the settings fold into a panel behind ⚙ (it stays open while you change them, and
+      // closes when you touch the timeline); zoom and Today/Day/Week/Month stay on the one row.
+      const opts = el("div", { class: "tl-opts" }, orient, byToggle, tracksBtns, layToggle, sizer);
+      const setMore = (on) => { tlMore = on; bar.classList.toggle("open", on); moreBtn.setAttribute("aria-expanded", String(on)); };
+      const moreBtn = el("button", { type: "button", class: "tl-more", title: "Timeline settings", "aria-label": "Timeline settings",
+        "aria-expanded": String(tlMore), onclick: () => setMore(!tlMore) }, "⚙");
+      const bar = el("div", { class: `tl-bar${tlMore ? " open" : ""}` }, moreBtn, opts, zoomBtns, spanBtns, rangeNote,
         el("span", { class: "muted hint", tabindex: "0", role: "note",
           title: (H ? "Scroll or pinch to zoom · drag, swipe sideways or Shift + scroll to pan"
             : "Scroll or drag to move through time · pinch, swipe sideways or Shift + scroll to zoom")
@@ -939,18 +945,67 @@
         else if (H) view.scrollLeft += d; else view.scrollTop += d;
       }, { passive: false });
       // drag anywhere to pan; a card opens on release only if the pointer didn't travel (a drag never opens one)
-      let drag = null;
+      // Touch (and pen): two fingers pinch to zoom about their middle, and move it to pan; one finger pans,
+      // and a flick carries on, slowing. The page itself never zooms or scrolls under the timeline.
+      let drag = null, pinch = null, coast = 0;
+      const pts = new Map();
+      const mid = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
       view.addEventListener("pointerdown", (e) => {
         if (e.button !== 0) return;
-        drag = { x: e.clientX, y: e.clientY, l: view.scrollLeft, t: view.scrollTop, moved: false, id: e.pointerId };
+        cancelAnimationFrame(coast); cancelAnimationFrame(glideRaf);
+        if (tlMore) setMore(false);
+        if (e.isPrimary) { pts.clear(); pinch = null; }  // a fresh touch: nothing left over from the last
+        pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pts.size === 2) {  // a second finger: from a drag to a pinch (and no card opens on release)
+          // zooming redraws the cards, so the fingers' own targets go: keep their events on the view
+          for (const pid of pts.keys()) try { view.setPointerCapture(pid); } catch { /* already gone */ }
+          pinch = mid();
+          if (drag) drag.moved = true; else drag = { moved: true };
+          view.classList.add("dragging");
+          return;
+        }
+        if (pts.size === 1) drag = { x: e.clientX, y: e.clientY, l: view.scrollLeft, t: view.scrollTop, moved: false, id: e.pointerId,
+          touch: e.pointerType !== "mouse", vx: 0, vy: 0, at: performance.now(), px: e.clientX, py: e.clientY };
       });
       view.addEventListener("pointermove", (e) => {
-        if (!drag) return;
+        if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pinch && pts.size >= 2) {
+          const m = mid();
+          if (pinch.d > 0 && m.d > 0) zoom(m.d / pinch.d, H ? m.x : m.y);
+          const dx = m.x - pinch.x, dy = m.y - pinch.y;
+          if (ISO) { view.scrollLeft -= dx; view.scrollTop -= dy; } else if (H) view.scrollLeft -= dx; else view.scrollTop -= dy;
+          pinch = m;
+          return;
+        }
+        if (!drag || pinch || drag.id !== e.pointerId) return;
         const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
         if (!drag.moved && Math.hypot(dx, dy) > 4) { drag.moved = true; view.setPointerCapture(drag.id); view.classList.add("dragging"); }
-        if (drag.moved) { view.scrollLeft = drag.l - dx; view.scrollTop = drag.t - dy; }
+        if (drag.moved) {
+          view.scrollLeft = drag.l - dx; view.scrollTop = drag.t - dy;
+          const now = performance.now(), dt = Math.max(1, now - drag.at);
+          drag.vx = 0.8 * ((e.clientX - drag.px) / dt) + 0.2 * drag.vx; drag.vy = 0.8 * ((e.clientY - drag.py) / dt) + 0.2 * drag.vy;
+          drag.at = now; drag.px = e.clientX; drag.py = e.clientY;
+        }
       });
-      const stop = () => { setTimeout(() => { drag = null; }, 0); view.classList.remove("dragging"); };
+      const stop = (e) => {
+        pts.delete(e.pointerId);
+        if (pts.size >= 1) { if (pinch && pts.size < 2) pinch = null; return; }  // lifting one finger of a pinch: wait for the other
+        const d = drag;
+        pinch = null;
+        setTimeout(() => { drag = null; }, 0);
+        view.classList.remove("dragging");
+        // a flick: carry on at the finger's speed, slowing, unless it had stopped before lifting
+        if (d && d.touch && d.moved && d.vx !== undefined && performance.now() - d.at < 80 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          let vx = d.vx, vy = d.vy, last = performance.now();
+          const step = (now) => {
+            const dt = now - last; last = now;
+            view.scrollLeft -= vx * dt; view.scrollTop -= vy * dt;
+            vx *= Math.pow(0.995, dt); vy *= Math.pow(0.995, dt);
+            if (Math.hypot(vx, vy) > 0.02) coast = requestAnimationFrame(step);
+          };
+          coast = requestAnimationFrame(step);
+        }
+      };
       view.addEventListener("pointerup", stop);
       view.addEventListener("pointercancel", stop);
       view.addEventListener("click", (e) => { if (drag && drag.moved) { e.stopPropagation(); e.preventDefault(); } }, true);
@@ -1007,10 +1062,10 @@
       for (const [k, btn] of Object.entries(buttons)) btn.setAttribute("aria-pressed", String(k === v));
     };
     const toggle = el("div", { class: "toggle", role: "group", "aria-label": "View" },
-      buttons.grid = el("button", { type: "button", title: "Thumbnails", onclick: () => show("grid") }, "▦ Thumbnails"),
-      buttons.list = el("button", { type: "button", title: "List", onclick: () => show("list") }, "☰ List"),
-      buttons.carousel = el("button", { type: "button", title: "Carousel (← → to move)", onclick: () => show("carousel") }, "◧ Carousel"),
-      buttons.timeline = el("button", { type: "button", title: "Timeline (zoom with pinch, Ctrl/⌘ + scroll, + −)", onclick: () => show("timeline") }, "◷ Timeline"));
+      buttons.grid = el("button", { type: "button", title: "Thumbnails", onclick: () => show("grid") }, "▦", el("span", { class: "vl" }, " Thumbnails")),
+      buttons.list = el("button", { type: "button", title: "List", onclick: () => show("list") }, "☰", el("span", { class: "vl" }, " List")),
+      buttons.carousel = el("button", { type: "button", title: "Carousel (← → to move)", onclick: () => show("carousel") }, "◧", el("span", { class: "vl" }, " Carousel")),
+      buttons.timeline = el("button", { type: "button", title: "Timeline (zoom with pinch, Ctrl/⌘ + scroll, + −)", onclick: () => show("timeline") }, "◷", el("span", { class: "vl" }, " Timeline")));
     const search = el("input", { type: "search", class: "search", placeholder: "Search below, or #tag  (/)",
       "aria-label": "Search everything below this folder; #name finds a tag", autocomplete: "off", spellcheck: "false" });
     search.value = q;

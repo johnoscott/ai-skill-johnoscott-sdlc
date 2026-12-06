@@ -367,3 +367,45 @@ body.tl-wide .theme { top: 10px; right: 10px; width: 30px; height: 30px; }
 .tl-pills .pill.on { border-color: var(--lane); color: var(--fg); background: color-mix(in srgb, var(--lane) 14%, var(--card)); }
 .tl-pills .pill.off { opacity: .55; }
 .tl-pills .pill.clear { color: var(--muted); }
+
+/* Touch: the timeline takes every gesture itself (pinch zooms it, a swipe pans it), not the page */
+.tl-view { touch-action: none; overscroll-behavior: contain; -webkit-user-select: none; user-select: none; }
+.tl-bar { position: relative; }
+.tl-opts { display: contents; }
+.tl-more { display: none; width: 30px; height: 30px; padding: 0; border-radius: 8px; font-size: 1rem; line-height: 1; color: var(--muted); }
+.tl-bar.open .tl-more { color: var(--accent); border-color: var(--accent); }
+
+/* Narrow screens (phones, a folded or unfolded foldable): the controls condense so the timeline gets the height */
+@media (max-width: 900px) {
+  .vl { display: none; }  /* the view buttons: their glyphs only */
+  body.tl-wide main { padding: 6px 8px 0; }
+  body.tl-wide .crumbs { display: none; }
+  body.tl-wide .head { padding-right: 38px; gap: 4px 8px; flex-wrap: nowrap; align-items: center; }
+  body.tl-wide .head > div:first-child { min-width: 0; flex: 0 1 auto; gap: 8px; flex-wrap: nowrap; }
+  body.tl-wide h1 { font-size: 1.05rem; white-space: nowrap; }
+  body.tl-wide .head p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .75rem; }
+  body.tl-wide .toolbar { flex: 1 1 auto; flex-wrap: nowrap; margin-bottom: 4px; width: auto; justify-content: flex-end; }
+  body.tl-wide .search { width: auto; flex: 1 1 90px; min-width: 70px; height: 30px; }
+  body.tl-wide .toolbar .toggle { margin-left: 0; height: 30px; flex: none; }
+  body.tl-wide .theme { top: 6px; right: 6px; width: 28px; height: 28px; }
+  /* one scrolling row each, never wrapping */
+  body.tl-wide .tagbar, .tl-pills { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-bottom: 4px; }
+  body.tl-wide .tagbar > *, .tl-pills > * { flex: none; }
+  .tl-bar { flex-wrap: nowrap; gap: 6px; margin-bottom: 4px; }
+  body.tl-wide .tl-bar { margin-bottom: 4px; }
+  .tl-more { display: inline-grid; place-items: center; flex: none; }
+  .tl-bar > .toggle { flex: none; }
+  .tl-bar .rangeNote, .tl-bar > .muted.small, .tl-bar .hint { display: none; }
+  .tl-expand { margin-left: auto; flex: none; }
+  .tl-opts { display: none; }
+  .tl-bar.open .tl-opts { display: flex; flex-wrap: wrap; gap: 8px; position: absolute; z-index: 20; top: calc(100% + 4px); left: 0;
+    max-width: calc(100vw - 16px); padding: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: 0 10px 30px rgb(0 0 0 / .25); }
+  .toggle.small button { padding: 5px 10px; }  /* a finger-sized target */
+}
+@media (max-width: 560px) {
+  body.tl-wide .head { flex-wrap: wrap; }
+  body.tl-wide .head > div:first-child { flex: 1 1 100%; }
+  body.tl-wide .toolbar { flex: 1 1 100%; }
+  .tl-bar .toggle.small button { padding: 5px 7px; }
+}
