@@ -447,7 +447,7 @@ body.tl-wide .theme { top: 10px; right: 10px; width: 30px; height: 30px; }
 body.index { overflow: hidden; }
 body.index main { max-width: none; margin: 0; padding: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.shell { display: grid; grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: 35px minmax(0, 1fr) 22px; height: 100vh; height: 100dvh; }
+.shell { position: relative; display: grid; grid-template-columns: var(--side-w, 280px) minmax(0, 1fr); grid-template-rows: 35px minmax(0, 1fr) 22px; height: 100vh; height: 100dvh; }
 
 .sidenav { grid-row: 2; grid-column: 1; min-height: 0; overflow: auto; overflow-x: hidden; overscroll-behavior: contain; background: var(--side);
   border-right: 1px solid var(--line); display: flex; flex-direction: column; }
@@ -737,3 +737,11 @@ table.list tr.picked td { background: var(--sel); }
 .nrow.frow .nacts .copy svg { width: 14px; height: 14px; }
 .nrow.frow .nacts a.nact { text-decoration: none; font-size: 12px; }
 .nrow.frow .fopen { display: none; }
+
+/* the side bar's resize handle (013) */
+.sash { position: absolute; top: 0; bottom: 22px; left: calc(var(--side-w, 280px) - 3px); width: 6px; z-index: 40; cursor: col-resize; touch-action: none; }
+.sash:hover, .sash:focus-visible, body.resizing .sash { background: var(--focus); outline: none; transition: background .1s .15s; }
+body.resizing { cursor: col-resize; user-select: none; }
+body.resizing iframe { pointer-events: none; }
+body.nav-closed .sash { display: none; }
+@media (max-width: 900px) { .sash { display: none; } }

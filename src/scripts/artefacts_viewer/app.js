@@ -1461,14 +1461,36 @@
     document.body.classList.add("index");
     // the theme button lives in the status bar here
     requestAnimationFrame(() => statusBar.querySelector(".sb-right").append(themeBtn));
-    return el("div", { class: "shell" },
+    // the side bar's width: drag its right edge (remembered; a double-click goes back to 280px)
+    const SIDE_KEY = "sdlc-artefacts-side-w", SIDE_DEF = 280, sideClamp = (w) => Math.round(Math.min(Math.max(w, 180), Math.min(640, innerWidth - 320)));
+    let sideW = (() => { try { return +localStorage.getItem(SIDE_KEY) || SIDE_DEF; } catch { return SIDE_DEF; } })();
+    const setSideW = (w, save) => {
+      sideW = sideClamp(w); shellEl.style.setProperty("--side-w", `${sideW}px`);
+      if (save) try { localStorage.setItem(SIDE_KEY, String(sideW)); } catch { /* private mode */ }
+    };
+    const sash = el("div", { class: "sash", role: "separator", "aria-orientation": "vertical", "aria-label": "Side bar width", tabindex: "0",
+      title: "Drag to resize the side bar; double-click to reset" });
+    sash.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); sash.setPointerCapture(e.pointerId); document.body.classList.add("resizing");
+      const move = (ev) => setSideW(ev.clientX, false);
+      const up = () => { sash.removeEventListener("pointermove", move); sash.removeEventListener("pointerup", up); document.body.classList.remove("resizing"); setSideW(sideW, true); };
+      sash.addEventListener("pointermove", move); sash.addEventListener("pointerup", up);
+    });
+    sash.addEventListener("dblclick", () => setSideW(SIDE_DEF, true));
+    sash.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); setSideW(sideW + (e.key === "ArrowRight" ? 16 : -16), true); }
+    });
+    const shellEl = el("div", { class: "shell" },
       // always shown: ☰ (the side bar), the name and the search; the side bar below them hides and shows
       el("div", { class: "sidehead" }, navButton, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts"), search),
       tabsBar,
       el("aside", { class: "sidenav" }, starSec, folderSec, tagSection),
       el("div", { class: "scrim", onclick: () => setNav(false) }),
       contentEl,
+      sash,
       statusBar);
+    setSideW(sideW, false);
+    return shellEl;
   }
 
   function expandIcon() {

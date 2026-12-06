@@ -114,7 +114,7 @@ hidden. A page can name an image instead with `<meta name="artefact:thumbnail" c
 
 Every folder of the site has the same viewer, laid out like VS Code (in its Light+ and Dark+ themes):
 a **side bar** with starred artefacts, a **folder tree** and the tags, under a head that is always shown:
-☰ (shows and hides the side bar, or ⌘\), the name and the search (⌘F or `/`); the views as tabs (⌘1–⌘5), and a status bar. Choosing a folder narrows every view to what's in it; on a phone the
+☰ (shows and hides the side bar, or ⌘\), the name and the search (⌘F or `/`); the views as tabs (⌘1–⌘5), and a status bar. Drag the side bar's edge to make it wider or narrower (double-click to reset). Choosing a folder narrows every view to what's in it; on a phone the
 side bar slides over the page. The file icon in the Folders header lists the artefacts in the tree too,
 as files with their type's icon. Clicking one selects it in the view you're in; hover its row for ↗ (its own
 page) and a button that copies its link.
