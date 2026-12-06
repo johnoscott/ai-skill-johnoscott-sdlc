@@ -1167,6 +1167,54 @@
         el("div", { class: "rsub" }, r.folder ? el("span", { class: "mono" }, r.folder) : null, suffix(r.c))),
       el("span", { class: "rwhen", title: when(changedAt(r)) }, ago(changedAt(r))),
       starBtn(r.bpath));
+    // Home's hero: the last ten changes as a carousel that moves on by itself, one slide every HERO_MS, with their
+    // thumbnails under it. A thin line under the current thumbnail runs down to the next slide; it waits while the
+    // pointer is over the hero, and the play / pause button (remembered) stops it. Reduced motion starts paused.
+    const HERO_MS = 7000, HERO_KEY = "sdlc-artefacts-hero-play";
+    let heroIdx = 0;
+    let heroPlay = (() => { try { const v = localStorage.getItem(HERO_KEY); return v === null ? !matchMedia("(prefers-reduced-motion: reduce)").matches : v === "1"; } catch { return true; } })();
+    const heroShow = (list) => {
+      if (!list.length) return null;
+      heroIdx = Math.min(heroIdx, list.length - 1);
+      const sec = el("section", { class: "hero" });
+      const playBtn = el("button", { type: "button", class: "hero-play" });
+      const paintPlay = () => {
+        playBtn.textContent = heroPlay ? "❚❚" : "▶";
+        playBtn.title = playBtn.ariaLabel = heroPlay ? "Pause the slides" : "Play the slides";
+        sec.classList.toggle("paused", !heroPlay);
+      };
+      playBtn.addEventListener("click", () => {
+        heroPlay = !heroPlay; paintPlay();
+        try { localStorage.setItem(HERO_KEY, heroPlay ? "1" : "0"); } catch { /* private mode */ }
+      });
+      const paint = () => {
+        const hero = list[heroIdx];
+        const strip = el("div", { class: "hero-strip" }, playBtn, list.map((r, i) =>
+          el("button", { type: "button", class: `hero-pick${i === heroIdx ? " on" : ""}`, title: r.c.title || r.name, "aria-label": `Show ${r.c.title || r.name}`,
+            "aria-current": i === heroIdx ? "true" : null, onclick: () => { heroIdx = i; paint(); } },
+            picture(r.c, "tiny"),
+            i === heroIdx && list.length > 1 ? el("span", { class: "hero-timer", style: `animation-duration:${HERO_MS}ms`,
+              onanimationend: () => { heroIdx = (heroIdx + 1) % list.length; paint(); } }) : null)));
+        sec.replaceChildren(
+          el("div", { class: "hero-left" },
+            el("a", { class: "hero-pic", href: href(hero), title: "Its page: versions and links" }, picture(hero.c)),
+            list.length > 1 ? strip : null),
+          el("div", { class: "hero-info" },
+            el("div", { class: "eyebrow" }, heroIdx === 0 ? "Latest change " : `Change ${heroIdx + 1} of ${list.length} `,
+              el("span", { title: when(changedAt(hero)) }, `· ${ago(changedAt(hero))}`)),
+            el("h2", {}, el("a", { href: href(hero) }, hero.c.title || hero.name), " ", starBtn(hero.bpath)),
+            descOf(hero.c, "desc full"),
+            el("div", { class: "line" }, hero.folder ? el("span", { class: "mono muted" }, hero.folder) : null, suffix(hero.c), current(hero.c), tag(hero.c)),
+            el("div", { class: "hero-actions" },
+              el("button", { type: "button", class: "primary", onclick: () => navigate({ open: hero.bpath }) }, "Preview"),
+              el("a", { class: "btn", href: href(hero) }, "Versions and links"),
+              el("a", { class: "btn", href: liveUrl(hero), target: "_blank", rel: "noopener" }, "Open ↗"))));
+        const on = strip.querySelector(".on");
+        if (on) requestAnimationFrame(() => { strip.scrollLeft = on.offsetLeft - strip.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2; });
+      };
+      paintPlay(); paint();
+      return sec;
+    };
     const home = () => {
       const recent = rows.filter((r) => changedAt(r)).sort((a, b) => changedAt(b).localeCompare(changedAt(a)));
       const hero = recent.find((r) => !r.c.unpublished) || recent[0];  // the latest that's still published
@@ -1179,17 +1227,7 @@
       const groups = new Map();
       for (const r of recent.filter((r) => r !== hero).slice(0, 40)) { const b = bucketOf(changedAt(r)); if (!groups.has(b)) groups.set(b, []); groups.get(b).push(r); }
       return [
-        hero ? el("section", { class: "hero" },
-          el("a", { class: "hero-pic", href: href(hero), title: "Its page: versions and links" }, picture(hero.c)),
-          el("div", { class: "hero-info" },
-            el("div", { class: "eyebrow" }, "Latest change ", el("span", { title: when(changedAt(hero)) }, `· ${ago(changedAt(hero))}`)),
-            el("h2", {}, el("a", { href: href(hero) }, hero.c.title || hero.name), " ", starBtn(hero.bpath)),
-            descOf(hero.c, "desc full"),
-            el("div", { class: "line" }, hero.folder ? el("span", { class: "mono muted" }, hero.folder) : null, suffix(hero.c), current(hero.c), tag(hero.c)),
-            el("div", { class: "hero-actions" },
-              el("button", { type: "button", class: "primary", onclick: () => navigate({ open: hero.bpath }) }, "Preview"),
-              el("a", { class: "btn", href: href(hero) }, "Versions and links"),
-              hero.c.unpublished ? null : el("a", { class: "btn", href: liveUrl(hero), target: "_blank", rel: "noopener" }, "Open ↗")))) : null,
+        hero ? heroShow(recent.filter((r) => !r.c.unpublished).slice(0, 10)) : null,
         el("div", { class: "tiles" },
           tile(rows.length, rows.length === 1 ? "artefact" : "artefacts", () => show("grid")),
           tile(nFolders(scope), "folders", () => setNav(true)),

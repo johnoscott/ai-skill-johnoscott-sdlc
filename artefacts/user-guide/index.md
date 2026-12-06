@@ -119,7 +119,8 @@ side bar slides over the page. The file icon in the Folders header lists the art
 as files with their type's icon. Clicking one selects it in the view you're in; hover its row for ↗ (its own
 page) and a button that copies its link.
 
-- **Home** (the default): the latest change as a hero, a few figures, recent changes by day, and your
+- **Home** (the default): the last ten changes as a hero that moves on by itself (thumbnails under it, a thin line timing the next
+  slide, and a play / pause button), a few figures, recent changes by day, and your
   starred artefacts. Star (☆) anything to pin it there and in the side bar; stars are kept in your
   browser.
 - A **size slider** sets the thumbnail size in Home, Cards, List and the Carousel, each remembered.

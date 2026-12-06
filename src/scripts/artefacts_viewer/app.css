@@ -591,7 +591,7 @@ body.index.v-timeline .vbody { padding: 8px 12px 0; }
 
 /* Home: the latest change as the hero, figures, recent changes by day, starred */
 body.v-home .vbody { padding: 20px 28px 48px; }
-.hero { display: grid; grid-template-columns: minmax(0, 560px) minmax(0, 1fr); gap: 28px; align-items: center; padding: 20px;
+.hero { display: grid; grid-template-columns: minmax(0, 560px) minmax(260px, 1fr); gap: 28px; align-items: center; padding: 20px;
   background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
 .hero-pic { display: block; border-radius: 4px; overflow: hidden; border: 1px solid var(--line); }
 .hero-pic .thumb { border-bottom: 0; }
@@ -745,3 +745,23 @@ body.resizing { cursor: col-resize; user-select: none; }
 body.resizing iframe { pointer-events: none; }
 body.nav-closed .sash { display: none; }
 @media (max-width: 900px) { .sash { display: none; } }
+
+/* Home's hero as a self-moving carousel: the last ten changes, a thin timer line under the current one (013) */
+.hero-left { min-width: 0; display: grid; gap: 8px; }
+.hero-strip { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 1px 4px; }
+.hero-pick { all: unset; position: relative; flex: none; width: 64px; cursor: pointer; border-radius: 3px; overflow: hidden;
+  border: 1px solid var(--line); opacity: .65; transition: opacity .15s; }
+.hero-pick .thumb { border-bottom: 0; }
+.hero-pick:hover, .hero-pick.on { opacity: 1; }
+.hero-pick.on { border-color: var(--focus); }
+.hero-pick:focus-visible { outline: 1px solid var(--focus); outline-offset: 1px; }
+.hero-timer { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--focus); transform-origin: left;
+  animation: hero-run linear forwards; }
+@keyframes hero-run { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.hero.paused .hero-timer, .hero:hover .hero-timer { animation-play-state: paused; }
+.hero.paused .hero-timer { opacity: 0; }
+.hero-play { all: unset; flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: 9px;
+  color: var(--muted); border: 1px solid var(--line); cursor: pointer; }
+.hero-play:hover { color: var(--fg); border-color: var(--fg); }
+.hero-play:focus-visible { outline: 1px solid var(--focus); outline-offset: 1px; }
+.hero-pick .thumb.tiny { width: 100%; border: 0; border-radius: 0; }
