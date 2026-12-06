@@ -919,3 +919,14 @@ def test_a_page_can_name_an_image_for_its_thumbnail():
     assert art.thumbnail_poster({"index.html": page, "img/poster.png": b"\x89PNG"}) == "img/poster.png"
     assert art.thumbnail_poster({"index.html": page}) is None  # not in the artefact: the page is shot instead
     assert art.thumbnail_poster({"index.html": b"<title>x</title>"}) is None
+
+
+def test_a_moved_folders_created_date_is_when_its_pages_were_first_added(env):  # noqa: F811
+    r, _ = env
+    write(r.root, "changes/249-i249-MOCKUPS/mockups/a.html", "<title>A</title>")
+    _git_at(r.root, "2026-10-12T10:00:00+00:00", "add", "-A")
+    _git_at(r.root, "2026-10-12T10:00:00+00:00", "commit", "-q", "-m", "page")
+    (r.root / "changes/archive").mkdir(parents=True, exist_ok=True)
+    _git_at(r.root, "2026-10-21T10:00:00+00:00", "mv", "changes/249-i249-MOCKUPS", "changes/archive/249-i249-MOCKUPS")
+    _git_at(r.root, "2026-10-21T10:00:00+00:00", "commit", "-q", "-m", "archive")
+    assert art.first_commit_date(r.root, "changes/archive/249-i249-MOCKUPS/mockups").startswith("2026-10-12")

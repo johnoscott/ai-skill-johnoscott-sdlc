@@ -2436,6 +2436,14 @@ def first_commit_date(root: Path, rel: str) -> str | None:
     """When a committed path first appeared: the earliest commit that added it (a file, followed through renames)
     or anything in it (a folder)."""
     if (root / rel).is_dir():
+        # each file followed through renames, so a folder moved since (an archived feature) keeps the date
+        # its pages were first added, not the move's; its pages when it has any, else every file
+        files = run("git", "-C", str(root), "ls-files", "-z", "--", rel, check=False).stdout.split("\0")
+        files = [f for f in files if f]
+        pages = [f for f in files if f.lower().endswith((*HTML, ".md", ".pdf"))]
+        dates = [d for f in (pages or files)[:200] if (d := first_commit_date(root, f))]
+        if dates:
+            return min(dates, key=lambda d: dt.datetime.fromisoformat(d.replace("Z", "+00:00")))
         out = run("git", "-C", str(root), "log", "--format=%aI", "--", rel, check=False).stdout.split()
     else:
         out = run("git", "-C", str(root), "log", "--follow", "--diff-filter=A", "--format=%aI", "--", rel,
