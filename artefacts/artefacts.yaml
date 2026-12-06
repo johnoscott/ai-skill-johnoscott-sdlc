@@ -375,3 +375,46 @@ artefacts:
     description: 'The user guide with screenshots of the artefacts viewer: the timeline
       and its tracks, clusters, popups and isometric view, the grid, list and carousel,
       and the phone layout.'
+  template-page:
+    title: 'Template: single page'
+    source: artefacts/template-page
+    kind: html
+    created: '2026-12-06T06:03:02Z'
+    template: page
+    description: 'The page template: a single page in the project''s house style,
+      light and dark. Its chart animates in; the thumbnail shows it grown, through
+      the ?thumbnail protocol.'
+    tags:
+    - template
+  template-slides:
+    title: 'Template: slideshow'
+    source: artefacts/template-slides
+    kind: html
+    created: '2026-12-06T06:03:02Z'
+    template: slides
+    description: 'The slideshow template: images with captions, arrow keys and swipe,
+      a strip of thumbnails, links to a slide and full screen. The thumbnail is the
+      first slide with no controls.'
+    tags:
+    - template
+  template-mockup-lofi:
+    title: 'Template: lo-fi wireframes'
+    source: artefacts/template-mockup-lofi
+    kind: html
+    created: '2026-12-06T06:03:02Z'
+    template: mockup-lofi
+    description: 'The lo-fi wireframe template: black-and-white phone and desktop
+      frames, placeholders and numbered notes, for structure and flow without styling.'
+    tags:
+    - template
+  template-mockup-hifi:
+    title: 'Template: hi-fi mockups'
+    source: artefacts/template-mockup-hifi
+    kind: html
+    created: '2026-12-06T06:03:02Z'
+    template: mockup-hifi
+    description: 'The hi-fi mockup template: device frames with real type, colour
+      and content in the house style, light and dark, with numbered notes. The thumbnail
+      puts every screen in one row.'
+    tags:
+    - template

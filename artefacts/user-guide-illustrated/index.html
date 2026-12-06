@@ -145,6 +145,14 @@ remote's owner). Every published address is <code>&lt;group&gt;/&lt;project&gt;/
 <td>Starts an artefact in <code>artefacts/&lt;id&gt;/</code>.</td>
 </tr>
 <tr>
+<td><code>new &lt;id&gt; --template &lt;name&gt;</code></td>
+<td>Starts from a template: <code>page</code>, <code>slides</code>, <code>mockup-lofi</code> or <code>mockup-hifi</code>, in the project's house style.</td>
+</tr>
+<tr>
+<td><code>restyle &lt;id&gt;</code></td>
+<td>Takes the project's current house style (<code>artefacts/house.css</code>) into a template artefact.</td>
+</tr>
+<tr>
 <td><code>adopt &lt;path…&gt;</code></td>
 <td>Publishes pages where they already live in feature folders, following later moves.</td>
 </tr>
@@ -180,6 +188,15 @@ remote's owner). Every published address is <code>&lt;group&gt;/&lt;project&gt;/
 </table>
 <p>A content change makes a new version. A change of tags, description, place or date updates the
 record without one.</p>
+<h3>Templates, the house style and thumbnails</h3>
+<p>A template starts a page that already looks like the project's other artefacts. There's a single
+page, a slideshow of images, lo-fi black-and-white wireframes and hi-fi mockups. Their colours and
+type come from the project's own <code>artefacts/house.css</code>, written the first time and yours to change.
+Each artefact keeps a copy, so a published page keeps its look. They follow light and dark mode.</p>
+<figure class=""><a href="img/40.png"><img src="img/40.png" alt="The page template" loading="lazy"></a><figcaption><strong>The page template.</strong> A single page for a write-up, proposal or report: a heading with a one-line summary, an animated chart, three cards and the body. Every colour comes from the house style's tokens, so changing <code>house.css</code> restyles it.</figcaption></figure><div class="row"><figure class="small"><a href="img/41.png"><img src="img/41.png" alt="The slideshow template" loading="lazy"></a><figcaption><strong>The slideshow template.</strong> Images with captions. Arrow keys or a swipe move between slides, the strip below jumps to any of them, <code>#3</code> links to a slide and F goes full screen. Printed, it gives one slide per page.</figcaption></figure><figure class="small"><a href="img/42.png"><img src="img/42.png" alt="Lo-fi wireframes" loading="lazy"></a><figcaption><strong>Lo-fi wireframes.</strong> Black-and-white phone and desktop frames built from boxes, crossed placeholders and text lines, with numbered notes under each screen. They keep the talk on structure and flow.</figcaption></figure></div><div class="row"><figure class="small"><a href="img/43.png"><img src="img/43.png" alt="Hi-fi mockups" loading="lazy"></a><figcaption><strong>Hi-fi mockups.</strong> Device frames with real type, colour and content in the house style, and numbered notes. Screens are made from the same tokens as the pages.</figcaption></figure><figure class="small"><a href="img/44.png"><img src="img/44.png" alt="Hi-fi mockups, dark" loading="lazy"></a><figcaption><strong>Hi-fi mockups, dark.</strong> The same mockups in dark mode. Pages follow the system, the viewer's theme, or their own button at the top right.</figcaption></figure></div>
+<p>Thumbnails are taken from <code>index.html?thumbnail</code>, in light mode with reduced motion. A page shows the
+state to remember it by there: an animation at its end, a slideshow on its first slide, controls
+hidden. A page can name an image instead with <code>&lt;meta name="artefact:thumbnail" content="poster.png"&gt;</code>.</p>
 <h3>The viewer</h3>
 <p>Every folder of the site has the same viewer, with four views of everything below it:</p>
 <ul>
