@@ -279,8 +279,9 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     Carousel's strip, each remembered separately; the Timeline has its own.
   - The side bar has the search, Starred, a **folder tree** with counts, and the tags. Choosing a folder shows only
     what is inside it, in every view (in the address as `?in=`). A folder with its own page (a feature or
-    project) also links there (↗). Chevrons open and close folders, remembered. ☰ hides the sidebar,
-    remembered; on a narrow screen it slides over the page. The file icon in the Folders header shows the
+    project) also links there (↗). A folder's chevron or its name opens and closes it (the name also chooses it); on
+    hover a folder row has expand-all and collapse-all buttons for everything in it. Remembered. ☰ hides the sidebar,
+    remembered; on a narrow screen it slides over the page. The file icon in the Folders header (always shown) shows the
     **artefacts in the tree** too, as files with their type's icon (`</>`, `M↓`, `PDF`) after each folder's
     sub-folders; clicking one opens it. Remembered.
   - The breadcrumb bar says where you are (the pages up the address, then the chosen folder); the

@@ -1314,24 +1314,48 @@
       filesBtn.title = filesBtn.ariaLabel = treeFiles ? "Hide the artefacts in the tree" : "Show the artefacts in the tree";
     };
     const pickDir = (labels) => { pos = 0; setIn(labels); if (narrow()) setNav(false); contentEl.scrollTo({ top: 0 }); };
+    // Which folders are open is kept explicitly (remembered): the top level at first, then whatever the chevrons,
+    // the folder names and the expand / collapse buttons leave. Choosing a folder opens the way to it.
+    const SEP = "\u0001";
+    const explicit = () => {
+      if (navState.open === null) { navState.open = []; dirsOf(t).forEach((x) => opened.add(x.label)); }
+    };
+    const openPath = (labels) => { for (let i = 1; i < labels.length; i++) opened.add(labels.slice(0, i).join(SEP)); };
+    const keysBelow = (d, labels) => [labels.join(SEP), ...dirsOf(d).flatMap((k) => keysBelow(k, [...labels, k.label]))];
+    const setOpen = (fn) => { explicit(); fn(); navState.open = [...opened]; saveNav(); paintNav(); };
+    let pathShown = false;  // the folder chosen in the address (?in=) is shown open on the first paint
     function paintNav() {
-      const selKey = scopeOk.join("\u0001");
+      const selKey = scopeOk.join(SEP);
+      if (!pathShown && scopeOk.length && navState.open !== null) { openPath(scopeOk); }
+      pathShown = true;
       const row = (d, labels, depth) => {
-        const key = labels.join("\u0001"), kids = dirsOf(d), files = treeFiles ? sorted(d.items) : [];
-        const onPath = selKey === key || selKey.startsWith(key + "\u0001");
-        const isOpen = (kids.length || files.length) && (onPath || (navState.open === null ? depth < 1 : opened.has(key)));
-        const chev = kids.length || files.length
-          ? el("button", { type: "button", class: `chev${isOpen ? " open" : ""}`, "aria-label": isOpen ? "Close" : "Open", "aria-expanded": String(!!isOpen),
-            onclick: () => {
-              if (navState.open === null) { navState.open = []; dirsOf(t).forEach((x) => opened.add(x.label)); }
-              if (isOpen) opened.delete(key); else opened.add(key);
-              navState.open = [...opened]; saveNav(); paintNav();
-            } }, "›")
+        const key = labels.join(SEP), kids = dirsOf(d), files = treeFiles ? sorted(d.items) : [];
+        const has = kids.length || files.length;
+        const onPath = selKey.startsWith(key + SEP);
+        const isOpen = has && (navState.open === null ? depth < 1 || onPath : opened.has(key));
+        const toggle = () => setOpen(() => { if (isOpen) opened.delete(key); else opened.add(key); });
+        const chev = has
+          ? el("button", { type: "button", class: `chev${isOpen ? " open" : ""}`, "aria-label": isOpen ? "Close" : "Open", "aria-expanded": String(!!isOpen), onclick: toggle }, "›")
           : el("span", { class: "chev none" });
+        // a folder's name chooses it and opens or closes it, as in VS Code's explorer
+        const choose = () => {
+          explicit();
+          if (has) { if (isOpen) opened.delete(key); else opened.add(key); }
+          openPath(labels); navState.open = [...opened]; saveNav();
+          pickDir(labels);
+        };
+        const acts = has ? el("span", { class: "nacts" },
+          el("button", { type: "button", class: "nact", title: "Expand everything in this folder", "aria-label": `Expand everything in ${d.label}`,
+            onclick: () => setOpen(() => keysBelow(d, labels).forEach((k) => opened.add(k))) },
+            svgIcon(`<rect x="4.5" y="4.5" width="15" height="15" rx="1.5" ${ST}/><path d="M12 8.5v7M8.5 12h7" ${ST}/>`)),
+          el("button", { type: "button", class: "nact", title: "Collapse everything in this folder", "aria-label": `Collapse everything in ${d.label}`,
+            onclick: () => setOpen(() => keysBelow(d, labels).forEach((k) => opened.delete(k))) },
+            svgIcon(`<rect x="4.5" y="4.5" width="15" height="15" rx="1.5" ${ST}/><path d="M8.5 12h7" ${ST}/>`))) : null;
         return [el("div", { class: `nrow${selKey === key ? " sel" : ""}`, style: `--d:${depth}` },
           chev,
-          el("button", { type: "button", class: "nlabel", title: d.label, "aria-current": selKey === key ? "true" : null, onclick: () => pickDir(labels) },
+          el("button", { type: "button", class: "nlabel", title: d.label, "aria-current": selKey === key ? "true" : null, "aria-expanded": has ? String(!!isOpen) : null, onclick: choose },
             icon(TYPES.folder, 15), el("span", { class: "nl" }, d.label), el("span", { class: "n" }, String(count(d)))),
+          acts,
           d.href ? el("a", { href: d.href, class: "fopen", title: "Open this folder's own page", "aria-label": `Open ${d.label}'s own page` }, "↗") : null),
           isOpen ? kids.flatMap((k) => row(k, [...labels, k.label], depth + 1)) : null,
           isOpen ? files.map((r) => fileRow(r, depth + 1)) : null];
@@ -1340,7 +1364,14 @@
         el("div", { class: `nrow root${scopeOk.length ? "" : " sel"}`, style: "--d:0" },
           el("span", { class: "chev none" }),
           el("button", { type: "button", class: "nlabel", "aria-current": scopeOk.length ? null : "true", onclick: () => pickDir([]) },
-            el("span", { class: "nl" }, "Everything"), el("span", { class: "n" }, String(count(t))))),
+            el("span", { class: "nl" }, "Everything"), el("span", { class: "n" }, String(count(t)))),
+          el("span", { class: "nacts" },
+            el("button", { type: "button", class: "nact", title: "Expand every folder", "aria-label": "Expand every folder",
+              onclick: () => setOpen(() => dirsOf(t).forEach((d) => keysBelow(d, [d.label]).forEach((k) => opened.add(k)))) },
+              svgIcon(`<rect x="4.5" y="4.5" width="15" height="15" rx="1.5" ${ST}/><path d="M12 8.5v7M8.5 12h7" ${ST}/>`)),
+            el("button", { type: "button", class: "nact", title: "Collapse every folder", "aria-label": "Collapse every folder",
+              onclick: () => setOpen(() => opened.clear()) },
+              svgIcon(`<rect x="4.5" y="4.5" width="15" height="15" rx="1.5" ${ST}/><path d="M8.5 12h7" ${ST}/>`)))),
         ...dirsOf(t).flatMap((d) => row(d, [d.label], 0)).flat(Infinity).filter(Boolean),
         ...(treeFiles ? sorted(t.items).map((r) => fileRow(r, 0)) : []));
       const sel = navTree.querySelector(".nrow.sel");

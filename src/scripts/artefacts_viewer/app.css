@@ -660,8 +660,7 @@ button.tile:focus-visible { outline: 1px solid var(--focus); }
 
 /* ------------------------------------------------------------------ artefacts in the folder tree (013) */
 details.sec > summary .secact { all: unset; flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 3px;
-  color: var(--muted); cursor: pointer; visibility: hidden; }
-details.sec > summary:hover .secact, details.sec > summary .secact:focus-visible, details.sec > summary .secact.on { visibility: visible; }
+  color: var(--muted); cursor: pointer; }
 details.sec > summary .secact svg { width: 16px; height: 16px; }
 details.sec > summary .secact:hover { background: var(--hover); color: var(--fg); }
 details.sec > summary .secact.on { color: var(--fg); background: var(--sel); }
@@ -716,3 +715,12 @@ body.page .pageshell > main { min-width: 0; }
   .pagebar .crumbs { font-size: 11px; }
   body.page .statusbar .sb-right > span:first-child { display: none; }
 }
+
+/* a folder row's own expand / collapse buttons, shown on hover (013) */
+.nrow .nacts { display: none; flex: none; align-items: center; }
+.nrow:hover .nacts, .nrow .nacts:focus-within { display: inline-flex; }
+.nrow:hover .nlabel .n, .nrow:focus-within .nlabel .n { display: none; }
+.nact { all: unset; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 3px; color: var(--muted); cursor: pointer; }
+.nact svg { width: 14px; height: 14px; }
+.nact:hover { background: var(--hover); color: var(--fg); filter: brightness(.95); }
+.nact:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
