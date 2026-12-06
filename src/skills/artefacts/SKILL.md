@@ -292,6 +292,13 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     layout and size settings fold behind a ⚙ button, which closes when you touch the timeline. Zoom
     and Today / Day / Week / Month stay on one row, and the tags and track pills each scroll in a
     single row. The timeline gets the rest of the height.
+  - **Installable.** The site can be installed as an app (Install app in Chrome or Edge; Add to Home
+    Screen on Android and iOS). It opens in its own window, with its own icon, at the site's root. The
+    manifest and icons are in `_viewer/`. `app.js` adds the links to them, so pages published before
+    this was added are installable too. There is no service worker and no version in the file
+    addresses. The worker serves `_viewer/` as `no-cache`, so every load checks with the server, and a
+    `viewer` update shows on the next reload in the browser and in the installed app alike. The
+    manifest is fetched with the sign-in's cookie, so installing works behind Cloudflare Access.
   - **Tracks (swimlanes).** The ☰ Tracks toggle splits the timeline into a band per value of a
     dimension: **Tags**, **Group**, **Group / project** or **Kind**. An artefact with several tags is in
     each of their tracks, and an untagged one is in "(untagged)". Each track has its own name, colour and

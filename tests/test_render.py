@@ -56,6 +56,8 @@ def test_every_vendor_builds_clean(vendor):
     skills = [p for p in files if p.endswith("/SKILL.md")]
     assert len(skills) == len(render.load_skills())
     for path, data in files.items():
+        if path.endswith((".png", ".jpg", ".ico")):  # a script's binary assets (the viewer's icons) are copied as is
+            continue
         text = data.decode()
         assert not render.TAG.search(text), path
         if not path.endswith("SKILL.md"):

@@ -282,6 +282,8 @@ def backend(tcfg: dict):
 def ctype(path: str) -> str:
     if path.endswith(".md"):
         return "text/markdown; charset=utf-8"
+    if path.endswith(".webmanifest"):
+        return "application/manifest+json; charset=utf-8"
     guess = mimetypes.guess_type(path)[0] or "application/octet-stream"
     return guess + ("; charset=utf-8" if guess.startswith("text/") or guess.endswith(("json", "javascript")) else "")
 
@@ -398,9 +400,18 @@ def node_key(path: str) -> str:
     return key(path, "_", "index.json")
 
 
-def viewer_version() -> str:
-    files = {p.name: p.read_bytes() for p in sorted(VIEWER_SRC.glob("*")) if p.is_file()}
-    return tree_hash(files)[:12] if files else "0"
+def app_head(root: str) -> str:
+    """The tags that make the viewer an installable web app (the viewer adds them too, to pages written
+    before they existed). No service worker and no version in the addresses: the worker serves _viewer/
+    as no-cache, so every load revalidates, and a viewer update shows on the next reload."""
+    v = f"{root}_viewer/"
+    return (f'<link rel="manifest" href="{v}manifest.webmanifest" crossorigin="use-credentials">'
+            f'<link rel="icon" href="{v}icon.svg" type="image/svg+xml">'
+            f'<link rel="apple-touch-icon" href="{v}apple-touch-icon.png">'
+            '<meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)">'
+            '<meta name="theme-color" content="#161614" media="(prefers-color-scheme: dark)">'
+            '<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">'
+            '<meta name="apple-mobile-web-app-title" content="Artefacts">')
 
 
 def stub_html(path: str, *, at_root_page: bool = False) -> bytes:
@@ -410,12 +421,11 @@ def stub_html(path: str, *, at_root_page: bool = False) -> bytes:
         root, index = "./", "_/index.json"
     else:
         root, index = "../" * (len([p for p in path.split("/") if p]) + 1), "index.json"  # segments + "_"
-    v = viewer_version()
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>Artefacts</title>'
-            f'<link rel="stylesheet" href="{root}_viewer/app.css?v={v}"></head>'
+            f'{app_head(root)}<link rel="stylesheet" href="{root}_viewer/app.css"></head>'
             f'<body><div id="app" data-root="{root}" data-path="{_esc(path)}" data-index="{index}"></div>'
-            f'<script src="{root}_viewer/app.js?v={v}"></script></body></html>\n').encode()
+            f'<script src="{root}_viewer/app.js"></script></body></html>\n').encode()
 
 
 def read_json(b, k: str) -> dict | None:

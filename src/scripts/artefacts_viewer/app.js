@@ -19,6 +19,25 @@
   const at = (...parts) => ROOT + parts.filter(Boolean).join("/");
   const viewerOf = (path) => path ? at(path, "_") + "/" : ROOT; // the root is its own page
 
+  // An installable web app: the manifest and icons, added here too so that pages written before they
+  // existed get them with the next viewer update. No service worker: _viewer/ is served no-cache, so a
+  // new viewer shows on the next load, installed or not. The manifest is fetched with credentials, as
+  // the site may be behind a sign-in.
+  (() => {
+    const head = document.head, v = at("_viewer") + "/";
+    const add = (sel, tag, attrs) => { if (!head.querySelector(sel)) head.append(el(tag, attrs)); };
+    add('link[rel="manifest"]', "link", { rel: "manifest", href: `${v}manifest.webmanifest`, crossorigin: "use-credentials" });
+    add('link[rel="icon"]', "link", { rel: "icon", href: `${v}icon.svg`, type: "image/svg+xml" });
+    add('link[rel="apple-touch-icon"]', "link", { rel: "apple-touch-icon", href: `${v}apple-touch-icon.png` });
+    if (!head.querySelector('meta[name="theme-color"]')) {
+      head.append(el("meta", { name: "theme-color", content: "#fbfaf7", media: "(prefers-color-scheme: light)" }),
+        el("meta", { name: "theme-color", content: "#161614", media: "(prefers-color-scheme: dark)" }));
+    }
+    add('meta[name="mobile-web-app-capable"]', "meta", { name: "mobile-web-app-capable", content: "yes" });
+    add('meta[name="apple-mobile-web-app-capable"]', "meta", { name: "apple-mobile-web-app-capable", content: "yes" });
+    add('meta[name="apple-mobile-web-app-title"]', "meta", { name: "apple-mobile-web-app-title", content: "Artefacts" });
+  })();
+
   function crumbs(path) {
     const parts = path ? path.split("/") : [];
     const nav = el("nav", { class: "crumbs" }, el("a", { href: viewerOf("") }, "Artefacts"));
@@ -1231,6 +1250,12 @@
   const paintTheme = () => {
     document.querySelectorAll("iframe").forEach(themeFrame);
     const d = dark();
+    // the installed app's title bar follows the theme the button picked, not only the system's
+    for (const m of document.querySelectorAll('meta[name="theme-color"]')) {
+      if (!m.dataset.media) m.dataset.media = m.getAttribute("media") || "";
+      if (document.documentElement.dataset.theme) { m.removeAttribute("media"); m.content = d ? "#161614" : "#fbfaf7"; }
+      else { if (m.dataset.media) m.setAttribute("media", m.dataset.media); m.content = /dark/.test(m.dataset.media) ? "#161614" : "#fbfaf7"; }
+    }
     themeBtn.innerHTML = `<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">${d ? SUN : MOON}</svg>`;
     themeBtn.title = themeBtn.ariaLabel = d ? "Switch to light mode" : "Switch to dark mode";
   };

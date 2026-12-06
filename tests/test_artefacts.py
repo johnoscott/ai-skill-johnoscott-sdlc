@@ -160,9 +160,25 @@ def test_layouts_and_reserved_names():
 
 def test_viewer_stub_points_at_the_root_from_any_depth():
     assert b'data-root="../"' in art.stub_html("")
-    assert b'src="../../../../_viewer/app.js?v=' in art.stub_html("g/p/x")
+    assert b'src="../../../../_viewer/app.js"' in art.stub_html("g/p/x")
     root_page = art.stub_html("", at_root_page=True)
     assert b'data-root="./"' in root_page and b'data-index="_/index.json"' in root_page
+
+
+def test_the_viewer_is_an_installable_web_app_without_cache_busting():
+    import json
+    stub = art.stub_html("g/p/x").decode()
+    # the manifest (fetched with the sign-in's cookie), icons and theme colour; no ?v= anywhere
+    assert '<link rel="manifest" href="../../../../_viewer/manifest.webmanifest" crossorigin="use-credentials">' in stub
+    assert 'rel="apple-touch-icon"' in stub and 'name="theme-color"' in stub and "?v=" not in stub
+    m = json.loads((art.VIEWER_SRC / "manifest.webmanifest").read_text())
+    assert m["display"] == "standalone" and m["start_url"] == m["scope"] == "../"
+    for icon in m["icons"]:  # every icon it names ships with the viewer
+        assert (art.VIEWER_SRC / icon["src"]).is_file()
+    assert {"192x192", "512x512"} <= {i["sizes"] for i in m["icons"]}
+    assert any(i.get("purpose") == "maskable" for i in m["icons"])
+    assert art.ctype("_viewer/manifest.webmanifest").startswith("application/manifest+json")
+    assert not list(art.VIEWER_SRC.glob("*sw*.js"))  # no service worker: updates show on the next load
 
 
 def test_pdf_and_single_html_sources(env):
