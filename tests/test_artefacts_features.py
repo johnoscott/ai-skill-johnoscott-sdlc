@@ -889,3 +889,33 @@ def test_check_warns_when_a_files_bytes_and_extension_disagree():
                            "ok.woff2": b"wOF2\x00", "a.jpeg": b"\xff\xd8\xff\xe0"}, "g/p/x", runtime=False)
     assert out["warnings"] == ["font-1.html: its bytes are a .woff2 file, so it would be served with the "
                                "wrong content type; rename it (re-vendor names fetched files from their bytes)"]
+
+
+def test_new_from_a_template_copies_the_house_style_in_and_restyle_updates_it(env):  # noqa: F811
+    r, _ = env
+    assert set(art.templates()) >= {"page", "slides", "mockup-lofi", "mockup-hifi"}
+    out = art.new(r, "launch", None, "md", "Launch <plan>", "page")
+    assert out["house_made"] == ["artefacts/house.css", "artefacts/house.js"]
+    folder = r.root / "artefacts/launch"
+    page = (folder / "index.html").read_text()
+    assert "<title>Launch &lt;plan&gt;</title>" in page and "{{" not in page and 'href="house.css"' in page
+    assert (folder / "house.css").read_bytes() == (r.root / "artefacts/house.css").read_bytes()
+    assert r.config()["artefacts"]["launch"]["kind"] == "html"
+    slides = art.new(r, "walkthrough", None, "md", None, "slides")
+    assert "house_made" not in slides and "slides/01.svg" in slides["files"]
+    with pytest.raises(art.Fail, match="no template"):
+        art.new(r, "nope", None, "md", None, "nope")
+    assert not (r.root / "artefacts/nope").exists()
+    (r.root / "artefacts/house.css").write_text(":root{--accent:#e4572e}")
+    assert art.restyle(r, "launch")["changed"] == ["artefacts/launch/house.css"]
+    assert (folder / "house.css").read_text() == ":root{--accent:#e4572e}"
+    assert art.restyle(r, "launch")["changed"] == []
+    commit(r.root, "templates")
+    assert art.check(fresh(r), None, runtime=False)["not_ok"] == 0
+
+
+def test_a_page_can_name_an_image_for_its_thumbnail():
+    page = b'<!doctype html><meta name="artefact:thumbnail" content="./img/poster.png"><title>x</title>'
+    assert art.thumbnail_poster({"index.html": page, "img/poster.png": b"\x89PNG"}) == "img/poster.png"
+    assert art.thumbnail_poster({"index.html": page}) is None  # not in the artefact: the page is shot instead
+    assert art.thumbnail_poster({"index.html": b"<title>x</title>"}) is None

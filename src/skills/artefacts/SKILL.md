@@ -4,7 +4,7 @@ description: Publish and share pages, documents and PDFs from files under source
 display_name: Artefacts
 short_description: Publish committed files to your own storage, every version kept
 default_prompt: Use {%cmd artefacts%} to publish this repo's artefacts to my own storage.
-scripts: [artefacts.py, artefacts_viewer, artefacts_worker]
+scripts: [artefacts.py, artefacts_viewer, artefacts_worker, artefacts_templates]
 ---
 
 Publish **artefacts** from this repo to storage the user owns. Usage: `{%cmd artefacts%}` (status),
@@ -80,13 +80,45 @@ Setup is safe to repeat: every step checks first and only acts on what is missin
 
 ## 1. Create
 
-`SCRIPT new <id> [--feature NNN] [--kind md|html|pdf] [--title "…"]`
+`SCRIPT new <id> [--feature NNN] [--kind md|html|pdf | --template page|slides|mockup-lofi|mockup-hifi] [--title "…"]`
 - The id is kebab-case. With `--feature`, it becomes `NNN-<id>`, and the feature folder gets a symlink
   `changes/NNN-*/artefacts/<id>` → `artefacts/NNN-<id>`. On a `feature/NNN-*` branch, pass that feature
   number.
 - For `md`, write markdown in `index.md`: it is published as rendered HTML, with the `.md` kept beside it.
   For `html`, `index.html` plus any assets in the same folder. For a PDF, declare the file itself as the
   source in `artefacts.yaml`.
+
+### Templates and the house style
+
+`SCRIPT new <id> --template <name> [--title "…"]` starts an HTML artefact from a template
+(`SCRIPT templates` lists them). Prefer a template to a blank page whenever one fits:
+
+| Template | For |
+|---|---|
+| `page` | A single page: write-up, proposal, report, explainer. Hero, cards, body. |
+| `slides` | A slideshow of images: each slide a `<figure>` with an image in `slides/` and a caption. ← → and swipe, a strip of thumbnails, `#3` links to a slide, full screen with F; prints one per page. |
+| `mockup-lofi` | Black-and-white wireframes: phone, tablet and desktop frames, boxes, placeholders and text lines, numbered notes. Structure and flow, no styling. |
+| `mockup-hifi` | Mockups in the house style: device frames, real type, colour and content, numbered notes. |
+
+- **The house style** is the project's own `artefacts/house.css` (tokens: colours for light and dark,
+  fonts, radii) and `artefacts/house.js` (the theme button and the thumbnail switch). The first
+  template use writes the pack's default there: change the tokens to the project's look, and commit.
+- Each artefact gets a **copy** of both, so a published page keeps the look it was made with.
+  `SCRIPT restyle <id>` takes the current house style into one.
+- **Light and dark.** Pages follow the system, a `data-theme="light|dark"` on `<html>` (the viewer
+  sets it on previews), or their own theme button. Build with the tokens (`var(--accent)`), never
+  fixed colours, so both work.
+- Fill in the template's content; keep its structure. Add screens to a mockup by copying a `.shot`.
+
+**The thumbnail protocol** (every page, template or not). The publisher loads `index.html?thumbnail`
+in headless Chrome, 1200×800, in light mode with reduced motion, and keeps that screenshot.
+- `house.js` turns `?thumbnail` into `data-thumbnail` on `<html>` and `window.ARTEFACT_THUMBNAIL = true`.
+- So a page with animation shows **the state to remember it by**: in CSS,
+  `[data-thumbnail] .chart span { animation: none; }` (the end state); in a script,
+  `if (window.ARTEFACT_THUMBNAIL) drawFrame(chosen); else requestAnimationFrame(loop);`.
+  Hide controls with `.no-thumb`, or fit wide content (the mockups put every screen on one row).
+- A slideshow's thumbnail is its first slide, or the `<figure data-thumbnail>`.
+- `<meta name="artefact:thumbnail" content="poster.png">` uses an image in the artefact instead.
 
 ### Pages that already live in feature folders: adopt
 

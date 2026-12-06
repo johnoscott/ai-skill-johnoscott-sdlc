@@ -13,7 +13,9 @@ a static viewer at ``<node>/_/`` on every level of the layout.
     artefacts.py setup target --name N --backend cloudflare-r2 --bucket B --host H [--layout L]
     artefacts.py setup bucket|domain|access|retention|smoke [--yes]
     artefacts.py init [--project P] [--group G]  this repo: artefacts/ and artefacts.yaml
-    artefacts.py new ID [--feature NNN] [--kind md|html|pdf] [--title T]
+    artefacts.py new ID [--feature NNN] [--kind md|html|pdf | --template NAME] [--title T]
+    artefacts.py templates                       the page templates (page, slides, mockup-lofi, mockup-hifi)
+    artefacts.py restyle ID                      take the project's current house style into a template artefact
     artefacts.py status [--tag T]                every artefact: committed? published? links?
     artefacts.py publish ID [--target T] [--dry-run]
     artefacts.py publish --all|--changed [--tag T] [--dry-run]   one at a time; non-zero only on a real failure
@@ -65,6 +67,8 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 VIEWER_SRC = HERE / "artefacts_viewer"
+TEMPLATES_SRC = HERE / "artefacts_templates"
+HOUSE_FILES = ("house.css", "house.js")
 DEFAULT_LAYOUT = "{group}/{project}/{id}"
 PLACEHOLDERS = {"group", "project", "id", "feature", "year"}
 ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -1885,9 +1889,24 @@ def find_chrome() -> str | None:
     return None
 
 
+POSTER = re.compile(r"""<meta\s+[^>]*name=["']artefact:thumbnail["'][^>]*>""", re.I)
+
+
+def thumbnail_poster(files: dict[str, bytes]) -> str | None:
+    """The image a page names for its thumbnail (<meta name="artefact:thumbnail" content="poster.png">),
+    when the artefact has it."""
+    m = POSTER.search(files.get("index.html", b"")[:65536].decode("utf-8", "replace"))
+    c = re.search(r"""content=["']([^"']+)["']""", m.group(0)) if m else None
+    ref = urllib.parse.unquote(_bare(c.group(1).strip())).removeprefix("./") if c else None
+    return ref if ref and ref in files else None
+
+
 def make_thumbnail(files: dict[str, bytes], kind: str) -> bytes | None:
-    """A 600x400 PNG of the page (headless Chrome), or of a PDF's first page (macOS Quick Look).
-    None when neither is available: the viewer shows a document-type icon instead."""
+    """The thumbnail protocol: the page is loaded as index.html?thumbnail with reduced motion, so it can
+    show the state to remember it by (house.js sets data-thumbnail and window.ARTEFACT_THUMBNAIL); a
+    page naming an image in <meta name="artefact:thumbnail" content="…"> is shown by that image.
+    A 600x400 PNG (headless Chrome), or of a PDF's first page (macOS Quick Look). None when neither
+    is available: the viewer shows a document-type icon instead."""
     if os.environ.get("SDLC_ARTEFACTS_THUMBS") == "0":
         return None
     with tempfile.TemporaryDirectory() as tmp:
@@ -1906,10 +1925,18 @@ def make_thumbnail(files: dict[str, bytes], kind: str) -> bytes | None:
             chrome = find_chrome()
             if not chrome:
                 return None
+            page = (site / "index.html").as_uri() + "?thumbnail"
+            poster = thumbnail_poster(files)
+            if poster:  # the page names an image of itself: show that, cropped to the thumbnail's shape
+                (site / "_poster.html").write_text(
+                    '<!doctype html><style>html,body{margin:0;height:100%}img{width:100%;height:100%;'
+                    f'object-fit:cover;object-position:top}}</style><img src="{poster}">', encoding="utf-8")
+                page = (site / "_poster.html").as_uri()
             subprocess.run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
                             f"--user-data-dir={tmp}/profile", "--window-size=1200,800",
                             "--force-device-scale-factor=0.5", "--virtual-time-budget=3000",
-                            f"--screenshot={out}", (site / "index.html").as_uri()],
+                            "--force-prefers-reduced-motion", "--blink-settings=preferredColorScheme=1",
+                            f"--screenshot={out}", page],  # light, whatever the publishing machine's appearance
                            capture_output=True, timeout=90)
         except (OSError, subprocess.TimeoutExpired):
             return None
@@ -2450,7 +2477,69 @@ def feature_dir(root: Path, feature: str) -> Path | None:
     return hits[0] if hits else None
 
 
-def new(repo: Repo, aid: str, feature: str | None, kind: str, title: str | None) -> dict:
+def templates() -> list[str]:
+    """The page templates `new --template` offers: each a folder in artefacts_templates/."""
+    return sorted(p.name for p in TEMPLATES_SRC.iterdir() if p.is_dir()) if TEMPLATES_SRC.is_dir() else []
+
+
+def house(repo: Repo) -> tuple[dict[str, Path], list[str]]:
+    """The project's house style (artefacts/house.css and house.js), written from the pack's default the
+    first time a template needs it, so the project owns its look from then on."""
+    made = []
+    for name in HOUSE_FILES:
+        mine = repo.dir / name
+        if not mine.is_file():
+            shutil.copyfile(TEMPLATES_SRC / name, mine)
+            made.append(str(mine.relative_to(repo.root)))
+    return {name: repo.dir / name for name in HOUSE_FILES}, made
+
+
+def from_template(repo: Repo, name: str, folder: Path, values: dict[str, str]) -> list[str]:
+    """Copy a template into a new artefact's folder, with the house style copied in beside it (a
+    snapshot, so the page keeps its look); {{title}}, {{project}}, {{date}} and {{id}} filled in."""
+    import html
+    src = TEMPLATES_SRC / name
+    if not src.is_dir():
+        raise Fail(f"no template {name!r}: there are {', '.join(templates())}")
+    files, made = house(repo)
+    for f in sorted(src.rglob("*")):
+        if f.is_file():
+            dest = folder / f.relative_to(src)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if f.suffix in (".html", ".md", ".css", ".js", ".svg"):
+                text = f.read_text(encoding="utf-8")
+                for k, v in values.items():
+                    text = text.replace("{{" + k + "}}", html.escape(v) if f.suffix in (".html", ".svg") else v)
+                dest.write_text(text, encoding="utf-8")
+            else:
+                shutil.copyfile(f, dest)
+    for name_, path in files.items():
+        shutil.copyfile(path, folder / name_)
+    return made
+
+
+def restyle(repo: Repo, aid: str) -> dict:
+    """Take the project's current house style into an artefact made from a template."""
+    cfg = repo.config()
+    art = cfg["artefacts"].get(aid)
+    if not art:
+        raise Fail(f"no artefact {aid!r}")
+    folder = repo.root / art.get("source", f"artefacts/{aid}")
+    if not folder.is_dir() or not any((folder / n).is_file() for n in HOUSE_FILES):
+        raise Fail(f"{aid} has no house.css or house.js: it wasn't made from a template")
+    files, made = house(repo)
+    changed = []
+    for name, path in files.items():
+        dest = folder / name
+        if dest.is_file() and dest.read_bytes() != path.read_bytes():
+            shutil.copyfile(path, dest)
+            changed.append(str(dest.relative_to(repo.root)))
+    return {"id": aid, "changed": changed, **({"house_made": made} if made else {}),
+            "next": "look at it, commit, then publish" if changed else "already in the current house style"}
+
+
+def new(repo: Repo, aid: str, feature: str | None, kind: str, title: str | None,
+        template: str | None = None) -> dict:
     cfg = repo.config()
     if feature:
         feature = str(feature).zfill(3)
@@ -2466,7 +2555,18 @@ def new(repo: Repo, aid: str, feature: str | None, kind: str, title: str | None)
     folder.mkdir(parents=True)
     entry = {"title": title or aid.replace("-", " ").capitalize(), "source": f"artefacts/{aid}", "kind": kind,
              "created": now()}
-    if kind in STARTERS:
+    made = []
+    if template:
+        entry["kind"] = "html"
+        entry["template"] = template
+        try:
+            made = from_template(repo, template, folder, {"title": entry["title"], "id": aid,
+                                                          "project": str(cfg.get("project") or ""),
+                                                          "date": dt.date.today().isoformat()})
+        except Fail:
+            shutil.rmtree(folder)
+            raise
+    elif kind in STARTERS:
         name, text = STARTERS[kind]
         (folder / name).write_text(text.format(title=entry["title"], id=aid), encoding="utf-8")
     if feature:
@@ -2474,7 +2574,11 @@ def new(repo: Repo, aid: str, feature: str | None, kind: str, title: str | None)
     cfg["artefacts"][aid] = entry
     save_yaml(repo.config_path, cfg)
     linked = link(repo).get(aid)
-    return {"id": aid, "folder": str(folder), "link": linked}
+    return {"id": aid, "folder": str(folder), "link": linked,
+            **({"template": template, "files": sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*")
+                                                      if p.is_file())} if template else {}),
+            **({"house_made": made, "house_note": "the project's house style: edit its tokens to the project's look"}
+               if made else {})}
 
 
 def link(repo: Repo) -> dict:
@@ -3246,6 +3350,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--feature")
     s.add_argument("--kind", choices=KINDS, default="md")
     s.add_argument("--title")
+    s.add_argument("--template", help="start from a page template: " + ", ".join(templates()))
+    s = sub.add_parser("templates", help="the page templates new --template offers")
+    s = sub.add_parser("restyle", help="take the project's current house style into a template artefact")
+    s.add_argument("id")
 
     s = sub.add_parser("status")
     s.add_argument("--tag", action="append", help="only artefacts with this tag (repeat: all of them)")
@@ -3356,7 +3464,12 @@ def dispatch(a):
     if a.cmd == "init":
         return init(repo, a.project, a.group, a.target)
     if a.cmd == "new":
-        return new(repo, a.id, a.feature, a.kind, a.title)
+        return new(repo, a.id, a.feature, a.kind, a.title, a.template)
+    if a.cmd == "templates":
+        return {"templates": templates(), "house": [str((repo.dir / n).relative_to(repo.root)) for n in HOUSE_FILES],
+                "next": "new <id> --template <name>"}
+    if a.cmd == "restyle":
+        return restyle(repo, a.id)
     if a.cmd == "status":
         return status(repo, a.tag)
     if a.cmd == "tag":

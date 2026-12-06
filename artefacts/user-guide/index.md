@@ -85,6 +85,8 @@ remote's owner). Every published address is `<group>/<project>/<id>`, so check t
 | Command | What it does |
 |---|---|
 | `new <id> [--kind md\|html\|pdf]` | Starts an artefact in `artefacts/<id>/`. |
+| `new <id> --template <name>` | Starts from a template: `page`, `slides`, `mockup-lofi` or `mockup-hifi`, in the project's house style. |
+| `restyle <id>` | Takes the project's current house style (`artefacts/house.css`) into a template artefact. |
 | `adopt <path…>` | Publishes pages where they already live in feature folders, following later moves. |
 | `check [<id>]` | Tests that a page is self-contained, including what its scripts fetch. |
 | `vendor <page>` | Copies what a page loads from outside it into the page, pinned. |
@@ -96,6 +98,17 @@ remote's owner). Every published address is `<group>/<project>/<id>`, so check t
 
 A content change makes a new version. A change of tags, description, place or date updates the
 record without one.
+
+### Templates, the house style and thumbnails
+
+A template starts a page that already looks like the project's other artefacts. There's a single
+page, a slideshow of images, lo-fi black-and-white wireframes and hi-fi mockups. Their colours and
+type come from the project's own `artefacts/house.css`, written the first time and yours to change.
+Each artefact keeps a copy, so a published page keeps its look. They follow light and dark mode.
+
+Thumbnails are taken from `index.html?thumbnail`, in light mode with reduced motion. A page shows the
+state to remember it by there: an animation at its end, a slideshow on its first slide, controls
+hidden. A page can name an image instead with `<meta name="artefact:thumbnail" content="poster.png">`.
 
 ### The viewer
 
