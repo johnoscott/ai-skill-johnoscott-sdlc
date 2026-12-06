@@ -228,7 +228,7 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   newest first; the publish time follows as "published …" (its own column in the List).
   The List view is flat, so a **folder bar** above it walks the tree: where you are (All / changes / …)
   and the folders one level down with their counts. A folder narrows the list to everything inside it;
-  one with its own page (a feature or project) also links there (↗). A link can open a folder: `?in=`. The view is remembered per browser, and a link can pick one: `…/_/?view=timeline&dir=v`.
+  one with its own page (a feature or project) also links there (↗). A link can open a folder: `?in=`. The timeline is the default view. The view you choose is remembered per browser, and a link can pick one: `…/_/?view=timeline&dir=v`.
 - **The viewer's own pages** (`_viewer/`, shared by every index on a target) update on any publish.
   After a change to the viewer alone, `SCRIPT viewer [--target T] [--dry-run]` updates just those pages:
   no artefact, record or log is touched. It writes to the live site, so check with `--dry-run` first, and
@@ -286,6 +286,11 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     right towards today. Each card stands up on its own plot, nearer ones in front, and a hovered card
     comes to the front. Zoom, pan, Fit, Today, Day / Week / Month, clusters and the popups all work as in
     horizontal.
+  - **Opens on the last month.** A fresh timeline opens at a one-month span, with today near its right
+    edge. If everything shown already fits in that space, it opens fitted. Fit takes you to the whole
+    range, and a link can open there: `?span=fit`.
+  - **Weeks by name.** Once a week is wide enough, the calendar names the weeks around today on its
+    third row: This week (shaded), Last week, 2 weeks ago … 12 weeks ago, and Next week.
   - **Touch and small screens.** On a phone or tablet, pinching zooms the timeline, not the page.
     Two fingers also pan as they move. One finger pans, and a flick keeps it moving as it slows down.
     Below 900px wide, the view buttons show only their icons. The orientation, placing, tracks, card

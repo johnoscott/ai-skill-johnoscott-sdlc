@@ -409,3 +409,16 @@ body.tl-wide .theme { top: 10px; right: 10px; width: 30px; height: 30px; }
   body.tl-wide .toolbar { flex: 1 1 100%; }
   .tl-bar .toggle.small button { padding: 5px 7px; }
 }
+
+/* The weeks around today by name, across their middle, on the calendar's third row; this week shaded */
+.tl-cal-week-now { position: absolute; pointer-events: none; background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.tl-view.h .tl-cal-week-now { top: 0; bottom: 0; }
+.tl-view.v .tl-cal-week-now { left: 0; right: 0; }
+.tl-cal-label.week-rel { font-size: .7rem; font-weight: 600; color: var(--muted); padding: 0 7px; border-radius: 99px;
+  border: 1px solid var(--line); line-height: 15px; }
+.tl-cal-label.week-rel.now { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.tl-view.h .tl-cal-label.week-rel { transform: translateX(-50%); }
+.tl-view.v .tl-cal-label.week-rel { writing-mode: vertical-rl; transform: translateY(-50%); left: 62px !important; margin-top: 0 !important; padding: 7px 0; }
+.tl-view.iso .tl-cal-label.week-rel { font-size: .8rem; }
+/* the count and range give way (cut short) before the bar wraps onto another line */
+.tl-range { flex: 1 1 0; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

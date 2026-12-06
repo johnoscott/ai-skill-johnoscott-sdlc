@@ -85,12 +85,12 @@
   const suffix = (c) => el("span", { class: "ext", title: c.source || "" }, c.source ? c.source.split("/").pop() : typeOf(c).ext || "folder");
 
   // Grid (thumbnails) or list, remembered per browser.
-  const VIEW_KEY = "sdlc-artefacts-view";
+  const VIEW_KEY = "sdlc-artefacts-view-v2";  // v2: the default became the timeline
   const VIEWS = ["grid", "list", "carousel", "timeline"];
   const URLQ = new URLSearchParams(location.search);  // ?view=timeline&dir=v: a link can pick the view
   const getView = () => {
     if (VIEWS.includes(URLQ.get("view"))) return URLQ.get("view");
-    try { const v = localStorage.getItem(VIEW_KEY); return VIEWS.includes(v) ? v : "grid"; } catch { return "grid"; }
+    try { const v = localStorage.getItem(VIEW_KEY); return VIEWS.includes(v) ? v : "timeline"; } catch { return "timeline"; }
   };
   const setView = (v) => { try { localStorage.setItem(VIEW_KEY, v); } catch { /* private mode */ } };
 
@@ -334,7 +334,8 @@
     if (URLQ.get("lay") in LAYS) tl.lay = URLQ.get("lay");
     const SIZE = [28, 220];
     tl.size = Math.round(Math.min(SIZE[1], Math.max(SIZE[0], Number(URLQ.get("size")) || Number(tl.size) || 44)));
-    let tlScale = null, tlFitted = true, tlKey = "", tlFocus = null;  // px per ms (null: fit); what it was fitted to; a time to centre on
+    // tlFit: Fit was chosen, so the timeline fits rather than opening on the last month
+    let tlScale = null, tlFitted = true, tlKey = "", tlFocus = null, tlFit = URLQ.get("span") === "fit";  // px per ms (null: fit); what it was fitted to; a time to centre on
     // placed by when each artefact was created (`created`), or by when its current version was made (`made`)
     const timeOf = (r) => { const t = Date.parse((tl.by === "made" ? r.c.made : r.c.created || r.c.made) || r.c.updated || ""); return Number.isFinite(t) ? t : null; };
     // Tracks (swimlanes): one band per value of a dimension (an artefact with several tags is in each of theirs).
@@ -351,7 +352,7 @@
     const passes = (r) => !tl.tracks || !tlOnly.size || valuesOf(r).some((v) => tlOnly.has(v));
     const byValue = (a, b) => (a === UNTAGGED) - (b === UNTAGGED) || a.localeCompare(b, undefined, { numeric: true });
     const LANE_COLORS = ["#3d6fb4", "#c0392b", "#2e8b57", "#b4562d", "#7b4fb4", "#1f8a9e", "#b08a1f", "#b4407a"];
-    const MIN = 60e3, HOUR = 36e5, DAY = 864e5;
+    const MIN = 60e3, HOUR = 36e5, DAY = 864e5, MONTH = 30.44 * DAY;
     const tickUnits = [  // [step in ms, kind]: the first that leaves room between labels
       [MIN, "m"], [5 * MIN, "m"], [15 * MIN, "m"], [HOUR, "h"], [3 * HOUR, "h"], [6 * HOUR, "h"], [12 * HOUR, "h"],
       [DAY, "d"], [2 * DAY, "d"], [7 * DAY, "w"], [30 * DAY, "mo"], [91 * DAY, "q"], [365 * DAY, "y"], [5 * 365 * DAY, "y5"]];
@@ -533,7 +534,7 @@
       if (key !== tlKey) { tlScale = null; tlKey = key; }
       // card size along the axis (ext) and across it, grown to fill the view (sizeCards); the stem between the
       // axis and the cards (OFF); the calendar's label band along the top (H) or the left (V) edge (CAL)
-      const GAP = 10, OFF = H ? 30 : 104, CAL = H ? 44 : 86;
+      const GAP = 10, OFF = H ? 30 : 104, CAL = H ? 62 : 86;
       let CARD = H ? { w: 148, h: 136 } : { w: 250, h: 74 }, ext, M, BREAK_MIN, BREAK_W, maxScale, DEPTH = 1, PITCH = 0;
       const setCard = (c) => {
         CARD = c; ext = H ? c.w : c.h; M = ext / 2 + 24;
@@ -628,7 +629,7 @@
           el("button", { type: "button", title: `Zoom to a ${label.toLowerCase()} (${k})`, onclick: () => zoomSpan(ms) }, label)));
       const fullBtn = el("button", { type: "button", class: "tl-expand", title: tlFull ? "Leave full screen (Esc)" : "Full screen",
         "aria-label": tlFull ? "Leave full screen" : "Full screen", "aria-pressed": String(tlFull), onclick: () => setFull(!tlFull) }, tlFull ? "⤡" : "⤢");
-      const rangeNote = el("span", { class: "muted small" });
+      const rangeNote = el("span", { class: "muted small tl-range" });
       // Narrow screens: the settings fold into a panel behind ⚙ (it stays open while you change them, and
       // closes when you touch the timeline); zoom and Today/Day/Week/Month stay on the one row.
       const opts = el("div", { class: "tl-opts" }, orient, byToggle, tracksBtns, layToggle, sizer);
@@ -736,6 +737,20 @@
             if (w.getDay() === 1) line(t, "week");
             else if (perDay >= 14) line(t, "day");
             if (perDay >= 26) label(t + DAY / 2, "day", perDay >= 70 ? w.toLocaleDateString(undefined, { weekday: "short", day: "numeric" }) : String(w.getDate()), 1);
+          }
+        }
+        // the weeks around today by name (This week, Last week, 2 weeks ago … Next week), across their middle,
+        // once a week is wide enough to hold one; this week shaded
+        if (perDay * 7 >= 72) {
+          const monday = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; };
+          const now0 = monday(NOW).getTime();
+          for (const w = monday(from); w.getTime() <= to; w.setDate(w.getDate() + 7)) {
+            const a = w.getTime(), b = new Date(w).setDate(w.getDate() + 7);
+            const k = Math.round((now0 - a) / (7 * DAY));
+            if (k < -1 || k > 12 || !real(a + 3.5 * DAY)) continue;
+            if (k === 0) out.push(el("div", { class: "tl-cal-week-now", style: H ? `left:${pos(a)}px;width:${pos(b) - pos(a)}px` : `top:${pos(a)}px;height:${pos(b) - pos(a)}px` }));
+            const name = k === 0 ? "This week" : k === 1 ? "Last week" : k === -1 ? "Next week" : `${k} weeks ago`;
+            label((a + b) / 2, `week-rel${k === 0 ? " now" : ""}`, name, 2);
           }
         }
         return out;
@@ -947,6 +962,7 @@
         segs = segments(fs);  // the time that will be in the middle once fitted
         const c = timeAt(len() / 2);
         segs = now;
+        tlFit = true;
         glide(fs, c, () => { tlScale = null; layout(); setScroll(0); });
       }
       tlApi = { zoom: zoomBy, fit, today: toToday, span: zoomSpan, full: () => tlFull, exitFull: () => setFull(false) };
@@ -1040,7 +1056,13 @@
       addEventListener("resize", fitHeight);
       requestAnimationFrame(() => {
         fitHeight();
+        const fresh = tlScale === null && !tlFit && tlFocus === null;
         layout();
+        // a fresh timeline opens on the last month, today near its right edge (all of it, if it's shorter)
+        if (fresh) {
+          const s = spanScale(MONTH);
+          if (s > tlScale) { tlScale = s; tlFitted = false; layout(); setScroll(pos(NOW - 0.45 * MONTH) - len() / 2); }
+        }
         if (tlFocus !== null) { setScroll(pos(tlFocus) - len() / 2); tlFocus = null; }
       });
       return [wrap, undated ? el("p", { class: "muted small" }, `${undated} without a date aren't shown.`) : null];
