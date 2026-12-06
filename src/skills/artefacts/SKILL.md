@@ -269,7 +269,8 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
 - Each viewer page lists **everything below it, nested by the repo's folders** (where each artefact's files
   live now), with search over the whole subtree. It looks and works like VS Code (its Light+ and Dark+
   themes): a side bar, the views as editor tabs over a breadcrumb bar, and a status bar. Above the side bar, always
-  shown: ☰ (shows and hides the side bar), the name and the search.
+  shown: ☰ (shows and hides the side bar), the name and the search. Keys: ⌘1–⌘5 (Ctrl elsewhere) the views, ⌘F or `/` the
+  search, ⌘\ the side bar.
   The views are **Home**, Cards, List, Carousel and **Timeline**; Home is the default.
   - **Home** is a dashboard: the latest change as a hero (Preview, its page, Open), figures (artefacts,
     folders, changed this week, starred), recent changes by day, starred ones, and the kinds.

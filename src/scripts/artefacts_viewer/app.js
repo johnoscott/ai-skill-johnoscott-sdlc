@@ -1245,11 +1245,12 @@
     };
     // The views, as editor tabs
     const TABS = { home: ["Home", "⌂"], grid: ["Cards", "▦"], list: ["List", "☰"], carousel: ["Carousel", "◧"], timeline: ["Timeline", "◷"] };
+    const MOD = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌘" : "Ctrl+";
     const TIPS = { carousel: "Carousel (← → to move)", timeline: "Timeline (zoom with pinch, Ctrl/⌘ + scroll, + −)" };
     const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": "View" }, ...Object.entries(TABS).map(([k, [label, g]]) =>
-      (buttons[k] = el("button", { type: "button", role: "tab", class: "tab", title: TIPS[k] || label, onclick: () => show(k) },
+      (buttons[k] = el("button", { type: "button", role: "tab", class: "tab", title: `${TIPS[k] || label}  ${MOD}${VIEWS.indexOf(k) + 1}`, onclick: () => show(k) },
         el("span", { class: "tg", "aria-hidden": "true" }, g), el("span", { class: "vl" }, label)))));
-    const search = el("input", { type: "search", class: "search", placeholder: "Search, or #tag  (/)",
+    const search = el("input", { type: "search", class: "search", placeholder: `Search, or #tag  (${MOD}F)`,
       "aria-label": "Search everything below this folder; #name finds a tag", autocomplete: "off", spellcheck: "false" });
     search.value = q;
     const tagBar = el("div", { class: "tagbar", "aria-label": "Tags" });
@@ -1434,14 +1435,20 @@
     paintFilesBtn();
     const navButton = el("button", { type: "button", class: "navbtn", title: "Folders and tags", "aria-label": "Folders and tags",
       onclick: () => setNav(!navOpen()) }, el("span", { "aria-hidden": "true" }, "☰"));
+    navButton.title = `Show or hide the side bar (${MOD}\\)`;
     const tabsBar = el("div", { class: "tabsbar" }, tabs);
     const contentEl = el("main", { class: "content" },
       el("div", { class: "crumbbar" }, where, titleEl, sizeBox),
       body);
     search.addEventListener("input", () => { q = search.value.trim(); pos = 0; show(); });
     search.addEventListener("keydown", (e) => { if (e.key === "Escape") { search.value = ""; q = ""; show(); } });
-    document.addEventListener("keydown", (e) => {  // "/" jumps to the search box
-      if (e.key === "/" && document.activeElement !== search && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
+    // keys: ⌘1–⌘5 (Ctrl elsewhere) the views, ⌘F (or "/") the search, ⌘\ the side bar
+    document.addEventListener("keydown", (e) => {
+      const cmd = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
+      if (cmd && /^[1-9]$/.test(e.key) && VIEWS[+e.key - 1]) { e.preventDefault(); show(VIEWS[+e.key - 1]); return; }
+      if (cmd && e.key.toLowerCase() === "f") { e.preventDefault(); search.focus(); search.select(); return; }
+      if (cmd && e.key === "\\") { e.preventDefault(); setNav(!navOpen()); return; }
+      if (e.key === "/" && !cmd && document.activeElement !== search && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
         e.preventDefault(); search.focus();
       }
       if (e.key === "Escape" && document.body.classList.contains("nav-open")) setNav(false);
