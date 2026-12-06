@@ -266,7 +266,14 @@ const TRACKS = DATA.tracks, GENERAL_WAITING = DATA.waiting, OWNER = DATA.owner |
 document.getElementById("waitTitle").textContent = `Waiting on ${OWNER}`;
 
 const label = { done: "Done", now: "In progress", next: "Planned" };
-const fmt = iso => new Date(iso).toLocaleString(undefined, { timeZone: TZ, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+// "24 Nov 07:49" in the board's timezone, the same order as board.py's dates whatever the viewer's locale: the
+// numbers come from formatToParts, the month name from a fixed list.
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const PARTS = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const fmt = iso => {
+  const p = {}; for (const { type, value } of PARTS.formatToParts(new Date(iso))) p[type] = value;
+  return `${Number(p.day)} ${MONTHS[Number(p.month) - 1]} ${p.hour === "24" ? "00" : p.hour}:${p.minute}`;
+};
 const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); const h = Math.floor(m / 60); return (h ? h + " h " : "") + (m % 60) + " min"; };
 function when(m) {
   if (m.start && m.end) return [dur(Date.parse(m.end) - Date.parse(m.start)), `${fmt(m.start)} → ${fmt(m.end)}`];
@@ -326,6 +333,7 @@ function snowglobe() {
 // delegator. The marks are simple neutral shapes (not the vendors' logos), drawn in the text colour.
 const VENDOR = {
   claude: ["Claude Code (Anthropic)", null, "claude-code"],
+  antigravity: ["Antigravity (Google)", null, "agy"],
   gemini: ["Gemini (Google)", '<path d="M8 1.8c.5 3.4 2.8 5.7 6.2 6.2-3.4.5-5.7 2.8-6.2 6.2-.5-3.4-2.8-5.7-6.2-6.2 3.4-.5 5.7-2.8 6.2-6.2Z"/>'],
   grok: ["Grok (xAI)", '<path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>'],
   openai: ["OpenAI", '<circle cx="8" cy="8" r="5.2"/><circle cx="8" cy="8" r="1.8"/>'],
@@ -349,20 +357,40 @@ function grokMark(size) {
     `<rect x="1.5" y="1.5" width="29" height="29" rx="7.5" fill="#1f1f1e"/><g clip-path="url(#${id})"><circle cx="13.7" cy="21.2" r="14.5" fill="#f4f4f2"/>` +
     eye(15.1, 16.2, 6.4) + eye(19.8, 14.8, 5.6) + `</g></svg>`;
 }
+// Antigravity: the 12 by 11 cell "A" its CLI draws (redrawn, not copied), a gradient down each side, on a dark tile.
+// One cell is one pixel of an 18 px mark, so at whole-number zooms every cell lands on whole device pixels.
+const AGY_ROWS = [[5, 6], [4, 7], [3, 8], [3, 8], [2, 9], [2, 4, 7, 9], [2, 3, 8, 9], [1, 3, 8, 10], [1, 2, 9, 10], [0, 2, 9, 11], [0, 1, 10, 11]];
+const AGY_LEFT = ["#f39a2e", "#c9b437", "#7cc04a", "#5bb38a", "#5aa9e0", "#6ec3ff"], AGY_RIGHT = ["#f39a2e", "#ef5f48", "#c2577a", "#8e64c4", "#4f86e8", "#3a86ff"];
+let agyCells = null;
+function agyMark(size) {
+  if (!agyCells) {
+    const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+    const mix = (a, b, t) => a.map((x, i) => Math.round(x + (b[i] - x) * t));
+    const ramp = (st, t) => { const f = t * (st.length - 1), i = Math.min(st.length - 2, Math.floor(f)); return mix(rgb(st[i]), rgb(st[i + 1]), f - i); };
+    agyCells = "";
+    AGY_ROWS.forEach((row, gy) => { for (let k = 0; k < row.length; k += 2) for (let gx = row[k]; gx <= row[k + 1]; gx++) {
+      const c = mix(ramp(AGY_LEFT, gy / 10), ramp(AGY_RIGHT, gy / 10), gx / 11);
+      agyCells += `<rect x="${3 + gx}" y="${4 + gy}" width="1" height="1" fill="rgb(${c})"/>`;
+    } });
+  }
+  return `<svg class="av agy" viewBox="0 0 18 18" width="${size}" height="${size}" aria-hidden="true"><rect width="18" height="18" rx="4" fill="#1f1f1e"/><g shape-rendering="crispEdges">${agyCells}</g></svg>`;
+}
+// Antigravity runs Gemini, so a worker may say vendor gemini and be named Antigravity: the name decides.
+const isAgy = (vendor, name) => vendor === "antigravity" || vendor === "agy" || /antigravity|\bagy\b/i.test(name || "");
 function vendorMark(vendor, size, name) {
   if (vendor === "grok") return grokMark(size);
+  if (isAgy(vendor, name)) return agyMark(size);
   const v = VENDOR[vendor] || VENDOR.other;
   if (v[2] === "claude-code") return creature(size);
-  void name;
   return `<svg class="av" viewBox="0 0 16 16" width="${size}" height="${size}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${v[1]}</svg>`;
 }
 function findWorker(ws, name) { for (const w of ws) { if (w.name === name) return w; const d = findWorker(w.delegates || [], name); if (d) return d; } return null; }
 function workerList(ws, depth = 0) {
   const ul = el("ul", "workers" + (depth ? " sub" : ""));
   for (const w of ws) {
-    const li = el("li"); const v = VENDOR[w.vendor] || VENDOR.other;
+    const li = el("li"); const agy = isAgy(w.vendor, w.name), v = agy ? VENDOR.antigravity : VENDOR[w.vendor] || VENDOR.other;
     const mark = el("span", "vmark"); mark.title = v[0];
-    const pic = w.vendor === "claude" || w.vendor === "grok"; mark.innerHTML = vendorMark(w.vendor, pic ? 18 : 13, w.name); if (pic) mark.classList.add("bare");
+    const pic = w.vendor === "claude" || w.vendor === "grok" || agy; mark.innerHTML = vendorMark(w.vendor, pic ? 18 : 13, w.name); if (pic) mark.classList.add("bare");
     const line = el("div", "wline"); line.append(mark, el("span", "wname", w.name));
     if (w.where) line.append(el("code", "where", w.where));
     li.append(line);

@@ -57,7 +57,7 @@ MILESTONE_KEYS = {"id", "verify", "by", "name", "status", "note", "start", "star
                   "waiting", "feature", "checks"}
 TRACK_KEYS = {"track", "slug", "order", "owner", "workers", "milestones", "checks"}
 BOARD_KEYS = {"title", "intro", "foot", "owner", "timezone", "quiet_hours", "waiting", "trusted_checks"}
-VENDORS = {"claude", "gemini", "grok", "openai", "cursor", "human", "other"}
+VENDORS = {"claude", "antigravity", "gemini", "grok", "openai", "cursor", "human", "other"}
 WORKER_KEYS = {"name", "vendor", "where", "role", "delegates"}
 SLUG = re.compile(r"^[a-z][a-z0-9-]*$")
 MID = re.compile(r"^M\d+(?:\.\d+)?(?:-(?:M?\d+)(?:\.\d+)?)?$")
