@@ -724,3 +724,13 @@ body.page .pageshell > main { min-width: 0; }
 .nact svg { width: 14px; height: 14px; }
 .nact:hover { background: var(--hover); color: var(--fg); filter: brightness(.95); }
 .nact:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
+
+/* an artefact chosen in the tree, marked in the view (013) */
+.card.picked, .recent.picked { outline: 2px solid var(--focus); outline-offset: 2px; }
+table.list tr.picked td { background: var(--sel); }
+.tl-card.picked { outline: 2px solid var(--focus); outline-offset: 1px; z-index: 5; }
+.nrow.frow .nacts .copy { all: unset; position: relative; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 3px; color: var(--muted); cursor: pointer; }
+.nrow.frow .nacts .copy:hover { background: var(--hover); color: var(--fg); }
+.nrow.frow .nacts .copy svg { width: 14px; height: 14px; }
+.nrow.frow .nacts a.nact { text-decoration: none; font-size: 12px; }
+.nrow.frow .fopen { display: none; }

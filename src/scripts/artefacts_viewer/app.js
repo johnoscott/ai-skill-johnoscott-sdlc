@@ -242,7 +242,7 @@
     const descOf = (c, cls = "desc") => c.description ? el("div", { class: cls, title: c.description }, c.description) : null;
     const tag = (c) => [c.feature ? el("span", { class: "tag" }, `feature ${c.feature}`) : null, ...tagsOf(c).map(tagChip)];
 
-    const card = (r) => el("a", { class: `card${r.c.unpublished ? " gone" : ""}`, href: href(r) },
+    const card = (r) => el("a", { class: `card${r.c.unpublished ? " gone" : ""}`, href: href(r), "data-p": r.bpath },
       el("div", { class: "pic" }, picture(r.c), starBtn(r.bpath)),
       el("div", { class: "meta" },
         el("strong", {}, r.c.title || r.name),
@@ -313,7 +313,7 @@
         el("thead", {}, el("tr", {}, el("th", { class: "st" }, ""), el("th", { class: "ico" }, ""), ...["name", "file", "current", "created", "updated"].map(heading))),
         ...gs.map(({ trail, tt }) => el("tbody", {},
           trail.length ? groupHead(trail, tt.items.length) : null,
-          sorted(tt.items).map((r) => el("tr", { class: r.c.unpublished ? "gone" : "" },
+          sorted(tt.items).map((r) => el("tr", { class: r.c.unpublished ? "gone" : "", "data-p": r.bpath },
             el("td", { class: "st" }, starBtn(r.bpath)),
             el("td", { class: "ico" }, picture(r.c, "tiny")),
             el("td", { class: "name" }, el("div", { class: "nline" }, el("a", { href: href(r) }, r.c.title || r.name), tag(r.c)),
@@ -334,11 +334,12 @@
       if (!flat.length) return [];
       pos = Math.min(Math.max(pos, 0), flat.length - 1);
       const r = flat[pos], c = r.c;
+      if (picked) picked = r.bpath;
       const go = (d) => { pos = (pos + d + flat.length) % flat.length; show(); };
       const arrow = (d, label, glyph) => el("button", { type: "button", class: "nav", title: label, "aria-label": label,
         onclick: () => go(d), disabled: flat.length < 2 }, glyph);
       const strip = el("div", { class: "strip" }, flat.map((ri, i) =>
-        el("button", { type: "button", class: `pick${i === pos ? " on" : ""}`, title: [ri.folder, ri.c.title || ri.name].filter(Boolean).join(" / "),
+        el("button", { type: "button", class: `pick${i === pos ? " on" : ""}`, "data-p": ri.bpath, title: [ri.folder, ri.c.title || ri.name].filter(Boolean).join(" / "),
           "aria-label": `Show ${ri.c.title || ri.name}`, onclick: () => { pos = i; show(); } }, picture(ri.c, "tiny"))));
       requestAnimationFrame(() => {  // centre the chosen thumbnail in the strip, without scrolling the page
         const on = strip.querySelector(".on");
@@ -934,7 +935,7 @@
           for (const t of ts) parts.push(el("div", { class: "tl-dot", style: at(pos(t), axisAt) }));
           if (cl.items.length === 1) {
             const r = cl.items[0];
-            parts.push(el("button", { type: "button", class: `tl-card lay-${tl.lay}${r.c.unpublished ? " gone" : ""}`, style,
+            parts.push(el("button", { type: "button", class: `tl-card lay-${tl.lay}${r.c.unpublished ? " gone" : ""}`, style, "data-p": r.bpath,
               title: [r.folder, r.c.title || r.name, when(timeOf(r)), r.c.description].filter(Boolean).join("\n"),
               onclick: () => navigate({ open: r.bpath }) },
               picture(r.c, "tl-pic"),
@@ -1160,7 +1161,7 @@
       const t = Date.parse(iso), days = t >= d0 ? 0 : Math.floor((d0 - t) / 864e5) + 1;
       return days === 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? "This week" : days < 31 ? "This month" : "Earlier";
     };
-    const recentItem = (r) => el("a", { class: `recent${r.c.unpublished ? " gone" : ""}`, href: href(r) },
+    const recentItem = (r) => el("a", { class: `recent${r.c.unpublished ? " gone" : ""}`, href: href(r), "data-p": r.bpath },
       picture(r.c, "tiny"),
       el("div", { class: "rmeta" }, el("div", { class: "rtitle" }, r.c.title || r.name),
         el("div", { class: "rsub" }, r.folder ? el("span", { class: "mono" }, r.folder) : null, suffix(r.c))),
@@ -1240,6 +1241,7 @@
       const content = rows.length ? (v === "home" ? home() : v === "list" ? list() : v === "carousel" ? carousel() : v === "timeline" ? timeline() : grid()).filter(Boolean) : [];
       body.replaceChildren(...(content.length ? content : [el("p", { class: "muted empty" }, `Nothing here matches “${q}”.`)]));
       for (const [k, btn] of Object.entries(buttons)) { btn.setAttribute("aria-selected", String(k === v)); btn.classList.toggle("on", k === v); }
+      if (picked) markPicked();
     };
     // The views, as editor tabs
     const TABS = { home: ["Home", "⌂"], grid: ["Thumbnails", "▦"], list: ["List", "☰"], carousel: ["Carousel", "◧"], timeline: ["Timeline", "◷"] };
@@ -1298,10 +1300,35 @@
     // header, remembered. Each folder lists its sub-folders first, then its artefacts.
     const FILES_KEY = "sdlc-artefacts-tree-files";
     let treeFiles = (() => { try { return localStorage.getItem(FILES_KEY) === "1"; } catch { return false; } })();
-    const fileRow = (r, depth) => el("div", { class: `nrow frow${r.c.unpublished ? " gone" : ""}`, style: `--d:${depth}` },
+    // Clicking an artefact in the tree selects it in the view that's open (the carousel moves to it; the others
+    // highlight it and scroll it into sight), choosing its folder first if the view doesn't hold it. On hover the
+    // row offers its own page (↗) and a copy of its link.
+    let picked = null;
+    const pickFile = (r, labels) => {
+      picked = r.bpath;
+      if (!flat.some((x) => x.bpath === r.bpath)) setIn(labels);
+      const i = flat.findIndex((x) => x.bpath === r.bpath);
+      if (i >= 0) pos = i;
+      if (narrow()) setNav(false);
+      show();
+    };
+    const markPicked = () => {
+      let first = null;
+      for (const n of contentEl.querySelectorAll("[data-p]")) {
+        const on = n.dataset.p === picked;
+        n.classList.toggle("picked", on);
+        if (on && !first) first = n;
+      }
+      if (first) requestAnimationFrame(() => first.scrollIntoView({ block: "nearest", inline: "nearest" }));
+    };
+    const fileRow = (r, depth, labels) => el("div", { class: `nrow frow${r.c.unpublished ? " gone" : ""}${picked === r.bpath ? " sel" : ""}`, style: `--d:${depth}` },
       el("span", { class: "chev none" }),
-      el("a", { class: "nlabel", href: href(r), title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name },
-        fileIcon(r.c), el("span", { class: "nl" }, r.c.title || r.name)));
+      el("button", { type: "button", class: "nlabel", title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name,
+        "aria-current": picked === r.bpath ? "true" : null, onclick: () => pickFile(r, labels) },
+        fileIcon(r.c), el("span", { class: "nl" }, r.c.title || r.name)),
+      el("span", { class: "nacts" },
+        el("a", { class: "nact", href: href(r), title: "Open its own page", "aria-label": `Open ${r.c.title || r.name}'s own page` }, "↗"),
+        copyButton(() => new URL(href(r), location.href).href, "Copy its link")));
     const filesBtn = el("button", { type: "button", class: "secact", onclick: (e) => {
       e.preventDefault(); e.stopPropagation();
       treeFiles = !treeFiles;
@@ -1313,7 +1340,7 @@
       filesBtn.setAttribute("aria-pressed", String(treeFiles));
       filesBtn.title = filesBtn.ariaLabel = treeFiles ? "Hide the artefacts in the tree" : "Show the artefacts in the tree";
     };
-    const pickDir = (labels) => { pos = 0; setIn(labels); if (narrow()) setNav(false); contentEl.scrollTo({ top: 0 }); };
+    const pickDir = (labels) => { pos = 0; picked = null; setIn(labels); if (narrow()) setNav(false); contentEl.scrollTo({ top: 0 }); };
     // Which folders are open is kept explicitly (remembered): the top level at first, then whatever the chevrons,
     // the folder names and the expand / collapse buttons leave. Choosing a folder opens the way to it.
     const SEP = "\u0001";
@@ -1358,7 +1385,7 @@
           acts,
           d.href ? el("a", { href: d.href, class: "fopen", title: "Open this folder's own page", "aria-label": `Open ${d.label}'s own page` }, "↗") : null),
           isOpen ? kids.flatMap((k) => row(k, [...labels, k.label], depth + 1)) : null,
-          isOpen ? files.map((r) => fileRow(r, depth + 1)) : null];
+          isOpen ? files.map((r) => fileRow(r, depth + 1, labels)) : null];
       };
       navTree.replaceChildren(
         el("div", { class: `nrow root${scopeOk.length ? "" : " sel"}`, style: "--d:0" },
@@ -1373,7 +1400,7 @@
               onclick: () => setOpen(() => opened.clear()) },
               svgIcon(`<rect x="4.5" y="4.5" width="15" height="15" rx="1.5" ${ST}/><path d="M8.5 12h7" ${ST}/>`)))),
         ...dirsOf(t).flatMap((d) => row(d, [d.label], 0)).flat(Infinity).filter(Boolean),
-        ...(treeFiles ? sorted(t.items).map((r) => fileRow(r, 0)) : []));
+        ...(treeFiles ? sorted(t.items).map((r) => fileRow(r, 0, [])) : []));
       const sel = navTree.querySelector(".nrow.sel");
       if (sel && navOpen()) requestAnimationFrame(() => sel.scrollIntoView({ block: "nearest" }));
     }

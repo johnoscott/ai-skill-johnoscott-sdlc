@@ -116,7 +116,8 @@ Every folder of the site has the same viewer, laid out like VS Code (in its Ligh
 a **side bar** (☰ shows and hides it) with the search, starred artefacts, a **folder tree** and the tags, the
 views as tabs, and a status bar. Choosing a folder narrows every view to what's in it; on a phone the
 side bar slides over the page. The file icon in the Folders header lists the artefacts in the tree too,
-as files with their type's icon.
+as files with their type's icon. Clicking one selects it in the view you're in; hover its row for ↗ (its own
+page) and a button that copies its link.
 
 - **Home** (the default): the latest change as a hero, a few figures, recent changes by day, and your
   starred artefacts. Star (☆) anything to pin it there and in the side bar; stars are kept in your

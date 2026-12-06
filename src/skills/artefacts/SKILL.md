@@ -283,7 +283,8 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     hover a folder row has expand-all and collapse-all buttons for everything in it. Remembered. ☰ hides the sidebar,
     remembered; on a narrow screen it slides over the page. The file icon in the Folders header (always shown) shows the
     **artefacts in the tree** too, as files with their type's icon (`</>`, `M↓`, `PDF`) after each folder's
-    sub-folders; clicking one opens it. Remembered.
+    sub-folders. Clicking one selects it in the view that's open (the carousel moves to it; the others highlight it
+    and scroll to it); on hover its row has ↗ for its own page and a button that copies its link. Remembered.
   - The breadcrumb bar says where you are (the pages up the address, then the chosen folder); the
     status bar the count, the stars, when it was published, and the theme button.
   - The grid and List show each artefact's **created** date (else when it was first made) and sort by
