@@ -130,32 +130,42 @@ def test_not_a_git_repo(tmp_path):
     assert has(report, doctor.ERROR, "not a git repo")
 
 
-def test_plain_repo_lists_blocked_skills(env):
+def test_plain_repo_needs_no_setup(env):
     _, _, install, diagnose = env
     install(CLAUDE, "project")
     report = diagnose()
-    assert has(report, doctor.WARN, "Neither a workspace")
-    assert set(report.readiness) == set(doctor.SKILL_NEEDS)
-    assert "Scripts/feature-number" in report.readiness["feature"]
+    assert has(report, doctor.OK, "A plain repo")
+    assert has(report, doctor.INFO, "No sdlc.yaml")
+    assert report.readiness == {}
+
+
+def test_sdlc_yaml_is_checked(env, tmp_path):
+    project, _, install, diagnose = env
+    install(CLAUDE, "project")
+    (project / "sdlc.yaml").write_text("hooks: {ship: Scripts/ship, number: null}\nnumbrs: {pad: 3}\n")
+    report = diagnose()
+    assert has(report, doctor.WARN, "unknown key(s) numbrs")
+    assert has(report, doctor.WARN, "hook ship: Scripts/ship not found")
+    assert report.readiness == {"ship": ["Scripts/ship"]}
+    (project / "Scripts").mkdir()
+    (project / "Scripts" / "ship").write_text("")
+    assert diagnose().readiness == {}
+    (project / "sdlc.yaml").write_text("hooks: [\n")
+    assert has(diagnose(), doctor.ERROR, "sdlc.yaml does not parse")
 
 
 def test_workspace_child_is_recognised_and_must_be_listed(tmp_path):
     ws = tmp_path / "ws"
-    child = ws / "repo" / "app" / "myapp"
+    child = ws / "apps" / "myapp"
     child.mkdir(parents=True)
     subprocess.run(["git", "init", "-q", str(child)], check=True)
     (ws / "workspace.yaml").write_text("repos: []\n")
-    for script in ("feature-number", "ship", "ship-gate", "fleet", "workspace.py"):
-        (ws / "Scripts").mkdir(exist_ok=True)
-        (ws / "Scripts" / script).write_text("")
-    (ws / "Makefile").write_text("")
 
     report = doctor.diagnose(child, tmp_path / "home", which=which_all, run=ok_run)
     assert has(report, doctor.INFO, "A child of the workspace")
     assert has(report, doctor.WARN, "not listed")
-    assert report.readiness == {}  # the scripts at the workspace root count
 
-    (ws / "workspace.yaml").write_text("repos:\n  - name: myapp\n    path: repo/app/myapp\n")
+    (ws / "workspace.yaml").write_text("repos:\n  - name: myapp\n    path: apps/myapp\n")
     assert not has(doctor.diagnose(child, tmp_path / "home", which=which_all, run=ok_run),
                    doctor.WARN, "not listed")
 
@@ -193,7 +203,7 @@ def test_cli_exit_status(env, monkeypatch):
     install(CLAUDE, "project")
     result = runner.invoke(cli, args)
     assert result.exit_code == 0, result.output
-    assert "Recommendations" in result.output and "ready:" in result.output
+    assert "Recommendations" in result.output and "skills:" in result.output
 
 
 def test_doctor_never_writes(env):

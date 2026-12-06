@@ -8,85 +8,84 @@ manual: false
 bundle:
 - LOOP-PROCESS.md
 - WHY-LOOPS-STOP-AND-HOW-TO-FIX.md
+scripts: [ledger.py]
 ---
 
-Advance the active loop by one milestone — runs `{%cmd feature%}` → `{%cmd plan%}` → implement → `{%cmd ship%}` for the next un-shipped step. Usage: `{%cmd loop-next%}` (no args).{%if claude%} Designed to be invoked by the `/loop` skill: `{%loop loop-next%}`.{%else%} Invoke it once per milestone.{%endif%}
+Advance the active loop by one step: `{%cmd feature%}` → `{%cmd plan%}` → implement → `{%cmd ship%}` for the next
+step not yet shipped. Usage: `{%cmd loop-next%}` (no arguments).{%if claude%} Made to be run by the `/loop` skill:
+`{%loop loop-next%}`.{%else%} Run it once per step.{%endif%}
 
-**Workspace vs target repo (601 Phase 6).** `loops/`, `changes/`, and everything inside a loop dir
-(`STEPS.md`, `PROGRESS.md`, `COMMON-CONTEXT.md`, `ITERATION-LOG.md`) are WORKSPACE paths — this
-session runs from the workspace root (`<workspace root>`), which holds the ledger and no
-code. **`loops/` itself has not moved yet**: as of the Phase 6 move, no loop dir exists at the
-workspace root — every loop dir still lives at `repo/app/codecks/loops/NNN-*/` (18 of them, pre-601
-work). Look in `loops/NNN-*/` at the workspace root FIRST; if nothing is there, fall back to
-`repo/app/codecks/loops/NNN-*/`. If a loop with the same `NNN` exists in both, the workspace-root
-one wins. New loops created by `{%cmd loop-prep%}` from here on land at the workspace root.
+**The script.** `LEDGER` stands for `uv run <this skill's folder>/scripts/ledger.py`; add `--json` to read the
+result. `LEDGER where --json` gives the shape and the ledger root; `LEDGER cmd build|test --repo <target>` gives
+the project's commands.
 
-Code — build, test, commit — runs in the feature's TARGET REPO, never the workspace. The target
-repo defaults to `repo/app/codecks` (`workspace.yaml`'s `default_repo`) unless the step's own
-`changes/NNN-STEP-NAME/NNN.00-PROMPT.md` carries a `repos:` line (written by `{%cmd feature%}`, per its
-step 5b) naming something else — once that file exists, its `repos:` line is authoritative for the
-rest of the tick. `{%cmd feature%}` opens the SAME branch name in the workspace and in each named child
-repo (its step 6b); the two should always agree — if they don't, that's the "branch state
-unexpected" stop condition below.
+**Where things live.** `loops/` and `changes/` are at the ledger root. The code is in the loop's **target**:
+`target:` in the loop's `COMMON-CONTEXT.md` (`.` in a plain repo). A step's own `NNN.00-PROMPT.md` `repos:` line,
+once `{%cmd feature%}` has written it, wins for that step. In a workspace, `{%cmd feature%}` opens the same branch
+name at the ledger root and in the target; the two must agree.
 
 **Steps to execute:**
 
-1. **Find the active loop dir.** Look for `loops/NNN-*/PROGRESS.md` files (workspace root first,
-   then `repo/app/codecks/loops/`, per the note above). Pick the one whose top-of-file `active_step`
-   field is set, or — if none is set — pick the only loop dir whose `STEPS.md` has `pending` rows.
-   If multiple loops are eligible and none is active, ask the user which to advance. If none has
-   pending rows, exit with `[loop-next] all-shipped`.
+1. **Find the active loop.** Among `loops/*/PROGRESS.md`, take the one whose `active_step` is set; if none is,
+   the only loop whose `STEPS.md` has pending rows. Several candidates and none active: ask which. None with
+   pending rows: exit `[loop-next] all-shipped`.
 
-2. **Read state.** From the chosen loop dir, read all of:
-   - `STEPS.md` — the ordered milestone list with status column.
-   - `PROGRESS.md` — cursor + narrative.
-   - `COMMON-CONTEXT.md` — shared context every step's `{%cmd plan%}` ingests.
+2. **Read** `STEPS.md`, `PROGRESS.md` and `COMMON-CONTEXT.md` in that loop folder.
 
-3. **Triage current branch:**
-   - **Resolve the target repo.** Default `repo/app/codecks`; if the active step (or, for a fresh
-     tick, the last-shipped step) has a `changes/NNN-STEP-NAME/NNN.00-PROMPT.md` with a `repos:`
-     line, use that instead (first-listed repo if it names more than one).
-   - Run `git -C <target-repo> branch --show-current`.
-   - If on `main` and `PROGRESS.md` shows the previous step as `✅ shipped`: this is a fresh-step iteration, go to step 4.
-   - If on `feature/NNN-STEP-NAME` matching the active step in PROGRESS: this is a continue-step iteration, go to step 5.
-   - If on a different branch, or the workspace and target repo disagree on branch name, or in unexpected state: stop, append a `[loop-next] blocked: branch state unexpected` entry to `ITERATION-LOG.md`, exit.
+3. **Check the branch** in the target (`git -C <target> branch --show-current`):
+   - on the default branch, with the previous step `✅ shipped` (or none started) → **fresh step** (4);
+   - on `feature/NNN-STEP-NAME` matching `active_step` → **continue** (5);
+   - anything else, or the ledger root and the target disagree on the branch → stop, append
+     `[loop-next] blocked: branch state unexpected` to `ITERATION-LOG.md`, exit.
 
-4. **Fresh step.** Take the first row in `STEPS.md` whose status is `⏳ pending`. Run, **from the workspace root**:
-   - `{%cmd feature%} NNN-STEP-SLUG` (uses the slug from the STEPS.md row; pass `--repos <target-repo>` when the loop's target repo differs from the default, so the new step's `repos:` line and its child branch match). This opens `feature/NNN-STEP-SLUG` in the workspace AND in the target repo.
-   - Append `COMMON-CONTEXT.md` content into the new feature's `NNN.00-PROMPT.md` (workspace path) after the auto-generated stub, prefixed with `## Loop context (from loops/NNN-UMBRELLA/COMMON-CONTEXT.md)`.
-   - `{%cmd plan%}` ({%if claude%}Plan agent receives prompt + the step's row scope + COMMON-CONTEXT pointer{%else%}the planning pass receives the prompt, the step's row scope, and the `COMMON-CONTEXT.md` pointer{%endif%}).
-   - Update `STEPS.md` row status to `🟡 active`. Update `PROGRESS.md` `active_step` and `active_branch`. Bump `last_iteration`.
-   - Continue to step 6 (implement).
+4. **Fresh step.** Take the first `⏳ pending` row of `STEPS.md`.
+   - If its number has been taken since `{%cmd loop-prep%}` (check `LEDGER number`), use the next free one and
+     update the row.
+   - `{%cmd feature%} NNN-STEP-SLUG`, from the ledger root (in a workspace, name the target: `--repos <target>`).
+   - Append `COMMON-CONTEXT.md` to the new `NNN.00-PROMPT.md`, under
+     `## Loop context (from loops/NNN-UMBRELLA/COMMON-CONTEXT.md)`.
+   - `{%cmd plan%}` ({%if claude%}the Plan agent gets the prompt, the step's row and the `COMMON-CONTEXT.md` pointer{%else%}the planning pass gets the prompt, the step's row and the `COMMON-CONTEXT.md` pointer{%endif%}).
+   - Mark the row `🟡 active`; set `active_step`, `active_branch` and `last_iteration` in `PROGRESS.md`.
+   - Go to 6.
 
-5. **Continue step.** Read the active feature's `NNN.MM-PLAN.md` and `NNN.01-HISTORY.md` (workspace paths). Find the resume point (last completed plan section). Continue to step 6.
+5. **Continue.** Read the step's latest plan and `NNN.01-HISTORY.md`, find where it stopped, go to 6.
 
-6. **Implement one coherent unit of progress.** Write code **in the target repo**, per the plan.
-   Run `swift build -j$(sysctl -n hw.logicalcpu)` (or the project's build command) **in the target
-   repo** — `cd <target-repo> && swift build -j$(sysctl -n hw.logicalcpu)`, or `make test
-   FILTER=<Suite>` for the relevant test slice, same directory. Commit **in the target repo** on
-   the feature branch with `wip(NNN-STEP-NAME): <one-line>`. Append to `NNN.01-HISTORY.md` (workspace path) per the auto-logging rule. Write every screenshot, walk or harness output and log made to verify the step into the step's feature dir as
-   `changes/NNN-*/NNN.MM-NAME.ext` (the evidence rule), never `/tmp`, and commit it with the step; screenshots and
-   recordings go through `Scripts/evidence add NNN <folder>` (the evidence repo, a symlink in the feature dir).
+6. **Make one coherent unit of progress** in the target, per the plan:
+   - Build and run the relevant tests there, with the commands in `COMMON-CONTEXT.md` (or `LEDGER cmd`). Cap
+     parallel build jobs if the machine struggles.
+   - Commit in the target on the feature branch: `wip(NNN-STEP-NAME): <one line>`.
+   - Append to `NNN.01-HISTORY.md` (the auto-logging rule).
+   - Keep the evidence (screenshots, logs, test output) in the step's `changes/NNN-*/` folder as
+     `NNN.MM-NAME.ext`, never `/tmp`, unless the project's {%rules%} says where else; commit it with the step.
 
-7. **Decide ship-or-continue:**
-   - If the step's plan is fully implemented, all tests pass, build is green: run `{%cmd ship%}`. After ship returns to main (in both the workspace and the target repo), mark the row `✅ shipped` in STEPS.md, update PROGRESS.md `shipped_count`, append to `ITERATION-LOG.md`, exit with `[loop-next] shipped: NNN-STEP-NAME (vX.Y.Z)`.
-   - If the step needs more work: append to `ITERATION-LOG.md` with `[loop-next] progressed: NNN-STEP-NAME — <what>`{%if claude%}, exit. Do NOT auto-schedule another tick — that's the `/loop` skill's job.{%else%}, then exit. Do NOT auto-schedule another tick — the user invokes the next one.{%endif%}
+7. **Ship or continue.**
+   - Plan done, tests pass, build green, and the step's check is `auto` → `{%cmd ship%}`. Once it is back on the
+     default branch: mark the row `✅ shipped`, update `shipped_count`, append to `ITERATION-LOG.md`, exit
+     `[loop-next] shipped: NNN-STEP-NAME (vX.Y.Z)` (the version only if the project has one).
+   - Done but the step needs a human check → stop: `[loop-next] blocked: needs-human-check NNN-STEP-NAME`. The
+     owner tries it and says "ship it" or names the bugs (which become a fix step).
+   - More to do → append `[loop-next] progressed: NNN-STEP-NAME — <what>` to `ITERATION-LOG.md`{%if claude%} and exit. Don't schedule the next tick: that's the `/loop` skill's job.{%else%} and exit. Don't schedule the next tick: the owner starts it.{%endif%}
 
-8. **Stop conditions** (in priority order — apply at any step above):
-   - **Build fails twice on the same step:** stop, write `[loop-next] failed: build broken on NNN-STEP-NAME` to `ITERATION-LOG.md`, exit.
-   - **Design ambiguity:** stop, append the question to `ITERATION-LOG.md` with `[loop-next] blocked: <question>`, exit.
-   - **Step exceeds 6h estimated:** stop, append `[loop-next] blocked: step too large, needs split` to `ITERATION-LOG.md`, exit.
-   - **All steps `✅ shipped`:** mark `active_step: (none)` in PROGRESS, append `[loop-next] all-shipped`, exit.
+8. **Stop conditions** (in this order, at any point):
+   - the build fails twice on the same step → `[loop-next] failed: build broken on NNN-STEP-NAME`;
+   - a design question the plan doesn't answer → `[loop-next] blocked: <question>`;
+   - the step is estimated over 6h → `[loop-next] blocked: step too large, needs split`;
+   - every step shipped → set `active_step: (none)`, `[loop-next] all-shipped`.
 
-9. **Output a single-line status** as the final line of the response {%if claude%}so a `/loop` cadence reader can see it{%else%}so the caller can read the loop state{%endif%}: `[loop-next] <verb>: <details>`. Verbs: `started` / `progressed` / `shipped` / `all-shipped` / `blocked` / `failed`.
+   Each goes in `ITERATION-LOG.md`, then exit.
+
+9. **End with one status line** {%if claude%}so a `/loop` reader can see it{%else%}so the caller can read the loop state{%endif%}:
+   `[loop-next] <verb>: <details>`, the verb one of `started`, `progressed`, `shipped`, `all-shipped`,
+   `blocked` or `failed`.
 
 **Hard rules:**
 
-- Never force-push.
-- Never auto-merge outside `{%cmd ship%}`'s own merge step.
-- Never modify `VERSION` outside `{%cmd ship%}` — and `VERSION` lives in the target repo, one per app.
-- Never run two loops simultaneously — if another loop dir has `active_step` set, exit blocked.
-- Cap commits per tick at 5 — split a larger run into multiple ticks.
-- The loop dir is the source of truth for loop state; trust it over git inference.
+- Never force-push. Never merge except through `{%cmd ship%}`.
+- Never change the version file except through `{%cmd ship%}` (or `{%cmd feature%}`, when the project claims
+  versions at feature start).
+- One loop at a time: if another loop has `active_step` set, exit blocked.
+- At most 5 commits per tick; split a bigger run over several ticks.
+- The loop folder is the source of truth for loop state; trust it over what git suggests.
 
-See `process/LOOP-PROCESS.md` at the WORKSPACE root for the full process specification — or, when the workspace has none, the copy bundled with this skill at `references/LOOP-PROCESS.md` (with `references/WHY-LOOPS-STOP-AND-HOW-TO-FIX.md`).
+The full process is in `process/LOOP-PROCESS.md` at the ledger root if the project keeps one, else the copy
+bundled with this skill at `references/LOOP-PROCESS.md` (with `references/WHY-LOOPS-STOP-AND-HOW-TO-FIX.md`).

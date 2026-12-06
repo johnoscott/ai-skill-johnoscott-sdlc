@@ -178,20 +178,17 @@ def run_git(repo, *args):
 
 
 def workspace_above(repo):
-    """The deck-factory WORKSPACE root above `repo`, or None.
+    """The WORKSPACE root above `repo` (the nearest parent holding workspace.yaml), or None.
 
-    601 Phase 6 moved the planning ledger up into the workspace, but sessions can still be rooted
-    in a child repo (the other clones run from `repo/app/codecks` until they adopt). So the hook
-    supports BOTH: it writes to whichever ledger actually holds this feature, preferring the
-    workspace. A workspace is a directory with `workspace.yaml` and `repo/` and this repo beneath
-    it."""
+    In a workspace the ledger lives at the workspace root, but a session can be rooted in a child
+    repo. So the hook writes to whichever ledger actually holds this feature, preferring the
+    workspace. Same rule as ledger.py."""
     d = os.path.abspath(repo)
     while True:
         parent = os.path.dirname(d)
         if parent == d:
             return None
-        if (os.path.isfile(os.path.join(parent, "workspace.yaml"))
-                and os.path.isdir(os.path.join(parent, "repo"))):
+        if os.path.isfile(os.path.join(parent, "workspace.yaml")):
             return parent
         d = parent
 

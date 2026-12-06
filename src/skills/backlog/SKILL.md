@@ -5,110 +5,86 @@ display_name: Backlog
 short_description: Maintain the controlled project backlog
 default_prompt: Use {%cmd backlog%} to manage deferred project work.
 manual: false
+scripts: [ledger.py]
 ---
 
-Manage the controlled backlog in `BACKLOG.md` (WORKSPACE repo root — 601 Phase 6 moved the
-planning ledger up from `repo/app/codecks`; run this from the workspace root
-`<workspace root>`). The backlog is now PRODUCT-level, spanning every child
-repo under `repo/app/*` / `repo/lib/*`, not just one app — an item may name the repo it concerns
-(step 3 below). The `gh issue create` calls below therefore target the WORKSPACE's own GitHub repo
-(`johnoscott/deck-factory`), not a child repo's. Usage:
+Manage the controlled backlog in `BACKLOG.md` at the **ledger root**: the repo's top folder, or in a workspace
+the workspace root. Usage:
 
-- `{%cmd backlog%} add [NNN] <description>` — append a new TODO item (auto-numbered `NNN.Bx`), create a
-  GitHub issue for it, and set it to "Backlog" on the board (feature 466)
-- `{%cmd backlog%} done <NNN.Bx>` — mark an item DONE and close its linked GitHub issue
-- `{%cmd backlog%} list` (or `{%cmd backlog%}` with no args) — show the backlog
+- `{%cmd backlog%} add [NNN] <description>`: append a TODO item (`NNN.Bx`), open a GitHub issue for it, and set
+  it to "Backlog" on the project board when there is one
+- `{%cmd backlog%} done <NNN.Bx>`: mark an item done and close its issue
+- `{%cmd backlog%} list [todo|done]` (or no arguments): show the backlog
 
-**Invariants — enforce these on every operation:**
+**The script.** `LEDGER` stands for `uv run <this skill's folder>/scripts/ledger.py`, run from anywhere in the
+repo or workspace; add `--json` to read the result. Run `LEDGER where --json` first: it gives the ledger root
+(`root`), the shape (`repo` or `workspace`), the GitHub repo for issues (`github.repo`, with `github.issues`)
+and the project board (`github.project`: `owner` and `number`, or null).
 
-- Items are numbered **`NNN.Bx`**: `NNN` = the instigating feature (`changes/NNN-*`), `Bx` = a
-  per-feature sequence (`B1`, `B2`, …).
-- New items are **always appended to the END** of the `## Items` list. **Never** reorder or insert.
-- Status is a checkbox: `- [ ]` TODO / `- [x]` DONE. **Never delete** an item — closing flips the box
-  and appends ` — DONE YYYY-MM-DD`.
+**Invariants, on every operation:**
 
-**Steps to execute:**
+- Items are numbered **`NNN.Bx`**: `NNN` is the feature that instigated it (`changes/NNN-*`), `Bx` a
+  per-feature sequence (`B1`, `B2`, …). `000` is for items with no feature.
+- New items are **always appended to the end** of `## Items`. Never reorder or insert: the order is history.
+- Status is a checkbox, `- [ ]` TODO / `- [x]` DONE. **Never delete** an item: closing flips the box and
+  appends ` — DONE YYYY-MM-DD`.
 
-1. **Ensure the file exists.** If `BACKLOG.md` is missing, create it with this skeleton:
+**Steps:**
+
+1. **Make sure the file exists.** If `BACKLOG.md` is missing, create it:
    ```
    # Backlog
 
-   Controlled backlog of deferred / someday-maybe work, managed via the **`{%cmd backlog%}`** skill.
+   Controlled backlog of deferred / someday-maybe work, managed with {%cmd backlog%}.
 
-   <copy the same Rules block that already lives in BACKLOG.md>
+   **Rules:** items are numbered `NNN.Bx` (`NNN` = the instigating feature, `Bx` = its sequence); new items
+   go at the end, never reordered; status is a checkbox, and items are never deleted — closing flips the box
+   and appends ` — DONE YYYY-MM-DD`.
 
    ## Items
    ```
 
-2. **Parse the subcommand** from the arguments: the first token is `add`, `done`, or `list`. If no
-   arguments, default to `list`.
+2. **Parse the subcommand:** `add`, `done` or `list`; no arguments means `list`.
 
 3. **`add [NNN] <description>`:**
-   - Determine `NNN`: if the first argument after `add` is a bare feature number (matches `^\d+[a-z]*$`),
-     use it and treat the rest as the description. Otherwise derive `NNN` from the current git branch
-     (`feature/NNN-*`). If neither yields a feature number, ask the user which feature instigated it.
-     *(Number-allocation exception, active 2026-08-31: features are filling the 500s while 600 stands
-     reserved — see {%skill feature%} step 2a. A 5xx instigator is normal; never bump one toward 600+.)*
-   - Compute the next `Bx`: scan `BACKLOG.md` for existing `**NNN.B<n>**` entries with that `NNN`, take
-     the highest `<n>`, add 1 (start at `B1` if none).
-   - **May name the repo it concerns.** The backlog is product-level across every child repo now
-     (`repo/app/*`, `repo/lib/*`), not scoped to one app — if the description clearly concerns one
-     repo, say so in the item line (step 3's append format below has a `(repo: <name>)` slot); leave
-     it off for anything workspace-wide (tooling, ledger, cross-repo process).
-   - **Create a GitHub issue for the item (feature 466), in the WORKSPACE repo.** 601 Phase 6 moved
-     the ledger up, so the issue is created against `johnoscott/deck-factory` — run `gh` from the
-     workspace root (the normal case) or pass `--repo johnoscott/deck-factory` explicitly if invoked
-     from elsewhere. Humanize the description into a natural title (title case, concise, no
-     change-number suffix — backlog items aren't scheduled yet):
+   - **`NNN`:** if the first word after `add` is a bare feature number (`^\d+[a-z]*$`), use it and treat the
+     rest as the description. Otherwise take it from the current branch (`feature/NNN-*`). Neither: ask which
+     feature it came from (or use `000`).
+   - **`Bx`:** the highest existing `**NNN.B<n>**` for that `NNN`, plus 1 (`B1` if none).
+   - **The issue** (skip when `github.issues` is false or there is no `github.repo`). Turn the description
+     into a short title-case title, with no feature number (it isn't scheduled yet):
      ```bash
-     gh issue create --repo johnoscott/deck-factory --title "<Humanized Title>" --body "<one-paragraph summary from the description. Backlog item NNN.Bx — not yet scheduled; tracked in BACKLOG.md.>"
+     gh issue create --repo <github.repo> --title "<Title>" --body "<one-paragraph summary. Backlog item NNN.Bx — not yet scheduled; tracked in BACKLOG.md.>"
      ```
-     Parse the issue number `M` from the printed URL. If `gh` fails (no remote, unauthenticated),
-     tell the user and still record the item in `BACKLOG.md` without an issue link rather than
-     blocking.
-   - **Set the issue to "Backlog" on the board when configured.** Shared workflow config is now at
-     the WORKSPACE's `.claude/github-project.json` (`{"owner", "number"}`) — read it relative to the
-     workspace root. If it is absent, keep the issue link, skip the board move, and report that no
-     board is configured. Otherwise resolve every ID at runtime (add `--repo johnoscott/deck-factory`
-     to `gh issue`/`gh project item-add` calls if not already run from the workspace root):
+     Take the issue number `M` from the URL it prints. If `gh` fails (missing, signed out, no remote), say so
+     and record the item without an issue: the backlog never waits on a remote.
+   - **The board**, when `github.project` is set (otherwise keep the issue and say no board is set up).
+     Resolve every id at run time:
      ```bash
-     OWNER=$(python3 -c "import json;print(json.load(open('.claude/github-project.json'))['owner'])")
-     NUM=$(python3 -c "import json;print(json.load(open('.claude/github-project.json'))['number'])")
-     gh project item-add "$NUM" --owner "$OWNER" --url <issue-url> --format json    # idempotent; returns the item id
-     gh project view "$NUM" --owner "$OWNER" --format json                          # .id → PROJECT_ID
-     gh project field-list "$NUM" --owner "$OWNER" --format json --limit 200        # Status field id + option ids (avoids the 30-result default truncation)
+     gh project item-add <number> --owner <owner> --url <issue-url> --format json      # idempotent; gives the item id
+     gh project view <number> --owner <owner> --format json                           # .id → PROJECT_ID
+     gh project field-list <number> --owner <owner> --format json --limit 200         # Status field + option ids
      gh project item-edit --id <ITEM_ID> --project-id <PROJECT_ID> --field-id <STATUS_FIELD_ID> --single-select-option-id <BACKLOG_OPTION_ID>
      ```
-     Match the option by normalized name (our board's live option is "Backlog"). If the token
-     lacks the `project` scope, tell the user to run {%if claude%}`! gh auth refresh -s project`{%else%}`gh auth refresh -s project`{%endif%} and continue
-     without blocking.
-   - Append a single line to the END of the `## Items` list:
-     `- [ ] **NNN.Bx** — <description> ([#M](<issue-url>)) (from <context>)`
-     — or, without an issue (the `gh` fallback above): `- [ ] **NNN.Bx** — <description> (from <context>, no issue)`
-     where `<context>` is the branch/feature or a short note of where it came from. If a repo was
-     named (above), append it too: `(from <context>, repo: DeckKit)`.
-   - Report the new id (e.g. "Added **310.B1**"), the issue number/URL (or "no issue"), and its
-     board status.
-   - Remind the user: when the item is picked up, `{%cmd feature%} <NAME> i<M>` starts a feature against
-     the existing issue (moves it to "In Progress" and removes this bullet from `BACKLOG.md` —
-     see {%skill feature%} step 2b).
+     Match the option by name, ignoring case, spaces and hyphens ("Backlog"). If the token lacks the
+     `project` scope, tell the user to run {%if claude%}`! gh auth refresh -s project`{%else%}`gh auth refresh -s project`{%endif%} and carry on.
+   - **Append one line** at the end of `## Items`:
+     `- [ ] **NNN.Bx** — <description> ([#M](<issue-url>)) (from <context>)`, or without an issue
+     `- [ ] **NNN.Bx** — <description> (from <context>, no issue)`. `<context>` is the branch or a few words on
+     where it came from.
+   - **In a workspace**, when the item plainly concerns one child repo, name it: `(from <context>, repo: <name>)`.
+     Leave it off for anything workspace-wide.
+   - Report the id, the issue (or "no issue") and its board status, and remind the user that
+     `{%cmd feature%} <NAME> i<M>` starts a feature from the issue, which removes the bullet (the item becomes that feature).
 
 4. **`done <NNN.Bx>`:**
-   - Find the item line whose id is `**NNN.Bx**`. Flip `- [ ]` → `- [x]` and append ` — DONE <today's date YYYY-MM-DD>`.
-   - Leave the line in place (do not move or delete it). If the id isn't found, warn and stop.
-   - **If the line has a linked `#M` (feature 466), close the issue**: `gh issue close M --repo
-     johnoscott/deck-factory --comment "Closed via {%cmd backlog%} done NNN.Bx"`. If `gh` fails, tell the
-     user and still flip the checkbox — the local record must not block on a remote call.
-   - **Note — done-flips at ship time**: a backlog item that GRADUATES into a feature (via
-     `{%cmd feature%} <NAME> i<M>`) already has its bullet REMOVED at graduation time (step 2b of
-     {%skill feature%}), so there is nothing left in `BACKLOG.md` for `{%cmd backlog%} done` to flip. Its
-     issue closes automatically when that feature ships (`{%cmd ship%}`'s `Closes #M` on merge — see
-     {%skill ship%} step 6/7), and the board's own automation moves it to "Done" — no separate
-     `{%cmd backlog%} done` call is needed or possible for a graduated item. `{%cmd backlog%} done` above is
-     only for items that reach completion WITHOUT ever becoming a tracked feature.
+   - Find the `**NNN.Bx**` line; flip `- [ ]` to `- [x]` and append ` — DONE <YYYY-MM-DD>`. Leave it in
+     place. If the id isn't there, say so and stop.
+   - If it links an issue `#M`, close it: `gh issue close M --repo <github.repo> --comment "Closed via backlog done NNN.Bx"`.
+     If `gh` fails, say so; the checkbox still flips.
+   - An item that became a feature has no bullet left to flip: its issue closes when that feature
+     ships ({%cmd ship%} writes `Closes #M`). `done` is only for items finished without becoming a feature.
 
-5. **`list` (or no args):**
-   - Print the `## Items` section. If the user passed `todo` / `open`, filter to `- [ ]` items only;
-     if `done`, filter to `- [x]`.
+5. **`list`:** print `## Items`; `todo`/`open` shows only `- [ ]`, `done` only `- [x]`.
 
-6. Keep edits minimal and append-only; preserve the file's existing header/Rules block verbatim.
+6. Keep edits minimal and append-only; keep the header and rules block word for word.

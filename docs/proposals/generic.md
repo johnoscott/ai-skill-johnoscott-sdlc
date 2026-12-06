@@ -1,6 +1,6 @@
 # A generic pack: any repo, or a workspace of repos
 
-Status: in progress (2026-12-06). Owner decisions, 2026-12-06:
+Status: built (2026-12-06); deck-factory not yet moved over. Examples: `docs/examples/*.sdlc.yaml`. Owner decisions, 2026-12-06:
 
 - **The pack owns the skills.** The importer (`tools/import_deck_factory.py`) is retired: deck-factory
   installs the pack like any other project and keeps its own facts in its config.

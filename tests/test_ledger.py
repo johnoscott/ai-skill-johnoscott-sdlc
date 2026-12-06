@@ -88,6 +88,7 @@ def test_a_workspace_is_found_from_a_child(workspace):
     lg = ledger.load(app)
     assert lg.shape == "workspace" and lg.root == ws.resolve()
     assert [(r.name, r.kind) for r in lg.repos] == [("ws", "ledger"), ("Kit", "library"), ("shop", "app")]
+    assert ledger.cmd_where(lg)["default_repo"] == "repo/app/shop"
 
 
 def test_sdlc_yaml_overrides_defaults(repo):
@@ -252,3 +253,20 @@ def test_bump_goes_past_both_local_and_origin(repo):
     assert again["changed"] is False and again["version"] == "1.2.4"
     (repo / "VERSION").write_text("1.2.0\n")  # behind origin
     assert ledger.cmd_bump(lg, None, "minor", False)["version"] == "1.3.0"
+
+
+def test_the_older_board_file_still_counts(repo):
+    (repo / ".claude").mkdir()
+    (repo / ".claude" / "github-project.json").write_text('{"owner": "me", "number": 3, "title": "B"}')
+    assert ledger.load(repo).config["github"]["project"] == {"owner": "me", "number": 3}
+    (repo / "sdlc.yaml").write_text("github: {project: {owner: you, number: 9}}\n")
+    assert ledger.load(repo).config["github"]["project"] == {"owner": "you", "number": 9}
+
+
+def test_acceptance_reads_every_plan_but_not_prompt_or_history(tmp_path):
+    d = tmp_path / "007-X"
+    d.mkdir()
+    (d / "007.00-PROMPT.md").write_text("## Acceptance items\n- [ ] not a plan\n")
+    (d / "007.01-HISTORY.md").write_text("## Acceptance items\n- [ ] not a plan\n")
+    (d / "007.01-OLD-STYLE-PLAN.md").write_text("## Acceptance items\n- [ ] counts\n")
+    assert ledger.open_acceptance(d) == ["007.01-OLD-STYLE-PLAN.md: counts"]

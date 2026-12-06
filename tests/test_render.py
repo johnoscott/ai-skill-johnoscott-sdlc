@@ -94,7 +94,7 @@ def test_only_the_outward_skills_are_user_only():
     files = render.build_files(render.Context(CLAUDE))
     user_only = {path.split("/")[1] for path, body in files.items()
                  if path.endswith("/SKILL.md") and b"disable-model-invocation: true" in body}
-    assert user_only == {"feature", "ship", "promote", "graduate", "quick"}
+    assert user_only == {"feature", "ship", "quick"}
     codex = render.build_files(render.Context(CODEX))
     assert "policy" not in yaml.safe_load(codex["skills/sync/agents/openai.yaml"])
 

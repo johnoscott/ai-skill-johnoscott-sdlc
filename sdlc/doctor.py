@@ -34,18 +34,9 @@ OK, INFO, WARN, ERROR = "ok", "info", "warn", "error"
 # collides with them. Observed in Claude Code 2.1.332 (2026-11); a plugin namespace avoids them all.
 CLAUDE_BUILTIN_CLASHES = ("ship", "run")
 
-# What each skill needs at the ledger root (the workspace root, or the repo itself) to do its job.
-# Skills not listed only need the pack itself.
-SKILL_NEEDS = {
-    "feature": ("workspace.yaml", "Scripts/feature-number"),
-    "ship": ("workspace.yaml", "Scripts/ship", "Scripts/ship-gate"),
-    "quick": ("Scripts/ship",),
-    "sync": ("workspace.yaml", "Scripts/workspace.py", "Makefile"),
-    "fleet": ("Scripts/fleet",),
-}
+# sdlc.yaml's top-level keys (docs/proposals/generic.md); anything else is probably a typo.
+CONFIG_KEYS = {"github", "numbers", "commands", "version", "gates", "hooks", "archive", "owner"}
 LEDGER_FILES = ("changes", "CHANGELOG.md", "BACKLOG.md", "ROADMAP.md")
-# Skills that still name deck-factory's own apps and builds (README "Next steps" #2).
-DECK_FACTORY_ONLY = ("graduate", "promote", "run")
 CONCEPTS = render.REPO_ROOT / "CONCEPTS.md"
 
 
@@ -230,9 +221,9 @@ def _git(repo: Path, *args: str, run=subprocess.run) -> str | None:
 
 
 def workspace_above(repo: Path) -> Path | None:
-    """Same rule as the hook: a parent holding ``workspace.yaml`` and ``repo/``."""
+    """Same rule as ledger.py and the hook: the nearest parent holding ``workspace.yaml``."""
     for parent in repo.resolve().parents:
-        if (parent / "workspace.yaml").is_file() and (parent / "repo").is_dir():
+        if (parent / "workspace.yaml").is_file():
             return parent
     return None
 
@@ -264,14 +255,9 @@ def check_repo(report: Report, project: Path, installs: list[Install], run=subpr
             report.add(sec, WARN, "No install at the workspace root, where sessions are meant to run",
                        f"uv run sdlc install -v claude --scope project --project-dir {ws}")
     else:
-        report.add(sec, WARN, "Neither a workspace nor inside one — feature, ship, sync and quick need "
-                   f"workspace.yaml and Scripts/ ({CONCEPTS} §4)",
-                   f"Set the repo up as a workspace — `sdlc init` is not built yet ({CONCEPTS} §5)")
+        report.add(sec, OK, "A plain repo — the ledger (changes/, BACKLOG.md …) lives here")
 
-    for skill, needs in SKILL_NEEDS.items():
-        missing = [n for n in needs if not (ledger / n).exists()]
-        if missing:
-            report.readiness[skill] = missing
+    _check_config(report, ledger)
     absent = [n for n in LEDGER_FILES if not (ledger / n).exists()]
     if absent:
         report.add(sec, INFO, f"Not at {ledger} yet: {', '.join(absent)}")
@@ -282,9 +268,47 @@ def check_repo(report: Report, project: Path, installs: list[Install], run=subpr
         if fam in families and not (ledger / rules).exists():
             report.add(sec, WARN, f"No {rules} at {ledger} — the {VENDORS[fam].label} skills read it for the "
                        "process rules", f"Add {ledger / rules}")
-    if "claude" in families and not (ledger / ".claude" / "github-project.json").exists():
-        report.add(sec, INFO, "No .claude/github-project.json — feature/ship skip the project-board moves "
-                   "(issues still work)")
+
+
+def _load_config(ledger: Path) -> dict:
+    path = ledger / "sdlc.yaml"
+    if not path.is_file():
+        return {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict):
+        raise ValueError("expected a mapping at the top")
+    return data
+
+
+def _check_config(report: Report, ledger: Path) -> None:
+    """sdlc.yaml is optional; when present it must parse, and every hook it names must exist."""
+    sec = "Repo"
+    try:
+        cfg = _load_config(ledger)
+    except (OSError, ValueError, yaml.YAMLError) as e:
+        report.add(sec, ERROR, f"sdlc.yaml does not parse: {e}", f"Fix {ledger / 'sdlc.yaml'}")
+        return
+    if not cfg:
+        report.add(sec, INFO, "No sdlc.yaml — every setting is its default (fine for a plain repo)")
+    else:
+        report.add(sec, OK, "sdlc.yaml parses")
+        unknown = sorted(set(cfg) - CONFIG_KEYS)
+        if unknown:
+            report.add(sec, WARN, f"sdlc.yaml: unknown key(s) {', '.join(unknown)}",
+                       f"Expected only: {', '.join(sorted(CONFIG_KEYS))}")
+    hooks = cfg.get("hooks") if isinstance(cfg.get("hooks"), dict) else {}
+    for name, command in hooks.items():
+        if not command:
+            continue
+        first = str(command).split()[0]
+        if "/" in first and not (ledger / first).exists():
+            report.readiness[name] = [first]
+            report.add(sec, WARN, f"hook {name}: {first} not found at {ledger}",
+                       f"Add {first}, or remove hooks.{name} from sdlc.yaml to use the built-in step")
+    github = cfg.get("github") if isinstance(cfg.get("github"), dict) else {}
+    if not github.get("project") and not (ledger / ".claude" / "github-project.json").exists():
+        report.add(sec, INFO, "No project board (github.project in sdlc.yaml) — feature, ship and backlog skip "
+                   "the board moves; issues still work")
 
 
 def _repos(ws: Path) -> list[dict]:

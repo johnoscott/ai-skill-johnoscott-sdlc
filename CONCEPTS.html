@@ -75,10 +75,10 @@
 
 <h1>Concepts</h1>
 <p class="lede">The ideas behind the SDLC skill pack: what it installs, the lifecycle the skills run,
-where the work is recorded, and the ways a repo can be set up to use them.</p>
+where the work is recorded, and the two shapes of project it serves: a plain repo, or a workspace of
+related repos.</p>
 <div class="key">
   <span class="b ok">✅ built in this repo</span>
-  <span class="b port">🔶 in deck-factory, not yet ported</span>
   <span class="b idea">💡 proposed, not built</span>
 </div>
 <nav class="toc">
@@ -151,9 +151,10 @@ agent and installed into that agent's preferences.</p>
   <tr><td><strong>Template tags</strong> <span class="b ok">✅</span></td><td><code>{%cmd x%}</code> → <code>/x</code> or <code>$x</code>; <code>{%skill x%}</code>; <code>{%rules%}</code> → <code>CLAUDE.md</code> or <code>AGENTS.md</code>; <code>{%if vendor%}…{%endif%}</code>. A skill body never hard-codes a vendor.</td></tr>
   <tr><td><strong>Scope</strong> <span class="b ok">✅</span></td><td><em>user</em>: every project the agent opens. <em>project</em>: one repo.</td></tr>
   <tr><td><strong>Manifest</strong> <span class="b ok">✅</span></td><td><code>.sdlc-manifest.json</code> records the hash of each installed file. Re-installs update only unedited files, and uninstalls remove only what the pack placed.</td></tr>
-  <tr><td><strong>Manual-only</strong> <span class="b ok">✅</span></td><td>Every skill is user-invoked. The skills push, tag and merge, so nothing should fire them on its own.</td></tr>
+  <tr><td><strong>Manual-only</strong> <span class="b ok">✅</span></td><td><code>feature</code>, <code>ship</code> and <code>quick</code> push, tag and merge, so only a person typing them starts them. The rest an agent may run.</td></tr>
   <tr><td><strong>Prefix</strong> <span class="b ok">✅</span></td><td><code>--prefix sdlc-</code> renames every skill (<code>/sdlc-feature</code>) and keeps the cross-references working.</td></tr>
-  <tr><td><strong>Importer</strong> <span class="b ok">✅</span></td><td><code>tools/import_deck_factory.py</code> regenerates <code>src/skills/</code> from deck-factory. While it exists, edit its <code>PATCHES</code>, not <code>src/skills/</code> directly.</td></tr>
+  <tr><td><strong><code>ledger.py</code></strong> <span class="b ok">✅</span></td><td>Bundled with the ledger skills: the project's shape, the next feature number, sync, status, the ship gate, archiving, version bumps and the project's own commands.</td></tr>
+  <tr><td><strong><code>sdlc.yaml</code></strong> <span class="b ok">✅</span></td><td>Optional, at the ledger root: what differs per project (GitHub repo and board, reserved numbers, commands, versioning, gates, hooks).</td></tr>
 </table>
 
 <!-- ===================================================================== 2 -->
@@ -195,13 +196,13 @@ agent and installed into that agent's preferences.</p>
 
   <!-- gates -->
   <line class="ar dash" x1="90" y1="124" x2="90" y2="176"/>
-  <rect class="portb" x="22" y="178" width="136" height="30" rx="15"/>
-  <text x="90" y="198" text-anchor="middle" class="mono">feature-number</text>
+  <rect class="okb" x="18" y="178" width="144" height="30" rx="15"/>
+  <text x="90" y="198" text-anchor="middle" class="mono">ledger.py number</text>
   <line class="ar dash" x1="660" y1="124" x2="660" y2="176"/>
-  <rect class="portb" x="598" y="178" width="124" height="30" rx="15"/>
-  <text x="660" y="198" text-anchor="middle" class="mono">ship-gate</text>
+  <rect class="okb" x="596" y="178" width="128" height="30" rx="15"/>
+  <text x="660" y="198" text-anchor="middle" class="mono">ledger.py gate</text>
   <text x="90" y="226" text-anchor="middle" class="sm">unique NNN across remotes</text>
-  <text x="660" y="226" text-anchor="middle" class="sm">pending verdict blocks</text>
+  <text x="660" y="226" text-anchor="middle" class="sm">unticked items block</text>
 
   <!-- quick lane -->
   <line x1="20" y1="246" x2="740" y2="246" stroke="var(--line)" stroke-dasharray="2 4"/>
@@ -210,12 +211,12 @@ agent and installed into that agent's preferences.</p>
   <path class="ar" d="M160,275 L258,275" marker-end="url(#ah2)"/>
   <text x="209" y="268" text-anchor="middle" class="sm">&lt;100 lines</text>
   <rect class="box" x="262" y="258" width="230" height="34" rx="8"/>
-  <text x="377" y="280" text-anchor="middle" class="mono">umbrella  NNN-*-FIXES</text>
+  <text x="377" y="280" text-anchor="middle" class="mono">umbrella  NNN-FIXES</text>
   <path class="ar" d="M492,275 L578,275" marker-end="url(#ah2)"/>
   <rect class="box" x="580" y="258" width="160" height="34" rx="8"/>
-  <text x="660" y="280" text-anchor="middle" class="sm">ships with the release</text>
+  <text x="660" y="280" text-anchor="middle" class="sm">ships as one feature</text>
 </svg>
-<figcaption>The orange boxes make up the core path. The two gates are scripts that aren't ported yet <span class="b port">🔶</span>. Where <code>Scripts/fleet</code> is absent, the acceptance gate is skipped and the acceptance items are just plan text.</figcaption>
+<figcaption>The orange boxes make up the core path. The two gates are built in <span class="b ok">✅</span>: <code>ledger.py number</code> scans <code>changes/</code> and every remote's <code>feature/*</code> branches (numbers from <code>numbers.reserved_from</code> up are held back), and <code>ledger.py gate</code> checks the branch is pushed and clean in every repo that carries it, the plan's acceptance items are ticked and the project's <code>gates:</code> pass. <code>ship force</code> overrides only the acceptance items. A project with its own tooling names it as a <strong>hook</strong> in <code>sdlc.yaml</code>, and the skill runs that instead.</figcaption>
 </figure>
 
 <table>
@@ -224,11 +225,11 @@ agent and installed into that agent's preferences.</p>
   <tr><td><code>plan</code></td><td>Writes <code>NNN.MM-TITLE.md</code>, a plan with <strong>acceptance items</strong>.</td></tr>
   <tr><td><code>loop-prep</code> / <code>loop-next</code> / <code>loop-next-sub-branch</code></td><td>Breaks a large plan into steps (<code>loops/NNN-NAME/STEPS.md</code>, <code>PROGRESS.md</code>, …) and runs one ready step at a time.</td></tr>
   <tr><td><code>ship</code></td><td>Runs the ship gate, then handles the version, <code>CHANGELOG</code>, PR, merge and archive, and returns to <code>main</code>.</td></tr>
-  <tr><td><code>quick</code></td><td>The small-change loop: under ~100 lines in one repo, made on the release's rolling <strong>umbrella</strong> branch, with no issue of its own.</td></tr>
-  <tr><td><code>sync</code></td><td>The one sanctioned way to pull: fetch and fast-forward the workspace and every child.</td></tr>
+  <tr><td><code>quick</code></td><td>The small-change loop: small fixes batched on one rolling <strong>umbrella</strong> feature (<code>NNN-FIXES</code>) that ships as one.</td></tr>
+  <tr><td><code>sync</code></td><td>The one sanctioned way to pull: fetch and fast-forward the repo, or the workspace and every child.</td></tr>
   <tr><td><code>backlog</code> / <code>roadmap</code> / <code>diary</code></td><td>Maintain <code>BACKLOG.md</code>, <code>ROADMAP.md</code> and <code>DIARY.md</code>. Each creates its file if missing.</td></tr>
-  <tr><td><code>fleet</code></td><td>Coordinates concurrent dev instances, worktree slots and acceptance lists.</td></tr>
-  <tr><td><code>graduate</code> / <code>promote</code> / <code>run</code></td><td>Move proven code into a public repo, move a published build to a wider channel, and build and launch the app. These are still deck-factory-specific.</td></tr>
+  <tr><td><code>run</code></td><td>Builds and launches the app with the project's <code>run</code> command.</td></tr>
+  <tr><td><code>board</code> / <code>artefacts</code></td><td>The work-tracks board, and publishing pages to the owner's own bucket.</td></tr>
 </table>
 
 <!-- ===================================================================== 3 -->
@@ -283,22 +284,21 @@ loops/NNN-FEATURE-NAME/   STEPS.md · PROGRESS.md · COMMON-CONTEXT.md · ITERAT
 
 <!-- ===================================================================== 4 -->
 <h2 id="setups"><span class="n">4</span>Ways to set up a repo</h2>
-<p>A repo can be set up in one of four ways. Today the skills assume the <strong>workspace</strong> setup.</p>
+<p>Two shapes, detected by <code>ledger.py</code>: a <code>workspace.yaml</code> at or above the repo makes it a workspace.</p>
 
-<h3>Surfaces only <span class="b ok">✅</span></h3>
-<p><code>sdlc install --scope project</code>. This installs the skills and the hook and nothing else.
-It's the deck-factory <code>--target</code> mode. <code>backlog</code>, <code>roadmap</code>,
-<code>diary</code> and most of <code>plan</code> work like this. <code>feature</code>,
-<code>ship</code>, <code>sync</code> and <code>quick</code> need the scripts and
-<code>workspace.yaml</code>, so they don't.</p>
+<h3>A repo <span class="b ok">✅</span></h3>
+<p><code>sdlc install --scope project</code> (or at user scope). The repo is its own ledger root, and
+every skill works with no setup: the GitHub repo comes from <code>origin</code>, and every setting has
+a default. Add <code>sdlc.yaml</code> for a project board, reserved numbers, the project's commands or
+hooks.</p>
 
-<h3>Workspace <span class="b port">🔶</span></h3>
+<h3>Workspace <span class="b ok">✅</span></h3>
 <p>A <strong>workspace</strong> is a parent repo that holds the ledger and the orchestration and
 <strong>no code</strong>. Sessions run from its root.</p>
 
 <figure>
 <svg viewBox="0 0 760 330" role="img" aria-labelledby="f4t">
-  <title id="f4t">A workspace repo holds the manifest, ledger and scripts; child repos live under repo/app and repo/lib as separate, gitignored clones</title>
+  <title id="f4t">A workspace repo holds the manifest, ledger and settings; child repos live under repo/app and repo/lib as separate, gitignored clones</title>
   <defs>
     <marker id="ah4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah acc" d="M0,0 L10,5 L0,10 z"/></marker>
   </defs>
@@ -314,8 +314,8 @@ It's the deck-factory <code>--target</code> mode. <code>backlog</code>, <code>ro
   <text x="40" y="122" class="mono">CLAUDE.md  README.md</text>
   <text x="40" y="137" class="mono">ROADMAP  BACKLOG  CHANGELOG</text>
   <rect class="box" x="28" y="152" width="200" height="40" rx="7"/>
-  <text x="40" y="170" class="mono">Makefile  Scripts/</text>
-  <text x="40" y="185" class="sm">feature-number · ship-gate · fleet</text>
+  <text x="40" y="170" class="mono">sdlc.yaml</text>
+  <text x="40" y="185" class="sm">optional settings · hooks</text>
   <rect class="box" x="28" y="200" width="200" height="40" rx="7"/>
   <text x="40" y="218" class="mono">changes/  loops/</text>
   <text x="40" y="233" class="sm">the ledger for every child</text>
@@ -347,92 +347,74 @@ It's the deck-factory <code>--target</code> mode. <code>backlog</code>, <code>ro
   <rect class="okb" x="306" y="234" width="408" height="38" rx="19"/>
   <text x="510" y="257" text-anchor="middle" class="mono">feature/NNN-NAME · one branch name in every repo touched</text>
 </svg>
-<figcaption>Several clones of one workspace can run at once. Each one's letter (A, B, …) is in <code>.workspace-clone</code>, and <code>feature-number</code> scans every remote so the clones don't collide.</figcaption>
+<figcaption>Several clones of one workspace can run at once. Each one's letter (A, B, …) is in <code>.workspace-clone</code>, and <code>ledger.py number</code> scans every remote so the clones don't collide.</figcaption>
 </figure>
 
-<h3>Standalone <span class="b idea">💡</span></h3>
-<p>The repo is its own ledger root. It's modelled as <strong>a workspace with no children</strong>,
-so the skills keep one code path. It needs its own marker (e.g. <code>mode: standalone</code>) so it
-is never mistaken for a parent workspace.</p>
-
-<h3>Child of a workspace <span class="b port">🔶</span> / <span class="b idea">💡</span></h3>
-<p>The repo is registered in some workspace's <code>workspace.yaml</code>.</p>
+<h3>Child of a workspace <span class="b ok">✅</span></h3>
+<p>The repo is listed in a workspace's <code>workspace.yaml</code>. A session started inside it still
+finds the workspace's ledger (<code>ledger.py</code>, the Stop hook and <code>sdlc doctor</code> all look
+upwards for <code>workspace.yaml</code>).</p>
 
 <!-- ===================================================================== 5 -->
 <h2 id="moves"><span class="n">5</span>Moving between setups</h2>
 
 <figure>
-<svg viewBox="0 10 760 320" role="img" aria-labelledby="f5t">
-  <title id="f5t">From a plain repo: install surfaces, init standalone, or adopt into a workspace; a standalone repo can also be adopted or found a new workspace</title>
+<svg viewBox="0 0 760 250" role="img" aria-labelledby="f5t">
+  <title id="f5t">A plain repo gets the pack with sdlc install; from there it can be adopted into an existing workspace or found a new one</title>
   <defs>
     <marker id="ah5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
     <marker id="ah5a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah acc" d="M0,0 L10,5 L0,10 z"/></marker>
   </defs>
-  <!-- nodes -->
-  <rect class="box" x="20" y="140" width="140" height="56" rx="10"/>
-  <text x="90" y="164" text-anchor="middle" class="ttl">plain repo</text>
-  <text x="90" y="182" text-anchor="middle" class="sm">no pack</text>
+  <rect class="box" x="20" y="96" width="140" height="56" rx="10"/>
+  <text x="90" y="120" text-anchor="middle" class="ttl">plain repo</text>
+  <text x="90" y="138" text-anchor="middle" class="sm">no pack</text>
 
-  <rect class="okb" x="20" y="20" width="140" height="56" rx="10"/>
-  <text x="90" y="44" text-anchor="middle" class="ttl">surfaces only</text>
-  <text x="90" y="62" text-anchor="middle" class="sm">skills + hook</text>
+  <rect class="okb" x="280" y="96" width="150" height="56" rx="10"/>
+  <text x="355" y="120" text-anchor="middle" class="ttl">a repo</text>
+  <text x="355" y="138" text-anchor="middle" class="sm">its own ledger root</text>
 
-  <rect class="ideab" x="300" y="140" width="150" height="56" rx="10"/>
-  <text x="375" y="164" text-anchor="middle" class="ttl">standalone</text>
-  <text x="375" y="182" text-anchor="middle" class="sm">own ledger root</text>
+  <rect class="ideab" x="580" y="20" width="160" height="66" rx="10"/>
+  <text x="660" y="46" text-anchor="middle" class="ttl">child of an</text>
+  <text x="660" y="64" text-anchor="middle" class="ttl">existing workspace</text>
 
-  <rect class="portb" x="580" y="40" width="160" height="66" rx="10"/>
-  <text x="660" y="66" text-anchor="middle" class="ttl">child of an</text>
-  <text x="660" y="84" text-anchor="middle" class="ttl">existing workspace</text>
+  <rect class="ideab" x="580" y="164" width="160" height="66" rx="10"/>
+  <text x="660" y="190" text-anchor="middle" class="ttl">first child of a</text>
+  <text x="660" y="208" text-anchor="middle" class="ttl">new workspace</text>
 
-  <rect class="ideab" x="580" y="232" width="160" height="66" rx="10"/>
-  <text x="660" y="258" text-anchor="middle" class="ttl">first child of a</text>
-  <text x="660" y="276" text-anchor="middle" class="ttl">new workspace</text>
+  <path class="ar" d="M160,124 L276,124" marker-end="url(#ah5)"/>
+  <text x="218" y="116" text-anchor="middle" class="lbl mono">sdlc install</text>
 
-  <!-- edges -->
-  <path class="ar" d="M90,140 L90,80" marker-end="url(#ah5)"/>
-  <text x="100" y="114" class="lbl mono">sdlc install</text>
+  <path class="ar acc" d="M430,114 C500,104 510,60 576,54" marker-end="url(#ah5a)"/>
+  <text x="448" y="92" class="lbl mono">adopt</text>
 
-  <path class="ar dash" d="M160,168 L296,168" marker-end="url(#ah5)"/>
-  <text x="228" y="160" text-anchor="middle" class="lbl mono">init --standalone</text>
-
-  <path class="ar acc" d="M450,158 C510,150 520,90 576,80" marker-end="url(#ah5a)"/>
-  <text x="520" y="132" class="lbl mono">adopt</text>
-
-  <path class="ar acc" d="M450,180 C510,190 520,250 576,262" marker-end="url(#ah5a)"/>
-  <text x="740" y="224" text-anchor="end" class="lbl mono">init --workspace --adopt</text>
-
-  <path class="ar acc dash" d="M140,140 C220,40 460,40 576,62" marker-end="url(#ah5a)"/>
-  <text x="330" y="40" text-anchor="middle" class="lbl">adopt directly</text>
-
-  <path class="ar acc dash" d="M140,196 C220,300 460,306 576,284" marker-end="url(#ah5a)"/>
-  <text x="330" y="304" text-anchor="middle" class="lbl">found directly</text>
+  <path class="ar acc" d="M430,136 C500,146 510,190 576,196" marker-end="url(#ah5a)"/>
+  <text x="740" y="152" text-anchor="end" class="lbl mono">init --workspace --adopt</text>
 </svg>
 <figcaption>The orange arrows are all the same <strong>adopt</strong> operation. Founding a new workspace means creating an empty one, then adopting the repo into it.</figcaption>
 </figure>
 
 <table>
   <tr><th>Command</th><th>Does</th><th>Status</th></tr>
-  <tr><td><code>sdlc init --standalone [dir]</code></td><td>Makes the repo its own ledger root</td><td><span class="b idea">💡</span></td></tr>
-  <tr><td><code>sdlc init --workspace &lt;dir&gt;</code></td><td>Creates an empty workspace</td><td><span class="b port">🔶 install-workflow.sh --workspace</span></td></tr>
+  <tr><td><code>sdlc init [dir]</code></td><td>Writes a starter <code>sdlc.yaml</code></td><td><span class="b idea">💡</span></td></tr>
+  <tr><td><code>sdlc init --workspace &lt;dir&gt;</code></td><td>Creates an empty workspace</td><td><span class="b idea">💡</span></td></tr>
   <tr><td><code>sdlc init --workspace &lt;dir&gt; --adopt &lt;repo&gt;</code></td><td>Creates a new workspace with this repo as its first child and <code>default_repo</code></td><td><span class="b idea">💡</span></td></tr>
   <tr><td><code>sdlc adopt &lt;repo&gt; --workspace &lt;dir&gt; --kind app|library</code></td><td>Adds an existing repo to an existing workspace</td><td><span class="b idea">💡</span></td></tr>
-  <tr><td><code>sdlc init --child app|library &lt;name&gt;</code></td><td>Scaffolds a brand-new child from <code>templates/</code></td><td><span class="b port">🔶 install-workflow.sh --child</span></td></tr>
+  <tr><td><code>sdlc init --child app|library &lt;name&gt;</code></td><td>Scaffolds a brand-new child from <code>templates/</code></td><td><span class="b idea">💡</span></td></tr>
 </table>
 
 <h3>What adopt does</h3>
 
 <figure>
 <svg viewBox="0 0 760 250" role="img" aria-labelledby="f6t">
-  <title id="f6t">Before: a standalone repo with its own changes. After: it sits under repo/app in the workspace, its changes frozen, new work logged in the workspace ledger</title>
+  <title id="f6t">Before: a repo with its own changes. After: it sits under repo/app in the workspace, its changes frozen, new work logged in the workspace ledger</title>
   <defs>
     <marker id="ah6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah acc" d="M0,0 L10,5 L0,10 z"/></marker>
   </defs>
   <text x="20" y="22" class="sm">BEFORE</text>
   <rect class="frame" x="20" y="32" width="230" height="200" rx="10"/>
   <text x="36" y="58" class="mono ttl">my-repo/</text>
-  <rect class="ideab" x="36" y="72" width="198" height="34" rx="7"/>
-  <text x="48" y="94" class="mono">standalone marker</text>
+  <rect class="box" x="36" y="72" width="198" height="34" rx="7"/>
+  <text x="48" y="94" class="mono">sdlc.yaml</text>
   <rect class="box" x="36" y="116" width="198" height="50" rx="7"/>
   <text x="48" y="137" class="mono">changes/001…042</text>
   <text x="48" y="155" class="sm">its own ledger</text>
@@ -460,7 +442,7 @@ is never mistaken for a parent workspace.</p>
   <text x="538" y="125" class="mono">changes/001…042</text>
   <text x="538" y="143" class="sm">frozen archive</text>
   <rect class="box" x="526" y="164" width="188" height="40" rx="7"/>
-  <text x="538" y="189" class="mono">code…  (marker removed)</text>
+  <text x="538" y="189" class="mono">code…  (sdlc.yaml moved up)</text>
 </svg>
 <figcaption>Numbering continues at 043, so feature numbers stay unique across the workspace's history and the archive.</figcaption>
 </figure>
@@ -468,12 +450,11 @@ is never mistaken for a parent workspace.</p>
 <ol class="steps">
   <li><strong>Places</strong> the repo at <code>repo/&lt;kind&gt;/&lt;name&gt;</code>, by cloning it fresh (safer) or moving the directory.</li>
   <li><strong>Registers</strong> it in <code>workspace.yaml</code>, and sets <code>default_repo</code> if it is the first child.</li>
-  <li><strong>Removes the standalone marker</strong>, so the child doesn't look like a workspace itself.</li>
-  <li><strong>Freezes the ledger</strong>: the repo's own <code>changes/</code> stays as an archive, and new work goes to the workspace's <code>changes/</code>. deck-factory made this move in its feature 601, and the hook already supports it.</li>
-  <li><strong>Keeps feature numbers unique</strong>: <code>feature-number</code> must count the archived numbers too, or adopt reserves that range.</li>
+  <li><strong>Freezes the ledger</strong>: the repo's own <code>changes/</code> stays as an archive, and new work goes to the workspace's <code>changes/</code>. The hook already supports it.</li>
+  <li><strong>Keeps feature numbers unique</strong>: <code>ledger.py number</code> must count the archived numbers too, or adopt reserves that range.</li>
   <li><strong>Refuses</strong> if the tree is dirty or a <code>feature/NNN-*</code> branch is active.</li>
   <li><strong>Moves the install</strong>: it runs <code>sdlc install</code> at the workspace root (where sessions run) and offers to uninstall it from the child.</li>
-  <li><strong>Moves the shared config</strong>: <code>.claude/github-project.json</code> (one board for all children) goes to the workspace. Where <code>CHANGELOG.md</code> belongs still needs checking against <code>Scripts/ship</code>.</li>
+  <li><strong>Moves the shared config</strong>: <code>sdlc.yaml</code> (one board for all children) goes to the workspace, and so does <code>CHANGELOG.md</code>, which is product-level.</li>
 </ol>
 
 <!-- ===================================================================== 6 -->
@@ -482,11 +463,9 @@ is never mistaken for a parent workspace.</p>
   <tr><th>Term</th><th>Meaning</th></tr>
   <tr><td><strong>NNN</strong></td><td>A feature number, three digits, unique across the workspace. Loop sub-steps add a letter (<code>257a</code>).</td></tr>
   <tr><td><strong>MM</strong></td><td>A plan's number within a feature (<code>NNN.MM-*.md</code>). <code>00</code> is the prompt and <code>01</code> the history.</td></tr>
-  <tr><td><strong>Acceptance items</strong></td><td>The checks a plan lists. The ship gate reads their verdicts.</td></tr>
-  <tr><td><strong>Umbrella</strong></td><td>The release's rolling <code>NNN-*-FIXES</code> branch where <code>quick</code> changes land.</td></tr>
-  <tr><td><strong>Lane / slot</strong></td><td>A concurrent dev instance and its worktree (<code>.claude/worktrees/slot-*</code>), managed by <code>fleet</code>.</td></tr>
-  <tr><td><strong>Graduation</strong></td><td>Moving proven private code into a public library or the public app.</td></tr>
-  <tr><td><strong>Unveil</strong></td><td>Making a <code>-prelaunch</code> repo public through a history-less push, never by flipping visibility.</td></tr>
+  <tr><td><strong>Acceptance items</strong></td><td>The checks a plan lists, as a checklist. The ship gate refuses while any is unticked.</td></tr>
+  <tr><td><strong>Umbrella</strong></td><td>The rolling <code>NNN-FIXES</code> feature where <code>quick</code> changes land.</td></tr>
+  <tr><td><strong>Hook</strong></td><td>A project command named in <code>sdlc.yaml</code> that takes over a pack step (<code>ship: Scripts/ship</code>).</td></tr>
   <tr><td><strong>Pin</strong></td><td>The version tag of a library child that consumers build against, recorded in <code>workspace.yaml</code>.</td></tr>
 </table>
 

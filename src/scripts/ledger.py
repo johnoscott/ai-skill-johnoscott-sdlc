@@ -119,6 +119,7 @@ class Ledger:
     root: Path
     shape: str  # repo | workspace
     config: dict
+    default_repo: str | None  # workspace.yaml's workspace.default_repo: the child a command acts on by default
     repos: list[Repo]  # the ledger repo first, then the children in manifest order
     config_file: Path | None
 
@@ -186,9 +187,16 @@ def load(start: Path) -> Ledger:
         repos.append(Repo(name=entry.get("name") or p.name, path=p, rel=entry["path"].rstrip("/"),
                           kind=entry.get("kind") or "other", remote=entry.get("remote"),
                           branch=entry.get("default_branch"), commands=entry.get("commands") or {}))
+    legacy = root / ".claude" / "github-project.json"  # the board's older home; sdlc.yaml wins
+    if not config["github"].get("project") and legacy.is_file():
+        try:
+            data = json.loads(legacy.read_text(encoding="utf-8"))
+            config["github"]["project"] = {"owner": data["owner"], "number": data["number"]}
+        except (ValueError, KeyError, TypeError):
+            pass
     if not config["github"].get("repo"):
         config["github"]["repo"] = github_slug(origin or ws.get("remote") or "")
-    return Ledger(root=root, shape=shape, config=config, repos=repos,
+    return Ledger(root=root, shape=shape, config=config, default_repo=ws.get("default_repo"), repos=repos,
                   config_file=cfg_file if cfg_file.is_file() else None)
 
 
@@ -207,6 +215,7 @@ def cmd_where(lg: Ledger) -> dict:
         "commands": lg.config.get("commands") or {},
         "gates": lg.config.get("gates") or [],
         "owner": lg.config.get("owner"),
+        "default_repo": lg.default_repo,
         "repos": [{"name": r.name, "path": r.rel, "kind": r.kind, "present": r.present,
                    "remote": r.remote, "default_branch": r.branch or (default_branch(r.path) if r.present else None),
                    "commands": r.commands} for r in lg.repos],
@@ -380,11 +389,11 @@ def feature_dir(root: Path, n: str) -> Path | None:
 
 
 def open_acceptance(fdir: Path) -> list[str]:
-    """Unticked items under '## Acceptance items' in the feature's plan files (NNN.MM-*.md, MM >= 02)."""
+    """Unticked items under '## Acceptance items' in the feature's plan files (NNN.MM-*.md, not the prompt or
+    the history)."""
     items = []
     for f in sorted(fdir.glob("*.md")):
-        m = re.match(r"^\d+[a-z]*\.(\d+)-", f.name)
-        if not m or int(m.group(1)) < 2:
+        if not re.match(r"^\d+[a-z]*\.\d+-", f.name) or re.search(r"-(PROMPT|HISTORY)\.md$", f.name, re.I):
             continue
         inside = False
         for line in f.read_text(encoding="utf-8").splitlines():
