@@ -822,3 +822,30 @@ def test_dry_run_reports_a_created_date_change(deck):
     assert rows["i531-pages"] == "would-redate"
     art.publish_many(fresh(r), True)
     assert art.publish(fresh(r), "i531-pages", dry_run=True)["action"] == "unchanged"
+
+
+def test_a_description_is_published_with_the_artefact_without_a_new_version(deck):
+    import json
+    r, bucket = deck
+    art.adopt(r, [], None, True, False)
+    commit(r.root, "adopt")
+    art.publish(fresh(r), "i531-pages")
+    res = art.describe(fresh(r), "i531-pages", "  The wizard,\n  second round.  ")
+    assert res["description"] == "The wizard, second round."  # whitespace folded to one line
+    assert art.describe(fresh(r), "i531-pages") == {"id": "i531-pages", "description": "The wizard, second round."}
+    commit(r.root, "describe")
+    assert art.publish(fresh(r), "i531-pages", dry_run=True)["action"] == "would-describe"
+    rows = {x["id"]: x["action"] for x in art.publish_many(fresh(r), True, dry_run=True)["artefacts"]}
+    assert rows["i531-pages"] == "would-describe"
+    addr = art.address_of(fresh(r), r.config(), r.config()["artefacts"]["i531-pages"], "i531-pages", art.target_for(r.config(), None)[1])
+    before = json.loads((bucket / addr / "_" / "index.json").read_text())
+    assert art.publish(fresh(r), "i531-pages")["action"] == "described"
+    meta = json.loads((bucket / addr / "_" / "index.json").read_text())
+    assert meta["description"] == "The wizard, second round." and meta["versions"] == before["versions"]
+    parent = json.loads((bucket / addr.rsplit("/", 1)[0] / "_" / "index.json").read_text())
+    assert parent["children"][addr.rsplit("/", 1)[1]]["description"] == "The wizard, second round."
+    assert art.publish(fresh(r), "i531-pages", dry_run=True)["action"] == "unchanged"
+    art.describe(fresh(r), "i531-pages", clear=True)
+    commit(r.root, "undescribe")
+    art.publish(fresh(r), "i531-pages")
+    assert "description" not in json.loads((bucket / addr / "_" / "index.json").read_text())

@@ -22,6 +22,7 @@ a static viewer at ``<node>/_/`` on every level of the layout.
     artefacts.py urls [--tag T]                  every artefact's URL, by id and by repo path
     artefacts.py tag ID TAG… [--remove]          tags: shown and searchable in the viewer (#tag)
     artefacts.py tags                            every tag in use
+    artefacts.py describe ID [TEXT] [--clear]    commentary: shown with it in the viewer, searchable
     artefacts.py created <id> [DATE] [--auto]    show or set when it was created (--auto: from git)
     artefacts.py viewer [--target T] [--dry-run] update the target's viewer pages only
     artefacts.py check [ID] [--no-load]          self-contained? (what leaves the artefact, loaded in Chrome too)
@@ -942,6 +943,35 @@ def tags_of(art: dict) -> list[str]:
 def has_tags(art: dict, wanted: list[str] | None) -> bool:
     """Every wanted tag is on the artefact (no wanted tags: every artefact)."""
     return not wanted or set(norm_tags(wanted)) <= set(tags_of(art))
+
+
+def describe_of(art: dict) -> str:
+    """An artefact's description: commentary on it, kept in artefacts.yaml and shown with it in the viewer."""
+    return " ".join(str(art.get("description") or "").split())
+
+
+def set_description(meta: dict, desc: str) -> None:
+    if desc:
+        meta["description"] = desc
+    else:
+        meta.pop("description", None)
+
+
+def describe(repo: Repo, aid: str, text: str | None = None, clear: bool = False) -> dict:
+    """Show, set or clear (--clear) an artefact's description."""
+    cfg = repo.config()
+    if aid not in cfg["artefacts"]:
+        repo.artefact(aid)  # the "no artefact" error
+    art = cfg["artefacts"][aid]
+    if text is None and not clear:
+        return {"id": aid, "description": describe_of(art)}
+    desc = "" if clear else " ".join(text.split())
+    if desc:
+        art["description"] = desc
+    else:
+        art.pop("description", None)
+    save_yaml(repo.config_path, cfg)
+    return {"id": aid, "description": desc, "next": "commit artefacts.yaml, then publish --changed to show it"}
 
 
 def tag(repo: Repo, aid: str, add: list[str], remove: bool = False) -> dict:
@@ -1927,6 +1957,8 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
     feat = (feature_of(location) or {}).get("token") or art.get("feature")
     tags = tags_of(art)
     retag = sorted(meta.get("tags") or []) != tags
+    desc = describe_of(art)  # its commentary, shown with it in the viewer
+    redesc = (meta.get("description") or "") != desc
     made = commit_date(repo.root, commit)  # when the current version was made
     born = created_of(repo, art, location)  # when the artefact was created: the timeline's date
     if born and not art.get("created") and not dry_run and not repo.readonly:
@@ -1935,21 +1967,22 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
     summary = lambda at, cur, thumb: {  # noqa: E731 — the parent folders' line for this artefact
         "kind": "artefact", "title": title, "updated": at, "current": cur, "unpublished": False, "feature": feat,
         "type": kind, "source": source, "location": location, "unit": art.get("unit"), "thumb": thumb, "tags": tags,
-        "made": made, "created": born}
+        "made": made, "created": born, **({"description": desc} if desc else {})}
     if not dry_run and relocated(art, location) and not repo.readonly:
         save_yaml(repo.config_path, cfg)
     if meta.get("current") and meta.get("sha256") == digest and not meta.get("unpublished"):
         if dry_run:
             redate = meta.get("made") != made or meta.get("created") != born
-            return {**result, "action": "would-move" if moved else ("would-retag" if retag else
-                                                                    ("would-redate" if redate else "unchanged"))}
-        if moved or retag or not meta.get("location") or meta.get("made") != made or meta.get("created") != born:
+            return {**result, "action": "would-move" if moved else ("would-retag" if retag else (
+                "would-describe" if redesc else ("would-redate" if redate else "unchanged")))}
+        if moved or retag or redesc or not meta.get("location") or meta.get("made") != made or meta.get("created") != born:
             # the same content, somewhere new: no new version; the record and the folder pages follow it
             at = now()
             if moved:
                 meta.setdefault("moves", []).append({"from": was, "to": location, "at": at, "commit": commit})
             meta.update({"location": location, "source": source, "feature": feat, "tags": tags, "made": made,
                          "created": born})
+            set_description(meta, desc)
             if not meta.get("thumb"):
                 png = make_thumbnail(files, kind)
                 if png:
@@ -1964,6 +1997,8 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
                                  "content_sha256": digest, "at": at, "tags": tags,
                                  "by": by or os.environ.get("SDLC_AGENT", "cli")})
                 return {**result, "action": "moved" if moved else "retagged", **({"from": was} if moved else {})}
+            if redesc:
+                return {**result, "action": "described"}
             return {**result, "action": "unchanged", "added": "record"}
         if meta.get("thumb") and meta.get("source"):
             ensure_viewer(b)
@@ -2018,6 +2053,7 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
                  "current": commit, "sha256": digest, "files": sorted(files), "updated": at, "unpublished": False,
                  "source": source, "location": location, "unit": art.get("unit"), "thumb": thumb, "tags": tags,
                  "made": made, "created": born})
+    set_description(meta, desc)
     write_node(b, addr, meta)
     update_parents(b, addr, summary(at, commit, thumb))
     ensure_viewer(b)
@@ -2061,12 +2097,14 @@ def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_
                 # the content is the same: only the record's dates (when made, when created) may be out of step
                 b = backend(tcfg)
                 meta = read_json(b, node_key(address_of(repo, cfg, art, aid, tcfg))) or {}
-                stale = meta.get("made") != commit_date(repo.root, _commit) or meta.get("created") != created_of(repo, art, location)
+                redesc = (meta.get("description") or "") != describe_of(art)
+                stale = redesc or meta.get("made") != commit_date(repo.root, _commit) or meta.get("created") != created_of(repo, art, location)
                 if not stale:
                     rows.append({"id": aid, "action": "unchanged", "source": location})
                     continue
                 if dry_run:
-                    rows.append({"id": aid, "action": "would-redate", "source": location, "files": 0, "size": 0})
+                    rows.append({"id": aid, "action": "would-describe" if redesc else "would-redate", "source": location,
+                                 "files": 0, "size": 0})
                     continue
             if dry_run:
                 errs = []
@@ -2086,7 +2124,7 @@ def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_
         except Fail as exc:
             failed += 1
             rows.append({"id": aid, "action": "failed", "error": str(exc).splitlines()[0]})
-    todo = [r for r in rows if r["action"] in ("would-publish", "would-move", "would-retag", "would-redate")]
+    todo = [r for r in rows if r["action"] in ("would-publish", "would-move", "would-retag", "would-describe", "would-redate")]
     out = {"artefacts": rows, "failed": failed,
            "counts": {a: sum(1 for r in rows if r["action"] == a) for a in dict.fromkeys(r["action"] for r in rows)}}
     if dry_run and any(r["action"] == "blocked" for r in rows):
@@ -3158,6 +3196,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("tags", nargs="+")
     s.add_argument("--remove", action="store_true")
     sub.add_parser("tags", help="every tag in use, with its artefacts")
+    s = sub.add_parser("describe", help="show, set or clear an artefact's description (shown with it in the viewer)")
+    s.add_argument("id")
+    s.add_argument("text", nargs="?")
+    s.add_argument("--clear", action="store_true")
     s = sub.add_parser("created", help="show or set when an artefact was created (the timeline places it there)")
     s.add_argument("id")
     s.add_argument("date", nargs="?", help="2026-11-03 or 2026-11-03T14:00:00+00:00; omit to show")
@@ -3260,6 +3302,8 @@ def dispatch(a):
         return tag(repo, a.id, a.tags, a.remove)
     if a.cmd == "tags":
         return tag_list(repo)
+    if a.cmd == "describe":
+        return describe(repo, a.id, a.text, a.clear)
     if a.cmd == "created":
         return created(repo, a.id, a.date, a.auto)
     if a.cmd == "link":

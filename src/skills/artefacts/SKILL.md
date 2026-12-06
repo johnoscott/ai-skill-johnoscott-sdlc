@@ -312,6 +312,12 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     track shows. With some on, only those tracks show. "Show all" clears them. A day's cluster in a track
     opens that track's grid (`?group=2026-11-03@tags:plan`). Tracks are remembered. A link can choose
     them: `?tracks=kind&only=PDF|Markdown`. Tracks work in all three orientations.
+- **Descriptions.** `SCRIPT describe <id> "text"` sets an artefact's description (`--clear` removes
+  it; with no text it shows it). The description is commentary on the artefact, kept as `description:` in
+  `artefacts.yaml` and folded to one line. The viewer shows it on grid cards, in the list, in the carousel and
+  preview captions, in the timeline's tooltips and popup grid, and under the title on the artefact's own page.
+  Search finds words in it. Commit, then `publish --changed`: a description change updates the record without a
+  new version, and the dry run says `would-describe`.
 - **Tags.** `SCRIPT tag <id> <tag>… [--remove]` tags an artefact (lowercase words: `wizard`, `ux`, `v2`).
   `adopt --tag <tag>` tags what it adds. `SCRIPT --json tags` lists the tags in use. `status`, `urls`,
   `check` and `publish --all|--changed` take `--tag <tag>` (repeat it to need all of them). A tag change

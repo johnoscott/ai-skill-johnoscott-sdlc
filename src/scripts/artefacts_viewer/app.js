@@ -151,7 +151,7 @@
     let q = new URLSearchParams(location.search).get("q") || "";
     const tagsOf = (c) => Array.isArray(c.tags) ? c.tags : [];
     const hay = (r) => [r.c.title, r.name, r.c.source, r.c.location, r.folder, r.c.feature && `feature ${r.c.feature}`,
-      r.c.current, r.c.type, ...tagsOf(r.c)].filter(Boolean).join(" ").toLowerCase();
+      r.c.current, r.c.type, r.c.description, ...tagsOf(r.c)].filter(Boolean).join(" ").toLowerCase();
     // a word "#name" (or "tag:name") must be one of the artefact's tags; any other word is searched for anywhere
     const matches = (r, w) => {
       const m = /^(?:#|tag:)(.+)$/.exec(w);
@@ -195,6 +195,8 @@
       title: tagOn(t) ? `Stop filtering by #${t}` : `Show only #${t}`,
       onclick: (e) => { e.preventDefault(); e.stopPropagation(); toggleTag(t); },
       onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleTag(t); } } }, `#${t}`);
+    // its description (commentary), where there's room for it; in full in its tooltip
+    const descOf = (c, cls = "desc") => c.description ? el("div", { class: cls, title: c.description }, c.description) : null;
     const tag = (c) => [c.feature ? el("span", { class: "tag" }, `feature ${c.feature}`) : null, ...tagsOf(c).map(tagChip)];
 
     const card = (r) => el("a", { class: `card${r.c.unpublished ? " gone" : ""}`, href: href(r) },
@@ -202,7 +204,8 @@
       el("div", { class: "meta" },
         el("strong", {}, r.c.title || r.name),
         el("div", { class: "line" }, suffix(r.c), tag(r.c)),
-        el("div", { class: "line muted" }, current(r.c), dated(r.c))));
+        el("div", { class: "line muted" }, current(r.c), dated(r.c)),
+        descOf(r.c)));
     const dirHead = (s) => el("summary", {},
       icon(TYPES.folder, 18),
       s.href ? el("a", { href: s.href, class: "dname", title: "Open this folder's own page" }, s.label) : el("span", { class: "dname" }, s.label),
@@ -269,7 +272,7 @@
       el("thead", {}, el("tr", {}, el("th", {}, ""), ...["name", "folder", "file", "current", "created", "updated"].map(heading))),
       el("tbody", {}, sorted(inRows).map((r) => el("tr", { class: r.c.unpublished ? "gone" : "" },
         el("td", { class: "ico" }, picture(r.c, "tiny")),
-        el("td", {}, el("a", { href: href(r) }, r.c.title || r.name), tag(r.c)),
+        el("td", {}, el("a", { href: href(r) }, r.c.title || r.name), tag(r.c), descOf(r.c, "desc small")),
         el("td", { class: "folder-col" }, r.folder ? el("span", { class: "muted", title: r.folder }, r.folder) : ""),
         el("td", {}, suffix(r.c)),
         el("td", {}, current(r.c)),
@@ -303,7 +306,7 @@
           : el("iframe", { class: `slide${c.type === "pdf" ? " pdf" : ""}`, src: liveUrl(r), title: c.title || r.name }),
         el("div", { class: "caption" },
           el("div", {}, r.folder ? el("span", { class: "muted" }, `${r.folder} / `) : null,
-            el("a", { href: href(r) }, el("strong", {}, c.title || r.name)), " ", suffix(c), tag(c)),
+            el("a", { href: href(r) }, el("strong", {}, c.title || r.name)), " ", suffix(c), tag(c), descOf(c, "desc full")),
           el("div", { class: "navs" },
             el("span", { class: "muted" }, current(c), dated(c)),
             arrow(-1, "Previous (←)", "‹"),
@@ -446,7 +449,7 @@
               onclick: () => navigate({ open: r.bpath }) },
               picture(r.c), el("div", { class: "meta" }, el("strong", {}, r.c.title || r.name),
                 el("div", { class: "line" }, suffix(r.c)),
-                el("div", { class: "line muted" }, when(r.c.made || r.c.updated)))))))));
+                el("div", { class: "line muted" }, when(r.c.made || r.c.updated)), descOf(r.c))))))));
     }
     function previewNode(group, open) {
       const list = group ? dayRows(group) : datedRows();
@@ -460,7 +463,8 @@
           el("div", { class: "modal-title" },
             r.folder ? el("span", { class: "muted" }, `${r.folder} / `) : null,
             el("strong", {}, c.title || r.name), " ", suffix(c),
-            el("span", { class: "muted" }, (c.created ? ` · created ${when(c.created)}` : "") + ` · changed ${when(c.made || c.updated)}`)),
+            el("span", { class: "muted" }, (c.created ? ` · created ${when(c.created)}` : "") + ` · changed ${when(c.made || c.updated)}`),
+            descOf(c, "desc full")),
           el("div", { class: "navs" },
             el("a", { href: href(r), class: "btn" }, "Versions"),
             el("button", { type: "button", class: "nav", title: "Earlier (←)", "aria-label": "Earlier", onclick: () => step(-1), disabled: !many }, "‹"),
@@ -886,7 +890,7 @@
           if (cl.items.length === 1) {
             const r = cl.items[0];
             parts.push(el("button", { type: "button", class: `tl-card lay-${tl.lay}${r.c.unpublished ? " gone" : ""}`, style,
-              title: [r.folder, r.c.title || r.name, when(timeOf(r))].filter(Boolean).join("\n"),
+              title: [r.folder, r.c.title || r.name, when(timeOf(r)), r.c.description].filter(Boolean).join("\n"),
               onclick: () => navigate({ open: r.bpath }) },
               picture(r.c, "tl-pic"),
               el("span", { class: "tl-meta" }, el("strong", {}, r.c.title || r.name), el("span", { class: "muted" }, when(timeOf(r))))));
@@ -1212,6 +1216,7 @@
     return el("main", {},
       crumbs(a.path),
       el("h1", {}, a.title || a.id),
+      a.description ? el("p", { class: "lede" }, a.description) : null,
       el("div", { class: "infoline" },
         el("p", { class: "muted" },
           a.unpublished ? "Unpublished (every version below is still kept). " : null,
