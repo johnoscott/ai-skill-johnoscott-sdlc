@@ -138,7 +138,8 @@ page) and a button that copies its link.
   - **Tracks** split it into swimlanes by tag, group, group / project or kind. The pills above filter
     them.
   - Card layouts (title below, title beside, pictures only) and a size slider trade detail for room.
-- **Cards**: a grid of cards across the full width. **Group by** Folder (the repo's folders, nested), None or
+- **Cards**: a grid of cards across the full width. **Details** shows the thumbnail only, with its name, or
+  with all its details; **Group by** Folder (the repo's folders, nested), None or
   Tag, and **Sort by** any of the List's columns (the two views share it); newest first to start with.
 - **List**: sortable columns (name, file, current version, created, published), each folder a heading
   over its rows.

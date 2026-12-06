@@ -247,7 +247,7 @@
     const descOf = (c, cls = "desc") => c.description ? el("div", { class: cls, title: c.description }, c.description) : null;
     const tag = (c) => [c.feature ? el("span", { class: "tag" }, `feature ${c.feature}`) : null, ...tagsOf(c).map(tagChip)];
 
-    const card = (r) => el("a", { class: `card${r.c.unpublished ? " gone" : ""}`, href: href(r), "data-p": r.bpath },
+    const card = (r) => el("a", { class: `card${r.c.unpublished ? " gone" : ""}`, href: href(r), "data-p": r.bpath, title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name },
       el("div", { class: "pic" }, picture(r.c), starBtn(r.bpath)),
       el("div", { class: "meta" },
         el("strong", {}, r.c.title || r.name),
@@ -268,7 +268,15 @@
     const seg = (label, opts, cur, set) => el("div", { class: "seg", role: "group", "aria-label": label },
       el("span", { class: "seg-l" }, label),
       ...opts.map(([k, text]) => el("button", { type: "button", class: k === cur ? "on" : "", "aria-pressed": String(k === cur), onclick: () => set(k) }, text)));
+    // how much each card shows: the thumbnail only, with its name, or the full details (the default)
+    const DETAIL_KEY = "sdlc-artefacts-card-detail";
+    let cardDetail = (() => { try { const v = localStorage.getItem(DETAIL_KEY); return ["thumb", "name", "details"].includes(v) ? v : "details"; } catch { return "details"; } })();
+    const paintDetail = () => { for (const k of ["thumb", "name", "details"]) document.body.classList.toggle(`cd-${k}`, k === cardDetail); };
+    paintDetail();
     const cardBar = () => el("div", { class: "cardbar" },
+      seg("Details", [["thumb", "Thumbnail"], ["name", "Name"], ["details", "Details"]], cardDetail, (k) => {
+        cardDetail = k; try { localStorage.setItem(DETAIL_KEY, k); } catch { /* private mode */ } paintDetail(); show();
+      }),
       seg("Group by", [["folder", "Folder"], ["none", "None"], ["tag", "Tag"]], cardGroup, (k) => {
         cardGroup = k; try { localStorage.setItem(GROUP_KEY, k); } catch { /* private mode */ } show();
       }),

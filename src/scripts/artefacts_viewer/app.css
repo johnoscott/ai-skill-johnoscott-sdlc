@@ -800,3 +800,8 @@ details.sec > summary .secact .x { font-size: 11px; line-height: 1; }
 .seg > button:focus-visible { outline: 1px solid var(--focus); outline-offset: 1px; }
 .sortsel { font: inherit; font-size: 12px; height: 24px; padding: 0 6px; color: var(--fg); background: var(--input, transparent); border: 1px solid var(--input-line, var(--line)); border-radius: 2px; }
 .seg > .sortdir { margin-left: 4px; border-radius: 2px; font-size: 10px; }
+
+/* Cards' Details: the thumbnail only, or with its name, or everything (013) */
+body.cd-thumb .vbody .card .meta { display: none; }
+body.cd-name .vbody .card .meta > :not(strong) { display: none; }
+body.cd-name .vbody .card .meta strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
