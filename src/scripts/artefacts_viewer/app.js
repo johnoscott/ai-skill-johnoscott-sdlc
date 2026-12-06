@@ -80,6 +80,11 @@
       <rect x="4" y="30" width="40" height="16" rx="2" fill="${t.color}"/>
       <text x="24" y="42" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="700" fill="#fff">${t.glyph}</text>`);
   }
+  // A file's icon in the tree: its type's mark in its colour, as VS Code's file icons are.
+  const fileIcon = (c) => {
+    const t = typeOf(c);
+    return el("span", { class: "ficon", style: `--fc:${t.color}`, "aria-hidden": "true", title: t.label }, t.glyph || "•");
+  };
   function picture(c, cls) {
     const t = typeOf(c);
     const box = el("div", { class: `thumb ${cls || ""}` });
@@ -340,17 +345,18 @@
         if (on) strip.scrollLeft = on.offsetLeft - strip.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2;
       });
       return [el("section", { class: "carousel" },
-        c.unpublished
-          ? el("div", { class: "slide gone" }, picture(c), el("p", { class: "muted" }, "Unpublished: every version is still kept."))
-          : el("iframe", { class: `slide${c.type === "pdf" ? " pdf" : ""}`, src: liveUrl(r), title: c.title || r.name }),
+        // above the preview: what it is (title, description, date); below it: previous / next, then the strip
         el("div", { class: "caption" },
           el("div", {}, r.folder ? el("span", { class: "muted" }, `${r.folder} / `) : null,
             starBtn(r.bpath), " ", el("a", { href: href(r) }, el("strong", {}, c.title || r.name)), " ", suffix(c), tag(c), descOf(c, "desc full")),
-          el("div", { class: "navs" },
-            el("span", { class: "muted" }, current(c), dated(c)),
-            arrow(-1, "Previous (←)", "‹"),
-            el("span", { class: "pos" }, `${pos + 1} / ${flat.length}`),
-            arrow(1, "Next (→)", "›"))),
+          el("span", { class: "muted cdate" }, current(c), dated(c))),
+        c.unpublished
+          ? el("div", { class: "slide gone" }, picture(c), el("p", { class: "muted" }, "Unpublished: every version is still kept."))
+          : el("iframe", { class: `slide${c.type === "pdf" ? " pdf" : ""}`, src: liveUrl(r), title: c.title || r.name }),
+        el("div", { class: "navs" },
+          arrow(-1, "Previous (←)", "‹"),
+          el("span", { class: "pos" }, `${pos + 1} / ${flat.length}`),
+          arrow(1, "Next (→)", "›")),
         strip)];
     };
     document.addEventListener("keydown", (e) => {
@@ -1284,15 +1290,37 @@
     };
     document.body.classList.toggle("nav-closed", !!navState.closed);
     const navOpen = () => narrow() ? document.body.classList.contains("nav-open") : !document.body.classList.contains("nav-closed");
+    const NS = "http://www.w3.org/2000/svg";
+    const svgIcon = (d) => { const n = document.createElementNS(NS, "svg"); n.setAttribute("viewBox", "0 0 24 24"); n.setAttribute("width", "24"); n.setAttribute("height", "24"); n.setAttribute("aria-hidden", "true"); n.innerHTML = d; return n; };
+    const ST = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"';
     const navTree = el("nav", { class: "ntree", "aria-label": "Folders" });
+    // Artefacts in the tree too, as files with their type's icon (VS Code's explorer): a toggle in the Folders
+    // header, remembered. Each folder lists its sub-folders first, then its artefacts.
+    const FILES_KEY = "sdlc-artefacts-tree-files";
+    let treeFiles = (() => { try { return localStorage.getItem(FILES_KEY) === "1"; } catch { return false; } })();
+    const fileRow = (r, depth) => el("div", { class: `nrow frow${r.c.unpublished ? " gone" : ""}`, style: `--d:${depth}` },
+      el("span", { class: "chev none" }),
+      el("a", { class: "nlabel", href: href(r), title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name },
+        fileIcon(r.c), el("span", { class: "nl" }, r.c.title || r.name)));
+    const filesBtn = el("button", { type: "button", class: "secact", onclick: (e) => {
+      e.preventDefault(); e.stopPropagation();
+      treeFiles = !treeFiles;
+      try { localStorage.setItem(FILES_KEY, treeFiles ? "1" : "0"); } catch { /* private mode */ }
+      paintFilesBtn(); paintNav();
+    } }, svgIcon(`<path d="M7 3.5h6.5L18 8v12a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20V4a.5.5 0 0 1 0-.5zM13.5 3.5V8H18M10 12.5h5M10 15.5h5" ${ST}/>`));
+    const paintFilesBtn = () => {
+      filesBtn.classList.toggle("on", treeFiles);
+      filesBtn.setAttribute("aria-pressed", String(treeFiles));
+      filesBtn.title = filesBtn.ariaLabel = treeFiles ? "Hide the artefacts in the tree" : "Show the artefacts in the tree";
+    };
     const pickDir = (labels) => { pos = 0; setIn(labels); if (narrow()) setNav(false); contentEl.scrollTo({ top: 0 }); };
     function paintNav() {
       const selKey = scopeOk.join("\u0001");
       const row = (d, labels, depth) => {
-        const key = labels.join("\u0001"), kids = dirsOf(d);
+        const key = labels.join("\u0001"), kids = dirsOf(d), files = treeFiles ? sorted(d.items) : [];
         const onPath = selKey === key || selKey.startsWith(key + "\u0001");
-        const isOpen = kids.length && (onPath || (navState.open === null ? depth < 1 : opened.has(key)));
-        const chev = kids.length
+        const isOpen = (kids.length || files.length) && (onPath || (navState.open === null ? depth < 1 : opened.has(key)));
+        const chev = kids.length || files.length
           ? el("button", { type: "button", class: `chev${isOpen ? " open" : ""}`, "aria-label": isOpen ? "Close" : "Open", "aria-expanded": String(!!isOpen),
             onclick: () => {
               if (navState.open === null) { navState.open = []; dirsOf(t).forEach((x) => opened.add(x.label)); }
@@ -1305,14 +1333,16 @@
           el("button", { type: "button", class: "nlabel", title: d.label, "aria-current": selKey === key ? "true" : null, onclick: () => pickDir(labels) },
             icon(TYPES.folder, 15), el("span", { class: "nl" }, d.label), el("span", { class: "n" }, String(count(d)))),
           d.href ? el("a", { href: d.href, class: "fopen", title: "Open this folder's own page", "aria-label": `Open ${d.label}'s own page` }, "↗") : null),
-          isOpen ? kids.flatMap((k) => row(k, [...labels, k.label], depth + 1)) : null];
+          isOpen ? kids.flatMap((k) => row(k, [...labels, k.label], depth + 1)) : null,
+          isOpen ? files.map((r) => fileRow(r, depth + 1)) : null];
       };
       navTree.replaceChildren(
         el("div", { class: `nrow root${scopeOk.length ? "" : " sel"}`, style: "--d:0" },
           el("span", { class: "chev none" }),
           el("button", { type: "button", class: "nlabel", "aria-current": scopeOk.length ? null : "true", onclick: () => pickDir([]) },
             el("span", { class: "nl" }, "Everything"), el("span", { class: "n" }, String(count(t))))),
-        ...dirsOf(t).flatMap((d) => row(d, [d.label], 0)).flat(Infinity).filter(Boolean));
+        ...dirsOf(t).flatMap((d) => row(d, [d.label], 0)).flat(Infinity).filter(Boolean),
+        ...(treeFiles ? sorted(t.items).map((r) => fileRow(r, 0)) : []));
       const sel = navTree.querySelector(".nrow.sel");
       if (sel && navOpen()) requestAnimationFrame(() => sel.scrollIntoView({ block: "nearest" }));
     }
@@ -1340,9 +1370,6 @@
       document.title = `${title} · Artefacts`;
     }
     // the activity bar, far left (VS Code's): Home, the side bar, search, starred
-    const NS = "http://www.w3.org/2000/svg";
-    const svgIcon = (d) => { const n = document.createElementNS(NS, "svg"); n.setAttribute("viewBox", "0 0 24 24"); n.setAttribute("width", "24"); n.setAttribute("height", "24"); n.setAttribute("aria-hidden", "true"); n.innerHTML = d; return n; };
-    const ST = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"';
     const act = {};
     const actBar = el("nav", { class: "actbar", "aria-label": "Activity" },
       act.home = el("button", { type: "button", title: "Home", "aria-label": "Home", onclick: () => show("home") },
@@ -1355,6 +1382,8 @@
         svgIcon(`<path d="m12 3.8 2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8z" ${ST}/>`)));
     function paintAct() { act.home.classList.toggle("on", view === "home"); act.files.classList.toggle("on", navOpen()); }
     const folderSec = section("Folders", navTree);
+    folderSec.querySelector("summary").insertBefore(filesBtn, folderSec.querySelector("summary .n"));
+    paintFilesBtn();
     const navButton = el("button", { type: "button", class: "navbtn", title: "Folders and tags", "aria-label": "Folders and tags",
       onclick: () => setNav(!navOpen()) }, el("span", { "aria-hidden": "true" }, "☰"));
     const contentEl = el("main", { class: "content" },
@@ -1468,8 +1497,30 @@
     });
     const cmp = el("button", { disabled: true, onclick: showCompare }, "Compare the two selected");
 
-    return el("main", {},
-      crumbs(a.path),
+    // VS Code style, keeping the page's own layout: a top bar (Back, then where it is) and the status bar.
+    // Back returns to the index page it was opened from, as it was left (its view, folder and search live in
+    // its address and this browser); opened directly, it goes to the artefact's folder page.
+    document.body.classList.add("page");
+    const parent = viewerOf((a.path || PATH).split("/").slice(0, -1).join("/"));
+    const cameFromHere = () => {
+      try { return history.length > 1 && !!document.referrer && new URL(document.referrer).origin === location.origin; } catch { return false; }
+    };
+    const back = el("a", { class: "back", href: parent, title: "Back to the index", onclick: (e) => {
+      if (cameFromHere()) { e.preventDefault(); history.back(); }
+    } }, el("span", { class: "barrow", "aria-hidden": "true" }, "←"), "Back");
+    const topBar = el("header", { class: "pagebar" }, back, crumbs(a.path));
+    const kind = typeOf({ type: a.artefact_kind, kind: "artefact" });
+    const statusBar = el("footer", { class: "statusbar" },
+      el("div", { class: "sb-left" },
+        el("span", { class: "sb-where" }, a.path || PATH),
+        el("span", {}, `${versions.length} version${versions.length === 1 ? "" : "s"}`),
+        a.unpublished ? el("span", {}, "unpublished") : a.current ? el("span", { title: "The current version" }, `⎇ ${a.current.slice(0, 7)}`) : null),
+      el("div", { class: "sb-right" },
+        el("span", {}, kind.label),
+        a.updated ? el("span", { title: when(a.updated) }, `published ${ago(a.updated) || when(a.updated)}`) : null));
+    requestAnimationFrame(() => statusBar.querySelector(".sb-right").append(themeBtn));
+
+    return el("div", { class: "pageshell" }, topBar, el("main", {},
       el("h1", { class: "with-star" }, a.title || a.id, " ", starBtn(a.path || PATH)),
       a.description ? el("p", { class: "lede" }, a.description) : null,
       el("div", { class: "infoline" },
@@ -1487,11 +1538,11 @@
       a.unpublished ? null : el("p", { class: "files" }, "Files: ", (a.files || []).map((f) =>
         el("a", { href: at(a.path, f), target: "_blank" }, el("code", {}, f)))),
       el("h2", {}, "Versions"),
-      el("table", {},
+      el("div", { class: "tablewrap" }, el("table", {},
         el("thead", {}, el("tr", {}, el("th", {}, ""), el("th", {}, ""), el("th", {}, "Commit"), el("th", {}, "Subject"), el("th", {}, "Published"), el("th", {}, "By"), el("th", {}, "Size"), el("th", {}, ""))),
-        el("tbody", {}, rows)),
+        el("tbody", {}, rows))),
       el("p", {}, cmp),
-      compare);
+      compare), statusBar);
   }
 
   // A small line diff (longest common subsequence), enough for documents.

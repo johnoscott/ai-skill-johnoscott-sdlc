@@ -279,14 +279,21 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   - The side bar has the search, Starred, a **folder tree** with counts, and the tags. Choosing a folder shows only
     what is inside it, in every view (in the address as `?in=`). A folder with its own page (a feature or
     project) also links there (↗). Chevrons open and close folders, remembered. ☰ hides the sidebar,
-    remembered; on a narrow screen it slides over the page.
+    remembered; on a narrow screen it slides over the page. The file icon in the Folders header shows the
+    **artefacts in the tree** too, as files with their type's icon (`</>`, `M↓`, `PDF`) after each folder's
+    sub-folders; clicking one opens it. Remembered.
   - The breadcrumb bar says where you are (the pages up the address, then the chosen folder); the
     status bar the count, the stars, when it was published, and the theme button.
   - The grid and List show each artefact's **created** date (else when it was first made) and sort by
     it, newest first; the publish time follows as "published …" (its own column in the List).
   - In the List each folder is a **heading over its rows** (its path from the chosen folder, each part a
     link into it), with no folder column. Dates are one line each, the full date in their tooltip.
-  - The Carousel's live page fills the height the caption and strip leave. The timeline is the default view. The view you choose is remembered per browser, and a link can pick one: `…/_/?view=timeline&dir=v`.
+  - The Carousel's title, description and date sit above its live page, which fills the height left; the
+    previous / next controls and the strip of thumbnails sit below it. The timeline is the default view. The view you choose is remembered per browser, and a link can pick one: `…/_/?view=timeline&dir=v`.
+- **An artefact's own page** keeps its one-column layout (title, description, the live preview, files,
+  versions, compare) in the same VS Code style: a top bar with **Back** (to the index page and view it was
+  opened from; opened directly, to its folder's page) and the breadcrumbs, and the status bar (its path,
+  version count, current commit, kind, when it was published, the theme button).
 - **The viewer's own pages** (`_viewer/`, shared by every index on a target) update on any publish.
   After a change to the viewer alone, `SCRIPT viewer [--target T] [--dry-run]` updates just those pages:
   no artefact, record or log is touched. It writes to the live site, so check with `--dry-run` first, and

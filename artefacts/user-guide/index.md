@@ -115,7 +115,8 @@ hidden. A page can name an image instead with `<meta name="artefact:thumbnail" c
 Every folder of the site has the same viewer, laid out like VS Code (in its Light+ and Dark+ themes):
 an activity bar, a **side bar** with the search, starred artefacts, a **folder tree** and the tags, the
 views as tabs, and a status bar. Choosing a folder narrows every view to what's in it; on a phone the
-side bar slides over the page.
+side bar slides over the page. The file icon in the Folders header lists the artefacts in the tree too,
+as files with their type's icon.
 
 - **Home** (the default): the latest change as a hero, a few figures, recent changes by day, and your
   starred artefacts. Star (☆) anything to pin it there and in the side bar; stars are kept in your
@@ -138,7 +139,11 @@ side bar slides over the page.
 - **Thumbnails**: a grid of cards across the full width, in the repo's folders, newest first.
 - **List**: sortable columns (name, file, current version, created, published), each folder a heading
   over its rows.
-- **Carousel**: one artefact at a time, live and filling the window, with a strip of the rest.
+- **Carousel**: one artefact at a time, live and filling the window: its title and description above,
+  previous / next and a strip of the rest below.
+
+An artefact's own page has its preview, files and every version kept, with **Back** to the index you
+came from and the same status bar.
 
 Clicking a card opens a full-page **preview**, with ← → to step through time. Popups are in the
 address and in the browser's history, so **Back** or **Esc** closes only the top one, and a link

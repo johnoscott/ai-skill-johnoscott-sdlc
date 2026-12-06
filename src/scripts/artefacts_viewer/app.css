@@ -128,8 +128,10 @@ iframe.preview.pdf { height: 80vh; background: #525659; }
 .slide.gone .thumb { width: 320px; border-radius: 8px; opacity: .6; }
 .nav { width: 34px; height: 34px; padding: 0 0 3px; border-radius: 99px; font-size: 1.4rem; line-height: 1; color: var(--muted); }
 .nav:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
-.caption { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 0 0; }
-.navs { display: flex; align-items: center; gap: 10px; }
+/* the title, description and date sit above the slide; previous / next and the thumbnails below it */
+.caption { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 10px; }
+.navs { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 8px; }
+.caption .cdate { font-size: 12px; }
 .navs .pos { min-width: 4.5em; text-align: center; font-variant-numeric: tabular-nums; color: var(--muted); }
 .caption .tag { margin-left: 6px; }
 .strip { position: relative; display: flex; gap: 8px; overflow-x: auto; padding: 12px 0 6px; scroll-snap-type: x proximity; }
@@ -660,3 +662,62 @@ button.tile:focus-visible { outline: 1px solid var(--focus); }
 }
 @media (max-width: 560px) { .sb-left > :not(.sb-where) { display: none; } .recent { grid-template-columns: var(--home-thumb, 56px) minmax(0, 1fr) auto; } .recent .rwhen { display: none; } }
 @media (prefers-reduced-motion: reduce) { .sidenav, .chev, details.sec > summary::before { transition: none; } }
+
+/* ------------------------------------------------------------------ artefacts in the folder tree (013) */
+details.sec > summary .secact { all: unset; flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 3px;
+  color: var(--muted); cursor: pointer; visibility: hidden; }
+details.sec > summary:hover .secact, details.sec > summary .secact:focus-visible, details.sec > summary .secact.on { visibility: visible; }
+details.sec > summary .secact svg { width: 16px; height: 16px; }
+details.sec > summary .secact:hover { background: var(--hover); color: var(--fg); }
+details.sec > summary .secact.on { color: var(--fg); background: var(--sel); }
+details.sec > summary .secact:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
+.frow .nlabel { text-decoration: none; }
+.frow.gone .nl { color: var(--muted); text-decoration: line-through; }
+.ficon { flex: none; width: 18px; text-align: center; font: 700 9px/1 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--fc); letter-spacing: -.04em; }
+
+/* ------------------------------------------------------------------ an artefact's own page, VS Code style (013)
+   Its own layout (one column), with a top bar (Back, where it is) and the status bar along the bottom. */
+body.page .pageshell { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
+body.page .pageshell > main { flex: 1; width: 100%; max-width: 1100px; padding: 20px 24px 48px; }
+body.page > .theme { display: none; }  /* it moves into the status bar */
+.pagebar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 4px; height: 35px; padding: 0 12px 0 6px;
+  background: var(--tabs); border-bottom: 1px solid var(--line); }
+.pagebar .back { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border-radius: 3px; text-decoration: none;
+  color: var(--fg); font-size: 13px; flex: none; }
+.pagebar .back:hover { background: var(--hover); }
+.pagebar .back:focus-visible { outline: 1px solid var(--focus); outline-offset: -1px; }
+.pagebar .barrow { font-size: 15px; line-height: 1; }
+.pagebar .crumbs { flex: 1; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  padding-left: 10px; border-left: 1px solid var(--line); }
+.pagebar .crumbs a { text-decoration: none; }
+.pagebar .crumbs a:hover { color: var(--fg); text-decoration: underline; }
+.pagebar .crumbs strong { color: var(--fg); font-weight: 400; }
+.pagebar .crumbs .sep { margin: 0 4px; opacity: .7; }
+body.page .statusbar { position: sticky; bottom: 0; z-index: 30; height: 22px; flex: none; }
+body.page h1 { font-size: 20px; font-weight: 600; letter-spacing: 0; margin: 4px 0 6px; }
+body.page h1.with-star .star { font-size: 18px; width: 26px; height: 26px; }
+body.page h2 { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; margin: 28px 0 6px; color: var(--fg); }
+body.page .lede { font-size: 13px; }
+body.page .infoline .muted { font-size: 12px; }
+body.page iframe { border-radius: 0; }
+body.page .expand { color: var(--muted); }
+body.page .expand:hover { color: var(--fg); }
+body.page table th { font-size: 11px; font-weight: 600; letter-spacing: .02em; padding: 4px 8px; border-bottom: 1px solid var(--line); }
+body.page table td { padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+body.page table tbody tr:hover td { background: var(--hover); }
+body.page tr.current td { background: var(--accent-soft); }
+body.page button { font: inherit; font-size: 13px; padding: 4px 12px; border-radius: 2px; border: 1px solid transparent; background: #0e639c; color: #fff; }
+body.page button:hover:not(:disabled) { background: #1177bb; }
+body.page button.copy, body.page button.star { background: none; color: var(--muted); padding: 0 4px; border: 0; }
+body.page button.copy:hover, body.page button.star:hover { background: var(--hover); color: var(--fg); }
+body.page .statusbar button.theme { background: none; padding: 0 6px; }
+body.page .statusbar button.theme:hover { background: rgb(255 255 255 / .15); }
+body.page pre.diff { border-radius: 0; }
+/* on a phone the versions table scrolls sideways on its own, so the page keeps the screen's width */
+.tablewrap { overflow-x: auto; }
+body.page .pageshell > main { min-width: 0; }
+@media (max-width: 720px) {
+  body.page .pageshell > main { padding: 14px 12px 32px; }
+  .pagebar .crumbs { font-size: 11px; }
+  body.page .statusbar .sb-right > span:first-child { display: none; }
+}

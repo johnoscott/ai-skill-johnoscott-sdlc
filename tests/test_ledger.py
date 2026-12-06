@@ -270,3 +270,9 @@ def test_acceptance_reads_every_plan_but_not_prompt_or_history(tmp_path):
     (d / "007.01-HISTORY.md").write_text("## Acceptance items\n- [ ] not a plan\n")
     (d / "007.01-OLD-STYLE-PLAN.md").write_text("## Acceptance items\n- [ ] counts\n")
     assert ledger.open_acceptance(d) == ["007.01-OLD-STYLE-PLAN.md: counts"]
+
+
+def test_where_prints_no_yaml_anchors(repo, capsys):
+    (repo / "sdlc.yaml").write_text("commands: {test: make test}\n")
+    assert ledger.main(["-C", str(repo), "where"]) == 0
+    assert "&id" not in capsys.readouterr().out

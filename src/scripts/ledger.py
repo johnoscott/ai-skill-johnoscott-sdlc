@@ -536,7 +536,14 @@ def show(data, as_json: bool, text: str | None = None) -> None:
     elif text is not None:
         print(text)
     else:
-        print(yaml.safe_dump(data, sort_keys=False, allow_unicode=True).rstrip())
+        print(yaml.dump(data, Dumper=_Plain, sort_keys=False, allow_unicode=True).rstrip())
+
+
+class _Plain(yaml.SafeDumper):
+    """YAML for people: a setting shared by two places is written out twice, never as an &anchor."""
+
+    def ignore_aliases(self, data):
+        return True
 
 
 def main(argv: list[str] | None = None) -> int:
