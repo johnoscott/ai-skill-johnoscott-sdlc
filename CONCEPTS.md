@@ -3,8 +3,7 @@
 The ideas behind the SDLC skill pack: what it installs, the lifecycle the skills run, where
 the work is recorded, and the ways a repo can be set up to use them.
 
-> **Status key.** ✅ built in this repo · 🔶 exists in deck-factory, not yet ported ·
-> 💡 proposed, not built anywhere.
+> **Status key.** ✅ built in this repo · 💡 proposed, not built yet.
 
 ---
 
@@ -25,9 +24,10 @@ src/hooks/log_history.py   ─┘
 | **Template tags** | `{%cmd x%}` → `/x` or `$x`; `{%skill x%}`; `{%rules%}` → `CLAUDE.md` or `AGENTS.md`; `{%if vendor%}…{%endif%}`. A skill body never hard-codes a vendor. ✅ |
 | **Scope** | **user**: every project the agent opens (`~/.claude/skills`, …). **project**: one repo (`.claude/skills`, …). ✅ |
 | **Manifest** | `<skills-dir>/.sdlc-manifest.json` records the hash of each installed file. Re-installs update only unedited files, and uninstalls remove only what the pack placed. ✅ |
-| **Manual-only** | Every skill is user-invoked. The skills push, tag and merge, so nothing should fire them on its own. ✅ |
+| **Manual-only** | `feature`, `ship` and `quick` push, tag and merge, so only a person typing them starts them. The rest an agent may run. ✅ |
 | **Prefix** | `--prefix sdlc-` renames every skill (`/sdlc-feature`) and keeps the cross-references working. ✅ |
-| **Importer** | `tools/import_deck_factory.py` regenerates `src/skills/` from deck-factory. While it exists, edit its `PATCHES`, not `src/skills/` directly. ✅ |
+| **`ledger.py`** | Bundled with the ledger skills: the project's shape, the next feature number, sync, status, the ship gate, archiving, version bumps and the project's own commands. ✅ |
+| **`sdlc.yaml`** | Optional, at the ledger root: what differs per project (GitHub repo and board, reserved numbers, commands, versioning, gates, hooks). ✅ |
 
 ---
 
@@ -41,20 +41,22 @@ The core path is **`feature → plan → (loop) → ship`**. Small changes use `
 | `plan` | Writes `NNN.MM-TITLE.md`, a plan with **acceptance items**. |
 | `loop-prep` / `loop-next` / `loop-next-sub-branch` | Breaks a large plan into steps (`loops/NNN-NAME/STEPS.md`, `PROGRESS.md`, …) and runs one ready step at a time. |
 | `ship` | Runs the **ship gate**, then handles the version, `CHANGELOG`, PR, merge and archive, and returns to `main`. |
-| `quick` | The small-change loop: under ~100 lines in one repo, made on the release's rolling **umbrella** branch, with no issue of its own. |
-| `sync` | The one sanctioned way to pull: fetch and fast-forward the workspace and every child. |
+| `quick` | The small-change loop: small fixes batched on one rolling **umbrella** feature (`NNN-FIXES`) that ships as one. |
+| `sync` | The one sanctioned way to pull: fetch and fast-forward the repo, or the workspace and every child. |
 | `backlog` / `roadmap` / `diary` | Maintain `BACKLOG.md`, `ROADMAP.md` and `DIARY.md`. Each creates its file if missing. |
-| `fleet` | Coordinates concurrent dev instances, worktree slots and acceptance lists (`Scripts/fleet`). |
-| `graduate` / `promote` / `run` | Move proven code into a public repo, move a published build to a wider channel, and build and launch the app. These are still deck-factory-specific. |
+| `run` | Builds and launches the app with the project's `run` command. |
+| `board` / `artefacts` | The work-tracks board, and publishing pages to the owner's own bucket. |
 
 ### Gates
 
-- **Feature number.** `Scripts/feature-number` picks the next free `NNN` by scanning local
-  `changes/` and the `feature/*` branches on every remote, so separate clones can't collide. 🔶
-- **Ship gate.** `Scripts/ship-gate --changeref NNN` reads the acceptance verdicts. `pending` and
-  `accepted-with-issues` block the ship; only `ship force` overrides them. 🔶
-- **Graceful degradation.** Where `Scripts/fleet` is absent, the acceptance gate is skipped and
-  the acceptance items are just plan text.
+- **Feature number.** `ledger.py number` picks the next free `NNN` by scanning local `changes/` and
+  the `feature/*` branches on every remote, so separate clones can't collide. Numbers from
+  `numbers.reserved_from` up are held back. ✅
+- **Ship gate.** `ledger.py gate NNN`: the feature branch is pushed and clean in every repo that carries
+  it, the plan's acceptance items are ticked, and the project's `gates:` commands pass. `ship force`
+  overrides only the acceptance items. ✅
+- **Hooks.** A project with its own tooling names it in `sdlc.yaml` (`hooks: {gate: …, ship: …}`) and
+  the skill runs that instead of the built-in step. ✅
 
 ---
 
@@ -79,15 +81,15 @@ user scope. If a **workspace** is above the repo, it logs to the workspace's `ch
 
 ## 4. Ways to set up a repo
 
-A repo can be set up in one of four ways. Today the skills assume the **workspace** setup.
+Two shapes, detected by `ledger.py` (a `workspace.yaml` at or above the repo makes it a workspace).
 
-### Surfaces only ✅
+### A repo ✅
 
-`sdlc install --scope project`. This installs the skills and the hook and nothing else. It's the
-deck-factory `--target` mode. `backlog`, `roadmap`, `diary` and most of `plan` work like this.
-`feature`, `ship`, `sync` and `quick` need the scripts and `workspace.yaml`, so they don't.
+`sdlc install --scope project` (or at user scope). The repo is its own ledger root, and every skill
+works with no setup: the GitHub repo comes from `origin`, and every setting has a default. Add
+`sdlc.yaml` for a project board, reserved numbers, the project's commands or hooks.
 
-### Workspace 🔶
+### Workspace ✅
 
 A **workspace** is a parent repo that holds the ledger and the orchestration and **no code**.
 Sessions run from its root.
@@ -96,14 +98,14 @@ Sessions run from its root.
 my-workspace/                 ← git repo, no code (enforced by CI)
   workspace.yaml              the child manifest
   CLAUDE.md  README.md  ROADMAP.md  BACKLOG.md  CHANGELOG.md
-  Makefile  Scripts/          status · doctor · clone · feature-number · ship-gate · ship · fleet
+  sdlc.yaml                   optional settings and hooks
   changes/  loops/  probes/  acceptance/
   docs/  templates/{app,library}/
   repo/app/<name>/            ← children: their own clones, gitignored here (not submodules)
   repo/lib/<name>/
 ```
 
-- **Child.** An app or library repo under `repo/<kind>/<name>`, listed in `workspace.yaml` with
+- **Child.** An app or library repo (by convention under `repo/<kind>/<name>`), listed in `workspace.yaml` with
   `kind`, `path`, `remote`, `default_branch`, and `pin` for a library. It keeps its own history;
   the workspace never owns it.
 - **`default_repo`.** The child a command acts on when nothing else names one.
@@ -112,55 +114,43 @@ my-workspace/                 ← git repo, no code (enforced by CI)
 - **Clone letter.** `.workspace-clone` identifies the clone (A, B, …). Several clones of one
   workspace can run concurrently.
 
-### Standalone 💡
+### Child of a workspace ✅
 
-The repo is its own ledger root. It's modelled as **a workspace with no children**, so the
-skills keep one code path. It needs its own marker (e.g. `mode: standalone`) so it is never
-mistaken for a parent workspace.
-
-### Child of a workspace 🔶 / 💡
-
-The repo is registered in some workspace's `workspace.yaml`.
+The repo is listed in a workspace's `workspace.yaml`. A session started inside it still finds the
+workspace's ledger (`ledger.py`, the Stop hook and `sdlc doctor` all look upwards for `workspace.yaml`).
 
 ---
 
 ## 5. Moving between setups
 
 ```
-                   init --standalone
-   plain repo ───────────────────────────▶ standalone
-        │                                       │
-        │ adopt                                 │ adopt
-        ▼                                       ▼
-   child of an existing workspace  ◀─────  (same operation)
+   repo ──── adopt ────▶ child of an existing workspace
 
    new workspace + first child  =  init --workspace <dir> --adopt <repo>
 ```
 
 | Command | Does | Status |
 |---|---|---|
-| `sdlc init --standalone [dir]` | Makes the repo its own ledger root | 💡 |
-| `sdlc init --workspace <dir>` | Creates an empty workspace | 🔶 (`install-workflow.sh --workspace`) |
+| `sdlc init [dir]` | Writes a starter `sdlc.yaml` | 💡 |
+| `sdlc init --workspace <dir>` | Creates an empty workspace | 💡 |
 | `sdlc init --workspace <dir> --adopt <repo>` | Creates a new workspace with this repo as its first child and `default_repo` | 💡 |
 | `sdlc adopt <repo> --workspace <dir> --kind app\|library` | Adds an existing repo to an existing workspace | 💡 |
-| `sdlc init --child app\|library <name>` | Scaffolds a brand-new child from `templates/` | 🔶 (`install-workflow.sh --child`) |
+| `sdlc init --child app\|library <name>` | Scaffolds a brand-new child from `templates/` | 💡 |
 
 **Adopt** is the main operation. Starting a new workspace means creating an empty one, then
 adopting the repo into it. Adopting:
 
 1. **Places** the repo at `repo/<kind>/<name>`, by cloning it fresh (safer) or moving the directory.
 2. **Registers** it in `workspace.yaml`, and sets `default_repo` if it is the first child.
-3. **Removes the standalone marker**, so the child doesn't look like a workspace itself.
-4. **Freezes the ledger**: the repo's own `changes/` stays as an archive, and new work goes to
-   the workspace's `changes/`. deck-factory made this move in its feature 601, and the hook
-   already supports it.
-5. **Keeps feature numbers unique**: `feature-number` must count the archived numbers too, or
+3. **Freezes the ledger**: the repo's own `changes/` stays as an archive, and new work goes to
+   the workspace's `changes/`. The hook already supports it.
+4. **Keeps feature numbers unique**: `ledger.py number` must count the archived numbers too, or
    adopt reserves that range.
-6. **Refuses** if the tree is dirty or a `feature/NNN-*` branch is active.
-7. **Moves the install**: it runs `sdlc install` at the workspace root (where sessions run) and
+5. **Refuses** if the tree is dirty or a `feature/NNN-*` branch is active.
+6. **Moves the install**: it runs `sdlc install` at the workspace root (where sessions run) and
    offers to uninstall it from the child.
-8. **Moves the shared config**: `.claude/github-project.json` (one board for all children) goes
-   to the workspace. Where `CHANGELOG.md` belongs still needs checking against `Scripts/ship`.
+7. **Moves the shared config**: `sdlc.yaml` (one board for all children) goes to the workspace, and
+   so does `CHANGELOG.md`, which is product-level.
 
 ---
 
@@ -170,9 +160,7 @@ adopting the repo into it. Adopting:
 |---|---|
 | **NNN** | A feature number, three digits, unique across the workspace. Loop sub-steps add a letter (`257a`). |
 | **MM** | A plan's number within a feature (`NNN.MM-*.md`). `00` is the prompt and `01` the history. |
-| **Acceptance items** | The checks a plan lists. The ship gate reads their verdicts. |
-| **Umbrella** | The release's rolling `NNN-*-FIXES` branch where `quick` changes land. |
-| **Lane / slot** | A concurrent dev instance and its worktree (`.claude/worktrees/slot-*`), managed by `fleet`. |
-| **Graduation** | Moving proven private code into a public library or the public app. |
-| **Unveil** | Making a `-prelaunch` repo public through a history-less push, never by flipping visibility. |
+| **Acceptance items** | The checks a plan lists, as a checklist. The ship gate refuses while any is unticked. |
+| **Umbrella** | The rolling `NNN-FIXES` feature where `quick` changes land. |
+| **Hook** | A project command named in `sdlc.yaml` that takes over a pack step (`ship: Scripts/ship`). |
 | **Pin** | The version tag of a library child that consumers build against, recorded in `workspace.yaml`. |

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Template: single page</title>
+<link rel="stylesheet" href="house.css">
+<script src="house.js"></script>
+<style>
+  main { max-width: 980px; margin: 0 auto; padding: 56px 24px 96px; }
+  .eyebrow { color: var(--muted); font-size: .85rem; letter-spacing: .06em; text-transform: uppercase; margin: 0 0 .6em; }
+  .lede { font-size: 1.2rem; color: var(--muted); max-width: 56ch; }
+  .hero { display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; align-items: center; margin-bottom: 48px; }
+  @media (max-width: 760px) { .hero { grid-template-columns: 1fr; } }
+
+  /* An animated figure. It grows in; the thumbnail shows it grown (the end state, no motion). */
+  .chart { display: flex; align-items: flex-end; gap: 10px; height: 220px; padding: 20px; }
+  .chart span { flex: 1; border-radius: 6px 6px 2px 2px; background: var(--accent); height: var(--h);
+                transform-origin: bottom; animation: grow 1.4s cubic-bezier(.2, .8, .2, 1) both; }
+  .chart span:nth-child(odd) { background: color-mix(in srgb, var(--accent) 55%, var(--surface)); }
+  .chart span:nth-child(2) { animation-delay: .1s } .chart span:nth-child(3) { animation-delay: .2s }
+  .chart span:nth-child(4) { animation-delay: .3s } .chart span:nth-child(5) { animation-delay: .4s }
+  .chart span:nth-child(6) { animation-delay: .5s } .chart span:nth-child(7) { animation-delay: .6s }
+  @keyframes grow { from { transform: scaleY(.04); } }
+  [data-thumbnail] .chart span { animation: none; }
+  @media (prefers-reduced-motion: reduce) { .chart span { animation: none; } }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+  .grid .card h3 { margin-top: 0; }
+  footer { margin-top: 64px; color: var(--muted); font-size: .85rem; }
+</style>
+</head>
+<body>
+<main>
+  <section class="hero">
+    <div>
+      <p class="eyebrow">ai-skill-johnoscott-sdlc</p>
+      <h1>Template: single page</h1>
+      <p class="lede">One sentence on what this page is and who it is for.</p>
+      <p><span class="pill">Draft</span></p>
+    </div>
+    <div class="card chart" aria-hidden="true">
+      <span style="--h:38%"></span><span style="--h:52%"></span><span style="--h:46%"></span>
+      <span style="--h:70%"></span><span style="--h:64%"></span><span style="--h:86%"></span><span style="--h:94%"></span>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card"><h3>What</h3><p class="muted">The change, the finding or the proposal, in a few lines.</p></div>
+    <div class="card"><h3>Why</h3><p class="muted">What it is for, and what happens without it.</p></div>
+    <div class="card"><h3>Next</h3><p class="muted">The decision or the step this page asks for.</p></div>
+  </section>
+
+  <h2>Detail</h2>
+  <p>Write the body here. Styles come from <code>house.css</code> (the project's house style, copied in),
+     so the page follows light and dark and looks like the project's other artefacts.</p>
+
+  <footer>ai-skill-johnoscott-sdlc · 2026-12-06</footer>
+</main>
+</body>
+</html>

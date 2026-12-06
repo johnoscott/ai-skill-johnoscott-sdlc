@@ -39,6 +39,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(tmp_path / "user" / "artefacts.yaml"))
     monkeypatch.setenv("SDLC_AGENT", "test")
     monkeypatch.setenv("SDLC_ARTEFACTS_THUMBS", "0")  # no headless Chrome in unit tests
+    monkeypatch.setenv("SDLC_ARTEFACTS_RUNTIME", "0")  # nor the page-load check (its own tests turn it on)
     art.setup_target("local", "dir", None, None, str(bucket), None, True)
     r = art.Repo(repo)
     art.init(r, None, None, None)
@@ -159,9 +160,25 @@ def test_layouts_and_reserved_names():
 
 def test_viewer_stub_points_at_the_root_from_any_depth():
     assert b'data-root="../"' in art.stub_html("")
-    assert b'src="../../../../_viewer/app.js?v=' in art.stub_html("g/p/x")
+    assert b'src="../../../../_viewer/app.js"' in art.stub_html("g/p/x")
     root_page = art.stub_html("", at_root_page=True)
     assert b'data-root="./"' in root_page and b'data-index="_/index.json"' in root_page
+
+
+def test_the_viewer_is_an_installable_web_app_without_cache_busting():
+    import json
+    stub = art.stub_html("g/p/x").decode()
+    # the manifest (fetched with the sign-in's cookie), icons and theme colour; no ?v= anywhere
+    assert '<link rel="manifest" href="../../../../_viewer/manifest.webmanifest" crossorigin="use-credentials">' in stub
+    assert 'rel="apple-touch-icon"' in stub and 'name="theme-color"' in stub and "?v=" not in stub
+    m = json.loads((art.VIEWER_SRC / "manifest.webmanifest").read_text())
+    assert m["display"] == "standalone" and m["start_url"] == m["scope"] == "../"
+    for icon in m["icons"]:  # every icon it names ships with the viewer
+        assert (art.VIEWER_SRC / icon["src"]).is_file()
+    assert {"192x192", "512x512"} <= {i["sizes"] for i in m["icons"]}
+    assert any(i.get("purpose") == "maskable" for i in m["icons"])
+    assert art.ctype("_viewer/manifest.webmanifest").startswith("application/manifest+json")
+    assert not list(art.VIEWER_SRC.glob("*sw*.js"))  # no service worker: updates show on the next load
 
 
 def test_pdf_and_single_html_sources(env):
@@ -307,3 +324,87 @@ def test_thumbnails_types_and_backfill(env, monkeypatch):
     art.rollback(r, "doc", v1)
     proj = json.loads((bucket / "acme/widget-app/_/index.json").read_text())
     assert proj["children"]["doc"]["thumb"] == f"acme/widget-app/doc/_/thumbs/{v1}.png"
+
+
+@pytest.mark.skipif(not __import__("shutil").which("node"), reason="node not installed")
+def test_worker_accepts_cloudflare_access_and_share_links(tmp_path):
+    worker = SCRIPT.parent / "artefacts_worker" / "index.js"
+    mod = tmp_path / "w.mjs"
+    mod.write_text(worker.read_text())
+    out = subprocess.run(["node", str(Path(__file__).parent / "worker_access_check.mjs"), str(mod), "K",
+                          art.mint("K", "g/p/x", 3600)], capture_output=True, text=True, check=True).stdout
+    r = json.loads(out)
+    assert r["anon"] == 401
+    assert r["access_root"] == 200 and r["access_y"] == 200 and r["access_cookie"] == 200
+    assert r["wrong_aud"] == 401 and r["expired"] == 401 and r["forged"] == 401 and r["wrong_iss"] == 401
+    assert r["certs_fetched"] == 1  # cached
+    assert r["share_set"] == [302, "/_share/g/p/x/", True]
+    assert r["share_x"] == 200 and r["share_x_body"] == "x" and r["share_viewer"] == 200
+    assert r["share_y"] == 401 and r["share_main"] == 401 and r["share_anon"] == 401 and r["share_bad"] == 401
+
+
+def test_share_links_go_through_share_path_behind_access(tmp_path, monkeypatch):
+    monkeypatch.setattr(art, "load_key", lambda name: "K")
+    t = {"backend": "cloudflare-r2", "base_url": "https://a.example.com"}
+    assert "/_auth?t=" in art.signed_link("x", t, "g/p/x", "7d")["url"]
+    t["sso"] = {"team": "acme.cloudflareaccess.com", "aud": "a" * 64}
+    assert art.signed_link("x", t, "g/p/x", "7d")["url"].startswith("https://a.example.com/_share/g/p/x/?t=")
+
+
+def test_setup_sso_explains_then_validates(tmp_path, monkeypatch):
+    monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(tmp_path / "u.yaml"))
+    art.save_yaml(tmp_path / "u.yaml", {"default": "x", "targets": {"x": {
+        "backend": "cloudflare-r2", "bucket": "b", "host": "a.example.com", "base_url": "https://a.example.com"}}})
+    monkeypatch.setattr(art, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "logged in", ""))
+    monkeypatch.setattr(art, "wrangler_logged_in", lambda: True, raising=False)
+    shown = art.setup_sso("x", art.load_yaml(tmp_path / "u.yaml")["targets"]["x"], {}, None, None, False, None)
+    assert not shown["ok"] and "Create token" in shown["would_run"] and "a.example.com/_share" in shown["would_run"]
+    assert "Bypass" in art.setup_step("sso", "x", False, how=True)["how"]
+    with pytest.raises(art.Fail):
+        art.setup_sso("x", {"host": "h", "bucket": "b"}, {}, "acme", "not-hex", False, None)
+    plan = art.setup_sso("x", {"host": "h", "bucket": "b"}, {}, "acme", "A" * 64, False, None)
+    assert "ACCESS_TEAM=acme.cloudflareaccess.com" in plan["would_run"]
+
+
+def test_provision_access_makes_both_applications_and_is_idempotent(monkeypatch):
+    calls, store = [], {"policies": [], "apps": []}
+
+    def api(token, method, path, body=None):
+        calls.append((method, path.split("/access/")[-1] if "/access/" in path else path))
+        if path.endswith("/access/organizations"):
+            return {"auth_domain": "acme.cloudflareaccess.com"}
+        kind = "policies" if "/access/policies" in path else "apps"
+        if method == "GET":
+            return store[kind]
+        item = {**body, "id": body.get("name"), **({"aud": "f" * 64} if kind == "apps" else {})}
+        if method == "POST":
+            store[kind].append(item)
+        return item
+    monkeypatch.setattr(art, "cf_api", api)
+    got = art.provision_access("T", "acct", "a.example.com", "me@example.com")
+    assert got == {"team": "acme.cloudflareaccess.com", "aud": "f" * 64}
+    assert [a["domain"] for a in store["apps"]] == ["a.example.com", "a.example.com/_share"]
+    owner, share = store["policies"]
+    assert owner["decision"] == "allow" and owner["include"] == [{"email": {"email": "me@example.com"}}]
+    assert share["decision"] == "bypass" and share["include"] == [{"everyone": {}}]
+    assert store["apps"][0]["policies"] == [{"id": "artefacts owner", "precedence": 1}]
+    calls.clear()
+    art.provision_access("T", "acct", "a.example.com", "me@example.com")  # again: updates, makes nothing new
+    assert not [c for c in calls if c[0] == "POST"] and len(store["apps"]) == 2
+
+
+def test_api_token_is_taken_from_the_clipboard_and_kept(tmp_path, monkeypatch):
+    monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(tmp_path / "u.yaml"))
+    monkeypatch.delenv("SDLC_CF_API_TOKEN", raising=False)
+    monkeypatch.setattr(art.sys, "platform", "darwin")
+    clips = iter(["old text", "old text", "not a token!", "A" * 40])
+    monkeypatch.setattr(art, "_clipboard", lambda: next(clips))
+    monkeypatch.setattr(art.time, "sleep", lambda s: None)
+    opened, copied = [], []
+    monkeypatch.setattr(art.subprocess, "run", lambda args, **k: (opened if args[0] == "open" else copied).append(args))
+    monkeypatch.setattr(art, "cf_api", lambda tok, m, p, b=None: {"status": "active" if tok == "A" * 40 else "x"})
+    assert art.obtain_api_token("x", "acct") == "A" * 40
+    assert "permissionGroupKeys" in opened[0][1] and "/acct/api-tokens" in opened[0][1]
+    assert copied and art.load_key("x-cfapi") == "A" * 40  # kept, and the clipboard cleared
+    assert art.obtain_api_token("x", "acct") == "A" * 40  # next time: the stored one, no page
+    assert len(opened) == 1

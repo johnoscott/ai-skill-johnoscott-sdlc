@@ -13,8 +13,8 @@ vendor-neutrally, then **build** it for a coding agent and **install** it into t
 | **Claude Code plugin** | `/sdlc:feature` | `~/.claude/skills/<namespace>/` (hook inside the plugin) | — |
 | **Google Antigravity** | `/feature` | `~/.gemini/config/skills/` · `~/.gemini/config/hooks.json` | `.agents/skills/` · `.agents/hooks.json` |
 
-Migrated from `deck-factory-A/workflow/` (the per-project installer recipe). See
-"Relationship to deck-factory" below.
+It works in any git repo, and in a **workspace** that manages several related repos. See "Projects:
+a repo or a workspace" below.
 
 ## Quick start
 
@@ -42,6 +42,8 @@ commands for anything wrong, and exits 1 on an error. `-q` shows only the proble
 - **Repo.** Whether the repo is a git repo, a workspace root, a workspace child (and listed in
   `workspace.yaml`) or neither. It also lists which skills can actually run given the `Scripts/`
   and files present at the ledger root.
+- **Board.** When the ledger root has `board/`: it passes the board's checks, `board/out/` matches a
+  fresh render, and no in-progress milestone's track file has sat unchanged for over 7 days.
 - **Tools.** `git`, an authenticated `gh`, and Python 3.9+ when a hook is installed.
 
 ### As a Claude Code plugin (namespaced skills)
@@ -105,16 +107,49 @@ pass the flag, and uninstall removes it.
 
 ## The skills
 
-`feature` · `plan` · `ship` · `quick` · `sync` · `backlog` · `roadmap` · `diary` · `fleet` ·
-`graduate` · `promote` · `run` · `loop-prep` · `loop-next` · `loop-next-sub-branch`
+`feature` · `plan` · `ship` · `quick` · `sync` · `backlog` · `roadmap` · `diary` · `run` ·
+`loop-prep` · `loop-next` · `loop-next-sub-branch` · `artefacts` · `board`
 
-All are **manual-only**: `disable-model-invocation: true` (Claude, Cursor) and
-`allow_implicit_invocation: false` (Codex). They push, tag and merge, so nothing should fire
-them on its own. Antigravity has no equivalent flag; it may pick a skill up from its
-description.
+The three that act outward — `feature`, `ship`, `quick` (they push, tag and merge) — are
+**manual-only**: `disable-model-invocation: true` (Claude, Cursor) and
+`allow_implicit_invocation: false` (Codex), so only a person typing them starts them. The rest read,
+or change only the clone's own files, so an agent session — a manager, a worker, a loop — can
+run them too. Antigravity has no equivalent flag; it may pick any skill up from its description.
+
+The ledger skills carry `ledger.py` (`src/scripts/`, bundled by the `scripts:` frontmatter key; see
+below). Two more carry their own scripts and may be picked up from what the user asks:
+
+- **`artefacts`** publishes committed pages, documents and PDFs to the user's own bucket, every
+  version kept, private behind signed links (`docs/proposals/artefacts.md`). `artefacts.py` also:
+  - **`adopt`** registers pages where they already live in feature folders, following archive moves
+    and renumbers without changing their address. A folder of pages, or a folder named outright (a
+    study with its rounds), is one artefact.
+  - **`check`** tests that an artefact is self-contained: from its markup, and by loading each page in
+    headless Chrome to catch what its scripts fetch. `publish` refuses what fails.
+  - **`vendor`** makes a page self-contained. It snapshots what the page loads from outside: our files
+    from their repo at a pinned commit, unpinnable web fonts, and npm modules at an exact version. These
+    go into `_deps/` beside the page, and the references are rewritten.
+  - **`publish --all|--changed [--dry-run] [--preview]`** publishes in batches. The preview serves a
+    throwaway copy on localhost.
+  - **`tag`** adds tags, and the viewer's `#tag` search and tag bar filter by them.
+  - The viewer's folder pages nest everything below them by the repo's folders. Four views: Thumbnails,
+    List, Carousel, and a zoomable **Timeline**. The timeline places artefacts by when they were created
+    (kept as `created` in `artefacts.yaml`, from git or set with `created <id> <date>`) over a calendar
+    of years, months, weeks and days, using the whole page. A size slider and three card layouts (title
+    below, title beside, pictures only) trade detail for how many fit. It interleaves close thumbnails
+    in rows that fill the window,
+    clustering only when the rows are full, shortens empty stretches, opens a full-page preview on click
+    (Esc to close), and runs horizontally or vertically.
+- **`board`** keeps the work-tracks board: each stream of work is a track (`board/<slug>.md`) of
+  milestones that are done, in progress or planned, named by address (`motion/M2`). `board.py`
+  checks the rules (times only from a record, only done has an end, …), makes every edit without
+  disturbing the file, links milestones to features (`feature: 123`, `feature-done 123` on ship),
+  runs only trusted tracks' `checks:`, and renders `board/out/board.html` and `STATUS.md`. The page
+  is published as an artefact. `/loop /sdlc:board tick` runs it on a schedule in Claude Code
+  (`docs/proposals/board.md`).
 
 The `loop-*` skills carry `references/LOOP-PROCESS.md` and `references/WHY-LOOPS-STOP-AND-HOW-TO-FIX.md`.
-A workspace's own `process/LOOP-PROCESS.md` still wins when present.
+A project's own `process/LOOP-PROCESS.md` still wins when present.
 
 ## Layout
 
@@ -122,6 +157,7 @@ A workspace's own `process/LOOP-PROCESS.md` still wins when present.
 src/                          ← THE SOURCE. Edit here.
   skills/<name>/SKILL.md        vendor-neutral skill: frontmatter + templated body
   shared/*.md                   docs bundled into skills (frontmatter `bundle:`)
+  scripts/                      helpers copied into skills/<name>/scripts/ (frontmatter `scripts:`)
   hooks/log_history.py          the Stop hook (stdlib-only, Python 3.9+, all four vendors)
 sdlc/                         ← the build + install tool (UV + Click)
   vendors.py                    every vendor fact: prefixes, paths, hook-config shapes
@@ -129,7 +165,6 @@ sdlc/                         ← the build + install tool (UV + Click)
   installer.py                  manifest-tracked install / uninstall / status
   doctor.py                     `sdlc doctor`: install health + repo readiness
   cli.py                        `sdlc build|install|uninstall|status|doctor|vendors`
-tools/import_deck_factory.py  ← re-import from deck-factory (migration aid)
 tests/                        ← render, install and end-to-end hook tests
 dist/                         ← build output (gitignored)
 ```
@@ -143,7 +178,7 @@ description: Create and save a feature implementation plan … Use when the user
 display_name: Plan Feature      # → Codex agents/openai.yaml
 short_description: …            # → Codex agents/openai.yaml
 default_prompt: Use {%cmd plan%} to create an implementation plan.
-manual: true                    # default true — user-invoked only
+manual: true                    # user-invoked only (the default when left out)
 bundle: [LOOP-PROCESS.md]       # copy src/shared/<f> into references/
 ---
 ```
@@ -156,7 +191,7 @@ belong to other tools.
 | tag | Claude | Codex | Cursor / Antigravity |
 |---|---|---|---|
 | `{%cmd feature%}` | `/feature` | `$feature` | `/feature` |
-| `{%skill fleet%}` | the `/fleet` skill | the `$fleet` skill | the `/fleet` skill |
+| `{%skill plan%}` | the `/plan` skill | the `$plan` skill | the `/plan` skill |
 | `{%loop loop-next%}` | `/loop /loop-next` | `$loop-next` | `/loop-next` |
 | `{%rules%}` | `CLAUDE.md` | `AGENTS.md` | `AGENTS.md` |
 | `{%vendor%}` | Claude Code | OpenAI Codex | Cursor / Google Antigravity |
@@ -184,39 +219,28 @@ That manifest drives four behaviours:
 The hook's de-dupe state now lives in `.git/sdlc-history-state.json`, which can't be committed.
 The old hook wrote `.claude/hooks/.history-state.json` and needed `.gitignore` lines.
 
-## Relationship to deck-factory
+## Projects: a repo or a workspace
 
-`tools/import_deck_factory.py` regenerates `src/skills/` and `src/shared/` from
-`deck-factory-A/workflow/`:
+The skills read the project around them through `ledger.py` (`docs/proposals/generic.md`), so they name
+no project of their own. Two shapes, detected rather than configured:
 
-- **Bodies** come from the **Claude** copies (`installer/dot-claude/`), the live, parity-checked
-  ones. Re-rendering them for Claude reproduces them exactly. The only changes are
-  `.claude/commands/x.md` → "the `/x` skill" and the bundled loop-docs pointer.
-- **Metadata** comes from the **Codex** copies (`installer/dot-agents/`): frontmatter and
-  `openai.yaml`. Their bodies had drifted behind (older claim-tag rules, old `dozer-sandbox`
-  slugs, `/diary` and `/promote` never converted to `$`), so they're no longer used. Every
-  vendor now renders from one body.
-- **Vendor patches** are the eight genuinely Claude-only spots, listed in the script: the Plan
-  subagent, the `/loop` cadence, `.claude/agents`, and `! cmd`. A patch that no longer matches
-  upstream **fails the import**, instead of letting a variant go stale.
+- **A repo.** One git repo. The ledger (`changes/NNN-*/`, `BACKLOG.md`, `ROADMAP.md`, `CHANGELOG.md`,
+  `DIARY.md`, `board/`, `loops/`) sits at its top folder. Nothing to set up.
+- **A workspace.** A repo whose `workspace.yaml` lists child repos (`name`, `kind: app|library`, `path`,
+  `remote`, `default_branch`). The ledger is at the workspace root; one feature is one branch name in the
+  workspace and in each child it touches; feature numbers are checked against every child's remote; ship
+  goes libraries (tag) → apps → the workspace.
 
-```bash
-make import && git diff src/       # pull upstream changes, review, commit
-```
+`ledger.py where|number|sync|status|gate|archive|bump|cmd` does the mechanical parts. An optional
+`sdlc.yaml` at the ledger root holds what differs per project: the GitHub repo and project board, reserved
+feature numbers, the `test`/`build`/`run` commands, versioning, extra ship gates, and **hooks**: a project
+command that takes over a step (`ship: Scripts/ship`) for a project that already has its own tooling.
+`sdlc doctor` checks the file and that every hook it names exists. Examples: `docs/examples/` (a repo, a
+workspace, and deck-factory's own).
 
-Once this repo becomes the source of truth, delete the importer and edit `src/` directly.
-
-**Not ported (yet).** The skills still assume the deck-factory workspace around them:
-
-- `Scripts/feature-number`, `ship-gate`, `ship`, `fleet`, `feature-bump` and friends (~26k
-  lines);
-- `workspace.yaml` with `repo/app|lib/` children;
-- `docs/WORKSPACE.md`;
-- the workspace `CLAUDE.md` skeleton and the `--workspace` / `--child` scaffolding modes.
-
-They also still name deck-factory specifics (`johnoscott/deck-factory`, Swift/SwiftPM builds, the
-reserved-800 numbering ruling, the `codecks`/`doz`/`deckosaurus` apps). Install them where that
-workspace exists, or see "Next steps".
+The pack began as deck-factory's own workflow commands. It is now the source: deck-factory installs it with
+an `sdlc.yaml` that names its own scripts as hooks, and keeps its app-specific skills (`fleet`, `graduate`,
+`promote`) in its own repo.
 
 ## Vendor reference (checked 2026-11)
 
@@ -236,8 +260,6 @@ workspace exists, or see "Next steps".
 
 1. **Smoke each vendor live.** Install into a scratch repo, run `/feature`, and confirm the skill
    lists and the HISTORY entry lands.
-2. **Genericise the content.** Lift the deck-factory specifics into a per-project config the
-   skills read, so the pack is portable beyond deck-factory.
-3. **Decide on `Scripts/`.** Either bundle the portable gates (`feature-number`, `ship-gate`) into
-   the skills, or make the skills degrade cleanly without them.
-4. **Port the scaffolding.** Bring over `--workspace` / `--child` as an `sdlc init` command.
+2. **Move deck-factory over.** Its `sdlc.yaml` (hooks, reserved numbers, board) and its own copies of
+   `fleet`, `graduate` and `promote`.
+3. **`sdlc init`.** Write a starter `sdlc.yaml`, or a `workspace.yaml` for a new workspace.

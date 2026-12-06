@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Template: hi-fi mockups</title>
+<link rel="stylesheet" href="house.css">
+<script src="house.js"></script>
+<style>
+  /* Hi-fi mockups in the house style: real type, colour and content, light and dark from house.css.
+     Each screen is a .screen in a device frame (phone or desktop), with numbered .note markers
+     matching the notes under it. Build screens from the house tokens (var(--accent) and so on), so a
+     change to the house style restyles the mockups too. */
+  body { background: var(--sunk); }
+  header { padding: 28px 32px 8px; }
+  header h1 { margin: 0; font-size: 1.5rem; }
+  header p { margin: .3em 0 0; color: var(--muted); }
+  .board { display: flex; flex-wrap: wrap; gap: 48px 40px; align-items: flex-start; padding: 24px 32px 64px; }
+  .shot { display: grid; gap: 10px; }
+  .shot > h2 { font-size: .95rem; margin: 0; }
+  .shot > h2 small { font-weight: 400; color: var(--muted); margin-left: .4em; }
+  .shot > ol { margin: 0; padding-left: 1.3em; font-size: .85rem; color: var(--muted); max-width: 36ch; }
+
+  .screen { position: relative; background: var(--bg); overflow: hidden; display: flex; flex-direction: column;
+            box-shadow: var(--shadow), 0 0 0 1px var(--line); font-size: 14px; line-height: 1.45; }
+  .phone { width: 320px; height: 660px; border-radius: 38px; border: 10px solid #0d0d0f; }
+  .phone::before { content: ""; position: absolute; top: 8px; left: 50%; translate: -50% 0; width: 92px; height: 24px; border-radius: 14px; background: #0d0d0f; z-index: 3; }
+  .desktop { width: 900px; height: 560px; border-radius: 10px; }
+  .chrome { height: 34px; flex: none; display: flex; align-items: center; gap: 7px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .chrome i { width: 11px; height: 11px; border-radius: 50%; background: var(--line); }
+  .chrome i:nth-child(1) { background: #ff5f57 } .chrome i:nth-child(2) { background: #febc2e } .chrome i:nth-child(3) { background: #28c840 }
+  .chrome span { margin-left: 14px; flex: 1; max-width: 360px; height: 22px; border-radius: 6px; background: var(--sunk); color: var(--muted); font-size: 12px; line-height: 22px; padding: 0 10px; }
+
+  .status { display: flex; justify-content: space-between; padding: 14px 22px 6px; font-size: 12px; font-weight: 600; }
+  .appbar { display: flex; align-items: center; justify-content: space-between; padding: 8px 18px 12px; }
+  .appbar h3 { margin: 0; font-size: 22px; }
+  .avatar { width: 34px; height: 34px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--good)); flex: none; }
+  .scroll { flex: 1; overflow: hidden; padding: 0 16px; display: flex; flex-direction: column; gap: 12px; }
+  .hero { border-radius: 18px; padding: 16px; color: var(--accent-fg); background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 60%, var(--good))); }
+  .hero b { display: block; font-size: 26px; margin: 4px 0 2px; }
+  .hero small { opacity: .85; }
+  .item { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+  .item .ic { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+  .item div { flex: 1; min-width: 0; } .item div small { display: block; color: var(--muted); }
+  .item .amt { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tabbar { display: flex; justify-content: space-around; padding: 10px 0 22px; border-top: 1px solid var(--line); background: var(--surface); font-size: 11px; color: var(--muted); }
+  .tabbar span { display: grid; justify-items: center; gap: 3px; } .tabbar span::before { content: ""; width: 20px; height: 20px; border-radius: 6px; background: currentColor; opacity: .5; }
+  .tabbar .on { color: var(--accent); } .tabbar .on::before { opacity: 1; }
+
+  .app { flex: 1; display: grid; grid-template-columns: 200px 1fr; min-height: 0; }
+  .nav { background: var(--surface); border-right: 1px solid var(--line); padding: 16px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .nav b { padding: 0 10px 12px; font-size: 15px; }
+  .nav a { padding: 7px 10px; border-radius: 8px; color: var(--muted); text-decoration: none; }
+  .nav a.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .content { padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .top { display: flex; align-items: center; gap: 10px; } .top h3 { margin: 0; font-size: 20px; flex: 1; }
+  .search { width: 220px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); padding: 0 10px; line-height: 30px; font-size: 13px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .stat small { color: var(--muted); } .stat b { display: block; font-size: 24px; } .stat .up { color: var(--good); font-size: 12px; }
+  .chart { flex: 1; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; align-items: flex-end; gap: 8px; min-height: 0; }
+  .chart span { flex: 1; height: var(--h); border-radius: 5px 5px 2px 2px; background: color-mix(in srgb, var(--accent) 35%, var(--surface)); }
+  .chart span:last-child { background: var(--accent); }
+
+  .note { position: absolute; z-index: 4; width: 24px; height: 24px; border-radius: 50%; background: var(--bad); color: #fff;
+          font: 700 12px/24px var(--font); text-align: center; font-style: normal; box-shadow: 0 0 0 3px var(--bg); }
+  /* the thumbnail: every screen on one row, scaled to the 1200px-wide shot */
+  [data-thumbnail] .board { flex-wrap: nowrap; zoom: .86; }
+  [data-thumbnail] .note, [data-thumbnail] .shot > ol { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Template: hi-fi mockups</h1>
+  <p>Hi-fi mockups in the house style · 2026-12-06</p>
+</header>
+
+<main class="board">
+  <section class="shot">
+    <h2>1 · Home <small>phone</small></h2>
+    <div class="screen phone">
+      <div class="status"><span>9:41</span><span>●●● ▮</span></div>
+      <div class="appbar"><h3>Today</h3><div class="avatar"></div></div>
+      <div class="scroll">
+        <div class="hero"><small>This week</small><b>12 tasks done</b><small>3 more than last week</small></div>
+        <div class="item"><span class="ic">D</span><div>Design review<small>10:00 · Room 2</small></div><span class="amt">45m</span></div>
+        <div class="item"><span class="ic">S</span><div>Ship 1.4<small>Release notes to finish</small></div><span class="amt">2h</span></div>
+        <div class="item"><span class="ic">R</span><div>Retro<small>16:30 · Online</small></div><span class="amt">30m</span></div>
+      </div>
+      <div class="tabbar"><span class="on">Today</span><span>Plan</span><span>Team</span><span>Me</span></div>
+      <i class="note" style="top:128px;right:20px">1</i>
+    </div>
+    <ol><li>The week's progress first: the number that matters, then how it compares.</li></ol>
+  </section>
+
+  <section class="shot">
+    <h2>2 · Dashboard <small>desktop</small></h2>
+    <div class="screen desktop">
+      <div class="chrome"><i></i><i></i><i></i><span>app.example/dashboard</span></div>
+      <div class="app">
+        <nav class="nav"><b>ai-skill-johnoscott-sdlc</b><a class="on">Dashboard</a><a>Projects</a><a>Team</a><a>Reports</a><a>Settings</a></nav>
+        <div class="content">
+          <div class="top"><h3>Dashboard</h3><span class="search">Search…</span><button class="btn primary">New project</button></div>
+          <div class="stats">
+            <div class="stat"><small>Active projects</small><b>18</b><span class="up">▲ 2 this month</span></div>
+            <div class="stat"><small>Tasks done</small><b>342</b><span class="up">▲ 12%</span></div>
+            <div class="stat"><small>Cycle time</small><b>3.2 d</b><span class="up">▼ 0.4 d</span></div>
+          </div>
+          <div class="chart"><span style="--h:40%"></span><span style="--h:55%"></span><span style="--h:48%"></span><span style="--h:62%"></span><span style="--h:58%"></span><span style="--h:71%"></span><span style="--h:66%"></span><span style="--h:80%"></span><span style="--h:76%"></span><span style="--h:92%"></span></div>
+        </div>
+      </div>
+      <i class="note" style="top:118px;left:420px">2</i>
+      <i class="note" style="bottom:40px;right:40px">3</i>
+    </div>
+    <ol start="2"><li>Three numbers, each with its change.</li><li>The current period in the accent colour; earlier ones muted.</li></ol>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,18 @@
+# deck-factory's sdlc.yaml: the pack's skills, with deck-factory's own scripts doing the heavy steps,
+# so its behaviour is unchanged. Copy to the workspace root as sdlc.yaml.
+github:
+  repo: johnoscott/deck-factory
+  project: {owner: johnoscott, number: 3}
+numbers:
+  reserved_from: 900
+  reserved_note: "900 is the reserved major (Sharing & Collaboration, #595); owner ruling 2026-12-02"
+hooks:
+  number: Scripts/feature-number
+  sync: make sync
+  status: make status
+  gate: Scripts/ship-gate --changeref {n}
+  ship: Scripts/ship --changeref {n}
+  version_claim: Scripts/feature-bump {repo} --changeref {n}
+version:
+  file: VERSION
+  claim_at_start: true

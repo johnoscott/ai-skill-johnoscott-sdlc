@@ -1,0 +1,14 @@
+# sdlc.yaml for a plain repo — every key is optional; delete what you don't need.
+github:
+  project: {owner: my-org, number: 1}   # a GitHub Project board; leave out for none
+commands:
+  test: npm test
+  build: npm run build
+  run: npm run dev
+version:
+  file: VERSION                         # a plain X.Y.Z; leave the whole block out if unversioned
+  bump: npm version patch --no-git-tag-version   # optional: your own bump instead of the built-in
+  claim_at_start: false
+gates:
+  - npm run lint
+owner: {name: Sam, timezone: Europe/London}

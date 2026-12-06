@@ -1,50 +1,52 @@
 ---
 name: sync
-description: Bring this workspace clone up to date the one sanctioned way — fetch + tags in the workspace and every child, fast-forward main, never a dirty tree or a feature branch, then status and the next feature number. Use when the user invokes {%cmd sync%}, at session start, or before {%cmd feature%} / {%cmd ship%}.
-display_name: Sync Workspace
+description: Bring this clone up to date the one sanctioned way — fetch with tags in the repo (and, in a workspace, every child), fast-forward the default branch where safe, never touch a dirty tree or move a feature branch, then report and give the next feature number. Use when the user invokes {%cmd sync%}, at session start, or before {%cmd feature%} / {%cmd ship%}.
+display_name: Sync
 short_description: Fetch and fast-forward every repo in this clone
-default_prompt: Use {%cmd sync%} to bring the workspace and every child up to date.
-manual: true
+default_prompt: Use {%cmd sync%} to bring this clone up to date.
+manual: false
+scripts: [ledger.py]
 ---
 
-Bring this clone up to date. Usage: `{%cmd sync%}` (default), `{%cmd sync%} --fetch-only` (look, don't move),
+Bring this clone up to date. Usage: `{%cmd sync%}`, `{%cmd sync%} --fetch-only` (look, don't move), or
 `{%cmd sync%} --no-number` (skip the feature-number scan).
 
-> **Run this from the WORKSPACE root.** It is the ONE way to pull: do not write an ad-hoc
-> `for r in repo/*/*; do git -C $r pull; done` loop — every clone that did invented a slightly
-> different one, and the differences (tags not fetched, a dirty tree pulled over, a feature
-> branch merged with main by accident) are exactly the bugs this exists to prevent.
+**The script.** `LEDGER` stands for `uv run <this skill's folder>/scripts/ledger.py`, run from anywhere in the
+repo or workspace; add `--json` to read the result.
 
-**Steps to execute:**
+This is the **one** way to pull. Don't write an ad-hoc pull loop: hand-rolled ones skip tags, pull over a dirty
+tree or merge `main` into a feature branch by accident, which is exactly what this avoids.
 
-1. Run it:
-   ```bash
-   make sync            # == python3 Scripts/workspace.py sync
-   ```
-   What it does, per repo (the workspace first, then every child in `workspace.yaml`):
-   - `git fetch --tags --prune origin` — tags matter: a library's new tag is what an app's pin
-     resolves against, and `make audit-resolved` reads it.
-   - If `main` is checked out and the tree is clean and local main has nothing unpushed:
-     `git pull --ff-only origin main`. Fast-forward only — it never merges or rebases.
-   - If a feature branch is checked out: advances the local `main` REF (`fetch origin main:main`)
-     and leaves the branch untouched. Your branch is not rebased for you; `main` is simply no
-     longer stale when you do.
-   - If the tree is dirty, or local main has unpushed commits: fetches, reports, moves nothing.
-   Then it prints `make status` and the next feature number (`Scripts/feature-number --dry-run`).
+**Steps:**
 
-2. Read the report. Every line is one of: `main pulled (N commits)`, `main current`,
-   `local main advanced N`, or a **NOT pulled** line with the reason. A NOT-pulled line is
-   yours to resolve by hand (commit/stash the dirty tree; push or rebase the unpushed main) —
-   do not "fix" it with a `git reset` or a `pull --rebase` you did not read.
+1. **The project's own command first:** `LEDGER cmd sync`. If it prints a command, run that from the ledger
+   root instead of step 2, and read its report the same way.
 
-3. **After a library moved** (a `main pulled` line under `repo/lib/*`), the app that consumes it
-   as a path dependency rebuilds against the new code on its next build — no pin bump needed in
-   local mode. If a NEW TAG arrived and an app's pin should move, that is a feature's job, not
-   sync's.
+2. **Run it:** `LEDGER sync` (with `--fetch-only` or `--no-number` if asked). For each repo (in a workspace,
+   the workspace first, then each child in `workspace.yaml`):
+   - `git fetch --tags --prune origin`; tags matter, since releases and pins are named by them.
+   - On the default branch, clean, nothing unpushed: fast-forward it. It never merges or rebases.
+   - On another branch: move the local default-branch ref forward if that's a fast-forward, and leave the
+     checked-out branch alone. Your branch isn't rebased for you; `main` just stops being stale.
+   - A dirty tree or unpushed commits on the default branch: fetch, report, move nothing.
 
-4. When to run it: at the start of a session; before `{%cmd feature%}` (the number scan is part of the
-   report); before `{%cmd ship%}` (which fetches again, but a stale child is the usual reason a ship
-   gate is red); after another clone tells you something merged.
+3. **Read the report.** One line per repo:
+   - `main pulled (N commits)`, or `main current`;
+   - `on <branch>; local main advanced N`, or `on <branch>; local main current`;
+   - `NOT pulled: <reason>` (uncommitted files, unpushed commits, diverged, fetch failed). These are the
+     user's to resolve by hand: commit or stash, push, or rebase knowingly. Never "fix" one with a
+     `git reset` or a `pull --rebase` you haven't read through.
+   - `not cloned`: a workspace child missing on disk.
 
-**Never:** run it inside a slot worktree (it acts on the primary checkouts; slots rebase from the
-primary's `main` via `make slot`), or pass it a child path (it is workspace-wide by design).
+   It ends with the **next feature number**, the same scan {%cmd feature%} uses. An `unreachable` remote means
+   that number is unverified: say so.
+
+4. **In a workspace:** when a library moved, an app that depends on it may need its own refresh step before it
+   builds against the new code; that's the app's command (`LEDGER cmd <name> --repo <app>`), not sync's. A new
+   library tag that an app should pin is a feature's job.
+
+5. **When to run it:** at the start of a session; before {%cmd feature%} (the number scan is in the report);
+   before {%cmd ship%} (a stale repo is the usual reason a gate is red); after hearing that something merged.
+
+Show the user the report lines that matter (anything pulled, anything NOT pulled, the next number); don't paste
+the whole thing when every line says current.

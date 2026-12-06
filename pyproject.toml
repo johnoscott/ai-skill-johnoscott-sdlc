@@ -14,6 +14,7 @@ dev = [
     "pytest>=7.0.0",
     "ruff>=0.1.0",
     "markdown-it-py>=3",   # the bundled artefacts.py script's own dependency, for its tests
+    "ruamel.yaml>=0.18",   # the bundled board.py script's own dependency, for its tests
 ]
 
 [project.scripts]
