@@ -273,6 +273,8 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   search, ⌘\ the side bar; holding ⌘ for 300 ms shows each key on its control. Drag the side bar's right edge to
   resize it (remembered; double-click resets).
   The views are **Home**, Cards, List, Carousel and **Timeline**; Home is the default.
+  - **Cards** has a bar above it: **Group by** Folder (nested, the default), None, or Tag (an artefact shows under
+    each of its tags; Untagged last), and **Sort by** with ▲/▼, the same sort as the List's. Both remembered.
   - **Home** is a dashboard: the last ten changes as a hero that moves on by itself (every 7 s, with their
     thumbnails under it, a thin timer line under the current one, a play / pause button, always in view and remembered;
     hovering a thumbnail shows its slide until the pointer leaves; it waits while the pointer is over it, and starts paused for reduced motion; Preview, its page, Open), figures (artefacts,

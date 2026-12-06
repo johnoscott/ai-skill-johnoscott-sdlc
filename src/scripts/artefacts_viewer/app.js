@@ -261,7 +261,37 @@
     const gridTree = (tt) => [
       tt.items.length ? el("div", { class: "cards" }, sorted(tt.items).map(card)) : null,
       ...dirsOf(tt).map((s) => el("details", { class: "dir", open: "" }, dirHead(s), el("div", { class: "dirbody" }, ...gridTree(s))))];
-    const grid = () => gridTree(scope);
+    // Cards: group by folder (nested, as before), by tag (an artefact shows under each of its tags), or not at all;
+    // sorted with the List's sort (one setting for both). Both remembered.
+    const GROUP_KEY = "sdlc-artefacts-card-group";
+    let cardGroup = (() => { try { const v = localStorage.getItem(GROUP_KEY); return ["folder", "none", "tag"].includes(v) ? v : "folder"; } catch { return "folder"; } })();
+    const seg = (label, opts, cur, set) => el("div", { class: "seg", role: "group", "aria-label": label },
+      el("span", { class: "seg-l" }, label),
+      ...opts.map(([k, text]) => el("button", { type: "button", class: k === cur ? "on" : "", "aria-pressed": String(k === cur), onclick: () => set(k) }, text)));
+    const cardBar = () => el("div", { class: "cardbar" },
+      seg("Group by", [["folder", "Folder"], ["none", "None"], ["tag", "Tag"]], cardGroup, (k) => {
+        cardGroup = k; try { localStorage.setItem(GROUP_KEY, k); } catch { /* private mode */ } show();
+      }),
+      el("label", { class: "seg" }, el("span", { class: "seg-l" }, "Sort by"),
+        el("select", { class: "sortsel", onchange: (e) => {
+          const col = e.target.value; sort = { col, dir: COLS[col].first };
+          try { localStorage.setItem(SORT_KEY, JSON.stringify(sort)); } catch { /* private mode */ } show();
+        } }, ...Object.entries(COLS).map(([k, c]) => el("option", { value: k, selected: k === sort.col ? "" : null }, c.label))),
+        el("button", { type: "button", class: "sortdir", title: sort.dir === "asc" ? "Ascending (click for descending)" : "Descending (click for ascending)",
+          "aria-label": sort.dir === "asc" ? "Ascending" : "Descending", onclick: () => {
+            sort = { col: sort.col, dir: sort.dir === "asc" ? "desc" : "asc" };
+            try { localStorage.setItem(SORT_KEY, JSON.stringify(sort)); } catch { /* private mode */ } show();
+          } }, sort.dir === "asc" ? "▲" : "▼")));
+    const tagGroups = (list) => {
+      const by = new Map();
+      for (const r of list) for (const tg of (tagsOf(r.c).length ? tagsOf(r.c) : [""])) { if (!by.has(tg)) by.set(tg, []); by.get(tg).push(r); }
+      return [...by].sort(([a], [b]) => (a === "") - (b === "") || a.localeCompare(b)).map(([tg, rs]) =>
+        el("details", { class: "dir", open: "" },
+          el("summary", {}, el("span", { class: "dname" }, tg ? `#${tg}` : "Untagged"), el("span", { class: "n" }, String(rs.length))),
+          el("div", { class: "dirbody" }, el("div", { class: "cards" }, sorted(rs).map(card)))));
+    };
+    const grid = () => [cardBar(), ...(cardGroup === "none" ? [el("div", { class: "cards" }, sorted(rows).map(card))]
+      : cardGroup === "tag" ? tagGroups(rows) : gridTree(scope))];
 
     const heading = (col) => {
       const on = sort.col === col;
