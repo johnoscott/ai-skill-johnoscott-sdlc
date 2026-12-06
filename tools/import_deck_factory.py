@@ -60,6 +60,18 @@ PATCHES = [
      "{%if claude%}`! gh auth refresh -s project`{%else%}`gh auth refresh -s project`{%endif%}"),
     (["feature"], "owner/number in this command.", "owner/number in this skill."),
 
+    # --- diary: agent-callable here, so the go-ahead to push belongs to the owner's own typing, not to an agent
+    (["diary"],
+     "The owner typing `{%cmd diary%}` IS the go-ahead: write, commit and push without\n> asking.",
+     "The owner typing `{%cmd diary%}` IS the go-ahead: write, commit and push without\n> asking. "
+     "**An agent that runs this skill on its own** (no owner typing it) writes and commits, and pushes only "
+     "when the\n> owner said so in this session, only on `main`, never on a branch that has no upstream."),
+    (["diary"],
+     "Commit on whatever branch the workspace is\n   on.",
+     "Commit on whatever branch the workspace is\n   on. Never push a branch with no upstream (`git rev-parse "
+     "@{u}` fails): commit, and say the push is left to\n   the owner. An agent running this on its own pushes "
+     "only as the note above allows."),
+
     # --- plan: the Plan subagent is Claude Code machinery
     (["plan"],
      "7. Use the **Plan subagent** (`subagent_type: Plan`) to think through the implementation. Pass it:",

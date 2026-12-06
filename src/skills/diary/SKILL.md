@@ -14,7 +14,8 @@ meaning you should create it based on the recent activity, checking if there is 
 day, otherwise we will add to it".)
 
 > **Run this from the WORKSPACE root.** The owner typing `{%cmd diary%}` IS the go-ahead: write, commit and push without
-> asking. The diary is plain language for the owner, never a re-dump of commit messages. Use the file tools (Read,
+> asking. **An agent that runs this skill on its own** (no owner typing it) writes and commits, and pushes only when the
+> owner said so in this session, only on `main`, never on a branch that has no upstream. The diary is plain language for the owner, never a re-dump of commit messages. Use the file tools (Read,
 > Edit, Write) for the file; shell only for `git`, one plain command per call, literal paths (no wildcards, chains or
 > heredocs).
 
@@ -58,7 +59,8 @@ day, otherwise we will add to it".)
    - **Be honest:** what failed, what was rolled back, what is untested.
 4. **Write it with Edit or Write.** Then `git add DIARY.md`, `git commit -m "diary: <date> — <short gist>"` with the
    session's co-author trailers, and `git push`, each as its own command. Commit on whatever branch the workspace is
-   on.
+   on. Never push a branch with no upstream (`git rev-parse @{u}` fails): commit, and say the push is left to
+   the owner. An agent running this on its own pushes only as the note above allows.
 5. **Report** in two or three lines: whether a new entry was written or today's was added to, and the gist. Don't
    paste the whole entry back.
 
