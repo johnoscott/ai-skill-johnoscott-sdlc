@@ -261,14 +261,21 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
 - `SCRIPT --json urls`: every artefact's URL and viewer, `by_id` and `by_source` (each repo path, every page
   of a folder artefact included), so a repo's own index can link to the published pages.
 - Each viewer page lists **everything below it, nested by the repo's folders** (where each artefact's files
-  live now), with search over the whole subtree. It has four views: Thumbnails, List, Carousel and
-  **Timeline**, each using the whole window beside a **sidebar**.
-  - The sidebar has the search, a **folder tree** with counts, and the tags. Choosing a folder shows only
+  live now), with search over the whole subtree. It looks and works like VS Code (its Light+ and Dark+
+  themes): an activity bar, a side bar, the views as editor tabs over a breadcrumb bar, and a status bar.
+  The views are **Home**, Thumbnails, List, Carousel and **Timeline**; Home is the default.
+  - **Home** is a dashboard: the latest change as a hero (Preview, its page, Open), figures (artefacts,
+    folders, changed this week, starred), recent changes by day, starred ones, and the kinds.
+  - **Stars** (☆ on cards, list rows, the carousel, the hero and an artefact's own page) pin artefacts to
+    Home and the side bar's Starred section. They're kept in the browser (localStorage), not the bucket.
+  - A **size slider** in the breadcrumb bar sets the thumbnail size of Home, Thumbnails, List and the
+    Carousel's strip, each remembered separately; the Timeline has its own.
+  - The side bar has the search, Starred, a **folder tree** with counts, and the tags. Choosing a folder shows only
     what is inside it, in every view (in the address as `?in=`). A folder with its own page (a feature or
     project) also links there (↗). Chevrons open and close folders, remembered. ☰ hides the sidebar,
     remembered; on a narrow screen it slides over the page.
-  - The header is one line: where you are (the pages up the address, then the chosen folder), the
-    count, and the views.
+  - The breadcrumb bar says where you are (the pages up the address, then the chosen folder); the
+    status bar the count, the stars, when it was published, and the theme button.
   - The grid and List show each artefact's **created** date (else when it was first made) and sort by
     it, newest first; the publish time follows as "published …" (its own column in the List).
   - In the List each folder is a **heading over its rows** (its path from the chosen folder, each part a

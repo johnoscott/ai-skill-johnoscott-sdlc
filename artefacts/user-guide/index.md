@@ -112,9 +112,15 @@ hidden. A page can name an image instead with `<meta name="artefact:thumbnail" c
 
 ### The viewer
 
-Every folder of the site has the same viewer, with four views of everything below it. A **sidebar**
-holds the search, a **folder tree** with counts, and the tags. Choosing a folder narrows every view to
-what's in it; ☰ hides the sidebar, and on a phone it slides over the page.
+Every folder of the site has the same viewer, laid out like VS Code (in its Light+ and Dark+ themes):
+an activity bar, a **side bar** with the search, starred artefacts, a **folder tree** and the tags, the
+views as tabs, and a status bar. Choosing a folder narrows every view to what's in it; on a phone the
+side bar slides over the page.
+
+- **Home** (the default): the latest change as a hero, a few figures, recent changes by day, and your
+  starred artefacts. Star (☆) anything to pin it there and in the side bar; stars are kept in your
+  browser.
+- A **size slider** sets the thumbnail size in Home, Thumbnails, List and the Carousel, each remembered.
 
 - **Timeline** (the default). Artefacts placed in time over a calendar of months, weeks and days,
   opening on the last month with today near the right edge. The weeks around today are named (This
