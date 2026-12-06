@@ -270,7 +270,7 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   live now), with search over the whole subtree. It looks and works like VS Code (its Light+ and Dark+
   themes): a side bar, the views as editor tabs over a breadcrumb bar, and a status bar. Above the side bar, always
   shown: ☰ (shows and hides the side bar), the name and the search. Keys: ⌘1–⌘5 (Ctrl elsewhere) the views, ⌘F or `/` the
-  search, ⌘\ the side bar. Drag the side bar's right edge to
+  search, ⌘\ the side bar; holding ⌘ for 300 ms shows each key on its control. Drag the side bar's right edge to
   resize it (remembered; double-click resets).
   The views are **Home**, Cards, List, Carousel and **Timeline**; Home is the default.
   - **Home** is a dashboard: the last ten changes as a hero that moves on by itself (every 7 s, with their

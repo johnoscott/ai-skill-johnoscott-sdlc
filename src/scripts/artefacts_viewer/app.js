@@ -1297,11 +1297,22 @@
     };
     // The views, as editor tabs
     const TABS = { home: ["Home", "⌂"], grid: ["Cards", "▦"], list: ["List", "☰"], carousel: ["Carousel", "◧"], timeline: ["Timeline", "◷"] };
-    const MOD = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌘" : "Ctrl+";
+    const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent), MOD = MAC ? "⌘" : "Ctrl+";
+    // holding ⌘ (Ctrl elsewhere) for 300 ms shows each shortcut on its control; letting go, or using one, hides them
+    const kbd = (keys) => el("span", { class: "kbd", "aria-hidden": "true" }, keys);
+    let keysTimer = 0;
+    const hideKeys = () => { clearTimeout(keysTimer); keysTimer = 0; document.body.classList.remove("show-keys"); };
+    document.addEventListener("keydown", (e) => {
+      if (e.key === (MAC ? "Meta" : "Control") && !e.repeat) { clearTimeout(keysTimer); keysTimer = setTimeout(() => document.body.classList.add("show-keys"), 300); }
+      else if (e.key !== "Meta" && e.key !== "Control") hideKeys();
+    });
+    document.addEventListener("keyup", (e) => { if (e.key === "Meta" || e.key === "Control") hideKeys(); });
+    addEventListener("blur", hideKeys);
+    document.addEventListener("visibilitychange", hideKeys);
     const TIPS = { carousel: "Carousel (← → to move)", timeline: "Timeline (zoom with pinch, Ctrl/⌘ + scroll, + −)" };
     const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": "View" }, ...Object.entries(TABS).map(([k, [label, g]]) =>
       (buttons[k] = el("button", { type: "button", role: "tab", class: "tab", title: `${TIPS[k] || label}  ${MOD}${VIEWS.indexOf(k) + 1}`, onclick: () => show(k) },
-        el("span", { class: "tg", "aria-hidden": "true" }, g), el("span", { class: "vl" }, label)))));
+        el("span", { class: "tg", "aria-hidden": "true" }, g), el("span", { class: "vl" }, label), kbd(`${MOD}${VIEWS.indexOf(k) + 1}`)))));
     const search = el("input", { type: "search", class: "search", placeholder: `Search (${MOD}F)`,
       "aria-label": "Search everything below this folder; #name finds a tag", autocomplete: "off", spellcheck: "false" });
     search.value = q;
@@ -1493,6 +1504,7 @@
     const navButton = el("button", { type: "button", class: "navbtn", title: "Folders and tags", "aria-label": "Folders and tags",
       onclick: () => setNav(!navOpen()) }, el("span", { "aria-hidden": "true" }, "☰"));
     navButton.title = `Show or hide the side bar (${MOD}\\)`;
+    navButton.append(kbd(`${MOD}\\`));
     const tabsBar = el("div", { class: "tabsbar" }, tabs);
     const contentEl = el("main", { class: "content" },
       el("div", { class: "crumbbar" }, where, titleEl, sizeBox),
@@ -1539,7 +1551,8 @@
     });
     const shellEl = el("div", { class: "shell" },
       // always shown: ☰ (the side bar), the name and the search; the side bar below them hides and shows
-      el("div", { class: "sidehead" }, navButton, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts"), search),
+      el("div", { class: "sidehead" }, navButton, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts"),
+        el("span", { class: "searchbox" }, search, kbd(`${MOD}F`))),
       tabsBar,
       el("aside", { class: "sidenav" }, starSec, folderSec, tagSection),
       el("div", { class: "scrim", onclick: () => setNav(false) }),

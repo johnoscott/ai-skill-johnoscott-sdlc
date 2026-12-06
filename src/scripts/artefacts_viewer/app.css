@@ -769,3 +769,16 @@ body.nav-closed .sash { display: none; }
 /* "All Starred", the first row of Starred: a context like a folder (013) */
 .srow.sall .sicon { color: #e2b93b; font-size: 12px; }
 .srow.sall .nlabel .n { margin-left: auto; }
+
+/* holding ⌘ shows the shortcuts on their controls (013) */
+.kbd { display: none; }
+body.show-keys .kbd { display: block; position: absolute; z-index: 70; pointer-events: none; padding: 1px 5px; border-radius: 3px;
+  font: 600 10px/14px system-ui, sans-serif; white-space: nowrap; color: #fff; background: var(--status, #007acc);
+  box-shadow: 0 1px 4px rgb(0 0 0 / .35); animation: kbd-in .12s ease-out; }
+@keyframes kbd-in { from { opacity: 0; transform: translateY(2px); } }
+.tab .kbd { top: 2px; right: 2px; padding: 0 4px; }
+.navbtn { position: relative; }
+.navbtn .kbd { top: 2px; right: -4px; padding: 0 4px; }
+.searchbox { position: relative; flex: 1 1 auto; min-width: 0; display: flex; }
+.searchbox .search { flex: 1 1 auto; }
+.searchbox .kbd { top: 50%; right: 6px; transform: translateY(-50%); animation: none; }
