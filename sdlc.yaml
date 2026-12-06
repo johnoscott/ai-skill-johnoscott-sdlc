@@ -1,0 +1,8 @@
+# This repo's own SDLC settings (docs/proposals/generic.md). A plain repo: the ledger is here.
+commands:
+  test: uv run pytest -q
+  lint: uv run ruff check .
+  build: uv run sdlc build -v all
+gates:
+  - uv run ruff check .
+  - uv run pytest -q

@@ -1,0 +1,87 @@
+# Changelog
+
+What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
+
+## 012 A generic pack: any git repo, or a workspace of repos — 2026-12-06
+
+- `ledger.py`: shape, next number, sync, status, gate, archive, bump, configured commands and hooks.
+- An optional `sdlc.yaml`; examples in `docs/examples/`, including deck-factory's.
+- The skills rewritten without project facts; fleet, graduate and promote returned to deck-factory; the importer retired.
+- `sdlc doctor` checks `sdlc.yaml` and its hooks.
+- Design: `docs/proposals/generic.md`.
+
+## 011 Fixes from deck-factory's pilot of the pack — 2026-12-06
+
+- Only the outward skills (feature, ship, quick) are user-only, so agents can run the rest.
+- Re-import from deck-factory main (the 900 ruling); old command-file names become skill references; `make import-check` (both retired in 012).
+- `board migrate`; `artefacts check` without setup; a repo's own page rules win.
+- diary: an agent running it on its own pushes only on the default branch with the owner's word; never a branch with no upstream.
+
+## 010 The viewer redesign: full width, side bar tree, VS Code look, Home — 2026-12-06
+
+- Thumbnails and List use the full width; a side bar with search, the folder tree and tags; choosing a folder narrows every view; List groups rows under folder headings.
+- The VS Code look: Light+/Dark+, activity bar, side bar sections, tabs, breadcrumbs, status bar.
+- Home: a dashboard with the latest change as a hero and recent changes grouped by day.
+- Stars pin artefacts; a size slider per view, remembered in local storage.
+
+## 009 Templates for new artefacts in the project's house style — 2026-12-06
+
+- `add --template page|slides|mockup-lofi|mockup-hifi`, styled by the project's `artefacts/house.css` (`restyle` takes the current one).
+- A thumbnail protocol: a page loaded with `?thumb` settles into its thumbnail state.
+- Four template demos (tag `template`) and the guide's templates section.
+- Follow-up in the backlog: 000.B2, better examples (#3).
+
+## 008 This repo's own artefacts: screenshots and the user guide — 2026-12-06
+
+- 31 screenshots of the viewer with commentary (descriptions), under `artefacts/screenshots/`.
+- The user guide in markdown and illustrated HTML, under `artefacts/user-guide/`; published, with the publish log committed.
+
+## 007 The viewer as an installable web app; descriptions — 2026-12-06
+
+- A web app manifest, icons and theme colour; no service worker and no `?v=`, because `_viewer/` is served no-cache.
+- A description per artefact (`describe`), published with it, shown across the viewer and searchable.
+
+## 006 Artefacts that stand alone: check and vendor — 2026-12-06
+
+- `check`: from the markup and by loading each page in headless Chrome; `publish` refuses what fails. It needs no setup and takes any page in the repo.
+- `vendor`: snapshots what a page loads (repo files at a pinned commit, web fonts, npm modules at an exact version) into `_deps/`, named by their bytes, reused on re-vendor.
+- Links to a page that is its own artefact go to its published copy.
+- Tags, and the viewer's `#tag` search.
+
+## 005 Sign in with Cloudflare Access; share links — 2026-12-05
+
+- `setup sso`: the Access applications are made by the skill; the owner only authorises a token.
+- Share links under `/_share`.
+
+## 004 The viewer's zoomable Timeline — 2026-12-06
+
+- A zoomable calendar timeline (years → days), horizontal or vertical, using the whole page; size slider and three card layouts; clusters that list their members.
+- Today and Day/Week/Month zoom; a day's cluster opens a popup grid; popups are browser history; an isometric view.
+- Tracks (swimlanes) by tags, group, group/project or kind, with filter pills.
+- Phones: pinch zoom, momentum pan, settings behind ⚙.
+- `created` dates: from git, a folder's earliest add followed through renames; grid and list sort by them.
+- The timeline is the default view, opening on the last month, with named weeks.
+
+## 003 The board: work tracks of milestones, rendered to a page — 2026-12-06
+
+- `board.py`: tracks of milestones (done, now, next) in `board/*.md`, checked rules (times only from a record), edits that keep the files' layout, trusted checks, render to `board/out/board.html` and `STATUS.md`.
+- Dates in a fixed day-month order whatever the locale; Antigravity's pixel mark for an Antigravity worker.
+- `board migrate` brings an older tracks folder into `board/`.
+- Design: `docs/proposals/board.md`.
+
+## 002 Artefacts: publish committed files to the owner's own bucket — 2026-12-04
+
+- `artefacts.py`: onboarding (`setup`), `add`, `publish` (every version kept, nothing expires), `history`, `share`, `adopt` (pages where they live in feature folders, following archive moves).
+- The viewer at every node: Thumbnails, List and Carousel; dark mode; copy-link; full-height previews; nested index pages.
+- `--own-artefacts`: the rule and deny list that make this skill the way to publish, not the vendor's service.
+- `publish --all|--changed --dry-run --preview`.
+- Design: `docs/proposals/artefacts.md`.
+
+## 001 The skill pack: build per vendor, install into prefs — 2026-12-04
+
+- Vendor-neutral sources in `src/`, rendered per vendor (Claude Code, Codex, Cursor, Antigravity) by `sdlc build`; template tags `{%cmd%}`, `{%skill%}`, `{%rules%}`, `{%if vendor%}`.
+- `sdlc install|uninstall|status` at user or project scope, manifest-tracked so local edits are kept; the Stop hook merged into each vendor's hook config.
+- The `claude-plugin` target with a configurable `--namespace` (`/sdlc:feature`), avoiding Claude Code's built-in `/ship`.
+- `sdlc doctor`: install health, conflicts, repo readiness, tools.
+- CONCEPTS.md and the illustrated CONCEPTS.html.
+- The skills imported from deck-factory's workflow (later made generic in 012).
