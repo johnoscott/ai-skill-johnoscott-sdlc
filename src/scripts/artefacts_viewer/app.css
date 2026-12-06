@@ -349,3 +349,21 @@ body.tl-wide .theme { top: 10px; right: 10px; width: 30px; height: 30px; }
 .tl-view.iso .tl-card:hover, .tl-view.iso .tl-card:focus-visible { z-index: 100000 !important; }
 .tl-view.iso .tl-cal-label:not(.day) { background: transparent; font-size: 1rem; }
 .tl-view.iso .tl-cal-label.year { font-size: 1.15rem; }
+
+/* Tracks (swimlanes): a band per value, its name along the label strip; pills above filter them */
+.tl-band { position: absolute; pointer-events: none; border-top: 1px solid color-mix(in srgb, var(--lane) 35%, transparent); }
+.tl-view.v .tl-band { border-top: 0; border-left: 1px solid color-mix(in srgb, var(--lane) 35%, transparent); }
+.tl-view.h .tl-band { left: 0; }
+.tl-view.v .tl-band { top: 0; }
+.tl-band.alt { background: color-mix(in srgb, var(--lane) 4%, transparent); }
+.tl-band-label { position: absolute; pointer-events: none; z-index: 1; white-space: nowrap; font-size: .72rem; font-weight: 700;
+  padding: 1px 8px; border-radius: 99px; color: var(--lane); background: color-mix(in srgb, var(--lane) 12%, var(--card)); }
+.tl-view.v .tl-band-label { writing-mode: vertical-rl; padding: 8px 1px; }
+.tl-view.iso .tl-band-label { font-size: .95rem; background: transparent; }
+.tl-pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.tl-pills .pill { margin-left: 0; display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; font: inherit; font-size: .74rem; background: var(--card); }
+.tl-pills .pill .sw { width: 8px; height: 8px; border-radius: 99px; background: var(--lane); }
+.tl-pills .pill .n { color: var(--muted); font-size: .68rem; }
+.tl-pills .pill.on { border-color: var(--lane); color: var(--fg); background: color-mix(in srgb, var(--lane) 14%, var(--card)); }
+.tl-pills .pill.off { opacity: .55; }
+.tl-pills .pill.clear { color: var(--muted); }

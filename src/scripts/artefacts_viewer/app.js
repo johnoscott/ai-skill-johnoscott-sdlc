@@ -318,6 +318,20 @@
     let tlScale = null, tlFitted = true, tlKey = "", tlFocus = null;  // px per ms (null: fit); what it was fitted to; a time to centre on
     // placed by when each artefact was created (`created`), or by when its current version was made (`made`)
     const timeOf = (r) => { const t = Date.parse((tl.by === "made" ? r.c.made : r.c.created || r.c.made) || r.c.updated || ""); return Number.isFinite(t) ? t : null; };
+    // Tracks (swimlanes): one band per value of a dimension (an artefact with several tags is in each of theirs).
+    // Their values show as pills, which filter: none on shows everything, else only what has one that's on.
+    // In the address as ?tracks=kind&only=PDF|Markdown.
+    const DIMS = { tags: "Tags", group: "Group", project: "Group / project", kind: "Kind" };
+    const UNTAGGED = "(untagged)";
+    if (!(tl.tracks in DIMS)) tl.tracks = "";
+    if (URLQ.has("tracks")) tl.tracks = URLQ.get("tracks") in DIMS ? URLQ.get("tracks") : "";
+    let tlOnly = new Set(tl.tracks ? (URLQ.get("only") || "").split("|").filter(Boolean) : []);
+    const segsOf = (r, n) => r.bpath.split("/").slice(0, n).join("/");
+    const valuesOf = (r, dim = tl.tracks) => dim === "tags" ? (tagsOf(r.c).length ? tagsOf(r.c) : [UNTAGGED])
+      : dim === "group" ? [segsOf(r, 1)] : dim === "project" ? [segsOf(r, 2)] : dim === "kind" ? [typeOf(r.c).label] : [];
+    const passes = (r) => !tl.tracks || !tlOnly.size || valuesOf(r).some((v) => tlOnly.has(v));
+    const byValue = (a, b) => (a === UNTAGGED) - (b === UNTAGGED) || a.localeCompare(b, undefined, { numeric: true });
+    const LANE_COLORS = ["#3d6fb4", "#c0392b", "#2e8b57", "#b4562d", "#7b4fb4", "#1f8a9e", "#b08a1f", "#b4407a"];
     const MIN = 60e3, HOUR = 36e5, DAY = 864e5;
     const tickUnits = [  // [step in ms, kind]: the first that leaves room between labels
       [MIN, "m"], [5 * MIN, "m"], [15 * MIN, "m"], [HOUR, "h"], [3 * HOUR, "h"], [6 * HOUR, "h"], [12 * HOUR, "h"],
@@ -367,9 +381,17 @@
     // The layers follow the address: a link with ?group= or ?open= opens them, and Back walks them down.
     const layers = [];  // [{kind, key, node, back}]
     const dayKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
-    const datedRows = () => rows.filter((r) => timeOf(r) !== null).sort((a, b) => timeOf(a) - timeOf(b));
-    const dayRows = (key) => datedRows().filter((r) => dayKey(timeOf(r)) === key);
-    const dayLabel = (key) => new Date(`${key}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    const datedRows = () => rows.filter((r) => timeOf(r) !== null && passes(r)).sort((a, b) => timeOf(a) - timeOf(b));
+    // a day's key, and in tracks the track's too: 2026-11-03@kind:PDF
+    const splitKey = (key) => {
+      const [d, lane = ""] = key.split(/@(.*)/s), i = lane.indexOf(":");
+      return { d, dim: i > 0 ? lane.slice(0, i) : "", val: i > 0 ? lane.slice(i + 1) : "" };
+    };
+    const dayRows = (key) => {
+      const { d, dim, val } = splitKey(key);
+      return datedRows().filter((r) => dayKey(timeOf(r)) === d && (!dim || valuesOf(r, dim).includes(val)));
+    };
+    const dayLabel = (key) => new Date(`${splitKey(key).d}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
     const addr = () => { const u = new URL(location.href); return { group: u.searchParams.get("group"), open: u.searchParams.get("open") }; };
     function navigate(params, push = true) {
       const back = document.activeElement;
@@ -396,7 +418,8 @@
         el("div", { class: "popup", role: "dialog", "aria-modal": "true", "aria-label": `${items.length} artefacts, ${dayLabel(key)}` },
           el("div", { class: "modal-bar" },
             el("div", { class: "modal-title" }, el("strong", {}, `${items.length} artefact${items.length === 1 ? "" : "s"}`),
-              el("span", { class: "muted" }, ` · ${tl.by === "made" ? "last changed" : "created"} ${dayLabel(key)}`)),
+              el("span", { class: "muted" }, ` · ${tl.by === "made" ? "last changed" : "created"} ${dayLabel(key)}`),
+              splitKey(key).dim ? el("span", { class: "tag" }, splitKey(key).val) : null),
             el("div", { class: "navs" }, closeBtn())),
           el("div", { class: "sheet-body" }, el("div", { class: "cards" }, items.map((r) =>
             el("button", { type: "button", class: `card${r.c.unpublished ? " gone" : ""}`, title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name,
@@ -472,15 +495,22 @@
 
     let tlApi = null, tlFull = false;
     const timeline = () => {
-      const dated = rows.filter((r) => timeOf(r) !== null).sort((a, b) => timeOf(a) - timeOf(b));
-      const undated = rows.length - dated.length;
+      const datedAll = rows.filter((r) => timeOf(r) !== null).sort((a, b) => timeOf(a) - timeOf(b));
+      const dated = datedAll.filter(passes);
+      const undated = rows.length - datedAll.length;
+      // the tracks: every value the dated artefacts have (a colour each, kept while filtering), those shown
+      const counts = new Map();
+      if (tl.tracks) for (const r of datedAll) for (const v of valuesOf(r)) counts.set(v, (counts.get(v) || 0) + 1);
+      const allVals = [...counts.keys()].sort(byValue);
+      const colorOf = (v) => LANE_COLORS[allVals.indexOf(v) % LANE_COLORS.length];
+      const shownVals = allVals.filter((v) => !tlOnly.size || tlOnly.has(v));
       // Isometric: the horizontal layout laid on the ground, seen from above at an angle, as the town's avenue of
       // weeks: time runs away down to the right, the calendar is painted on the ground, and each card stands up on
       // its own plot, nearer ones in front.
       const ISO = tl.dir === "iso", H = tl.dir !== "v";
       let isoCross = 0, isoAxis = 0, isoOY = 0;
       const proj = (u, v) => [u - v + isoCross, (u + v) / 2 + isoOY];
-      const key = `${tl.dir}|${tl.by}|${dated.map((r) => r.bpath).join(",")}`;
+      const key = `${tl.dir}|${tl.by}|${tl.tracks}|${dated.map((r) => r.bpath).join(",")}`;
       if (key !== tlKey) { tlScale = null; tlKey = key; }
       // card size along the axis (ext) and across it, grown to fill the view (sizeCards); the stem between the
       // axis and the cards (OFF); the calendar's label band along the top (H) or the left (V) edge (CAL)
@@ -516,7 +546,7 @@
         "aria-label": H ? "Timeline: scroll or pinch to zoom, drag or Shift + scroll to pan" : "Timeline: scroll or drag to move through time, pinch or Shift + scroll to zoom" });
       const track = el("div", { class: "tl-track" });
       view.append(track);
-      const save = () => { try { localStorage.setItem(TL_KEY, JSON.stringify({ dir: tl.dir, by: tl.by, lay: tl.lay, size: tl.size })); } catch { /* private mode */ } };
+      const save = () => { try { localStorage.setItem(TL_KEY, JSON.stringify({ dir: tl.dir, by: tl.by, lay: tl.lay, size: tl.size, tracks: tl.tracks })); } catch { /* private mode */ } };
       const relayout = () => {  // keep the time in the middle where it is
         if (!segs.length) return;
         const mid = timeAt(scrollPos() + len() / 2);
@@ -545,6 +575,27 @@
         el("button", { type: "button", "aria-pressed": String(H && !ISO), title: "Time runs left to right", onclick: () => setDir("h") }, "⟷ Horizontal"),
         el("button", { type: "button", "aria-pressed": String(!H), title: "Time runs top to bottom", onclick: () => setDir("v") }, "↕ Vertical"),
         el("button", { type: "button", "aria-pressed": String(ISO), title: "Time runs along the ground, seen at an angle", onclick: () => setDir("iso") }, "◇ Isometric"));
+      const setAddr = () => {
+        try {
+          const u = new URL(location.href);
+          if (tl.tracks) u.searchParams.set("tracks", tl.tracks); else u.searchParams.delete("tracks");
+          if (tlOnly.size) u.searchParams.set("only", [...tlOnly].join("|")); else u.searchParams.delete("only");
+          history.replaceState(history.state, "", u);
+        } catch { /* file: pages */ }
+      };
+      const setTracks = (d) => { if (d === tl.tracks) return; tl.tracks = d; tlOnly = new Set(); tlKey = ""; save(); setAddr(); show(); };
+      const tracksBtns = el("div", { class: "toggle small", role: "group", "aria-label": "Tracks" },
+        el("button", { type: "button", "aria-pressed": String(!!tl.tracks), title: tl.tracks ? "Turn tracks off" : "Split the timeline into tracks (swimlanes)",
+          onclick: () => setTracks(tl.tracks ? "" : "tags") }, "☰ Tracks"),
+        ...(tl.tracks ? Object.entries(DIMS).map(([k, label]) => el("button", { type: "button", "aria-pressed": String(tl.tracks === k),
+          title: `A track for each ${label.toLowerCase()}`, onclick: () => setTracks(k) }, label)) : []));
+      const toggleOnly = (v) => { if (tlOnly.has(v)) tlOnly.delete(v); else tlOnly.add(v); tlKey = ""; setAddr(); show(); };
+      const pills = tl.tracks ? el("div", { class: "tl-pills", role: "group", "aria-label": `Filter by ${DIMS[tl.tracks].toLowerCase()}` },
+        ...allVals.map((v) => el("button", { type: "button", class: `tag t pill${tlOnly.has(v) ? " on" : ""}${tlOnly.size && !tlOnly.has(v) ? " off" : ""}`,
+          style: `--lane:${colorOf(v)}`, "aria-pressed": String(tlOnly.has(v)),
+          title: tlOnly.has(v) ? `Stop showing only ${v}` : `Show ${tlOnly.size ? "" : "only "}${v}`, onclick: () => toggleOnly(v) },
+        el("span", { class: "sw", "aria-hidden": "true" }), v, el("span", { class: "n" }, String(counts.get(v))))),
+        tlOnly.size ? el("button", { type: "button", class: "tag t pill clear", title: "Show every track", onclick: () => { tlOnly = new Set(); tlKey = ""; setAddr(); show(); } }, "Show all") : null) : null;
       const zoomBtns = el("div", { class: "toggle small", role: "group", "aria-label": "Zoom" },
         el("button", { type: "button", title: "Zoom out (−)", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.6) }, "−"),
         el("button", { type: "button", title: "Fit everything (0)", onclick: () => fit() }, "Fit"),
@@ -559,16 +610,17 @@
       const fullBtn = el("button", { type: "button", class: "tl-expand", title: tlFull ? "Leave full screen (Esc)" : "Full screen",
         "aria-label": tlFull ? "Leave full screen" : "Full screen", "aria-pressed": String(tlFull), onclick: () => setFull(!tlFull) }, tlFull ? "⤡" : "⤢");
       const rangeNote = el("span", { class: "muted small" });
-      const bar = el("div", { class: "tl-bar" }, orient, byToggle, layToggle, sizer, zoomBtns, spanBtns, rangeNote,
+      const bar = el("div", { class: "tl-bar" }, orient, byToggle, tracksBtns, layToggle, sizer, zoomBtns, spanBtns, rangeNote,
         el("span", { class: "muted hint", tabindex: "0", role: "note",
           title: (H ? "Scroll or pinch to zoom · drag, swipe sideways or Shift + scroll to pan"
             : "Scroll or drag to move through time · pinch, swipe sideways or Shift + scroll to zoom")
             + " · click a card to preview · +, −, 0 zoom · Esc closes",
           "aria-label": H ? "Scroll or pinch to zoom, drag or Shift + scroll to pan, click a card to preview"
             : "Scroll or drag to move through time, pinch or Shift + scroll to zoom, click a card to preview" }, "ⓘ"), fullBtn);
-      wrap.append(bar, view);
+      wrap.append(bar, pills || "", view);
       const setFull = (on) => { tlFull = on; document.body.classList.toggle("tl-full-open", on); show(); };
-      if (!dated.length) return [el("p", { class: "muted empty" }, "Nothing here has a date yet.")];
+      if (!datedAll.length) return [el("p", { class: "muted empty" }, "Nothing here has a date yet.")];
+      if (!dated.length) return [bar, pills, el("p", { class: "muted empty" }, "Nothing in the tracks picked.")];
       const times = dated.map(timeOf);
       // the axis runs to today (an empty stretch before it shortened like any other), so Today can go there
       const NOW = Date.now(), t0 = times[0], t1 = Math.max(times[times.length - 1], NOW);
@@ -671,50 +723,89 @@
         tlScale = Math.min(tlScale, maxScale);
         segs = segments(tlScale);
         const L = segs[segs.length - 1].pb + M;
-        const cross = ISO ? crossOf() : H ? view.clientHeight : view.clientWidth;
-        const axis = Math.round(H ? CAL + (cross - CAL) / 2 : CAL + (cross - CAL) / 2);
+        const viewCross = ISO ? crossOf() : H ? view.clientHeight : view.clientWidth;
+        // Tracks: a band each, across the view (more scroll); a label strip, the track's own axis, then its rows of
+        // cards. Few tracks: each gets more rows, filling the view; many: one row each.
+        const RP = (ISO ? 2 * CARD.h + 14 : H ? CARD.h : CARD.w) + GAP, LBL = 22, IN = 12;
+        const bands = [];
+        if (tl.tracks && shownVals.length) {
+          const avail = (viewCross - CAL) / shownVals.length;
+          const nRows = clamp(Math.floor((avail - LBL - 2 * IN) / RP), 1, 6);
+          const size = Math.max(LBL + 2 * IN + nRows * RP, avail);
+          shownVals.forEach((v, i) => {
+            const b0 = Math.round(CAL + i * size);
+            bands.push({ v, b0, size, rows: nRows, ax: b0 + LBL, color: colorOf(v) });
+          });
+        }
+        const cross = bands.length ? Math.max(viewCross, Math.ceil(CAL + bands.length * bands[0].size)) : viewCross;
+        const axis = Math.round(CAL + (cross - CAL) / 2);
         if (ISO) {
           isoCross = cross; isoAxis = axis; isoOY = CARD.h + 24;
           track.style.width = `${L + cross}px`;
           track.style.height = `${(L + cross) / 2 + isoOY + 24}px`;
         } else {
-          track.style.width = H ? `${L}px` : "100%";
-          track.style.height = H ? "100%" : `${L}px`;
+          track.style.width = H ? `${L}px` : bands.length ? `${cross}px` : "100%";
+          track.style.height = H ? (bands.length ? `${cross}px` : "100%") : `${L}px`;
         }
         const at = (p, c) => H ? `left:${p}px;top:${c}px` : `top:${p}px;left:${c}px`;
         // Lanes: DEPTH rows each side of the axis (lane l: side l % 2, 0 above or left; row l >> 1 out from the
         // axis). A card takes a free lane, nearest rows first and the sides alternating, so close cards interleave;
         // only when every lane is taken does it join the nearest cluster. Cards at one spot always cluster.
-        const NL = 2 * DEPTH, lanes = Array(NL).fill(-Infinity), last = Array(NL).fill(null), clusters = [];
-        let flip = 0;
-        for (const r of dated) {
-          const p = pos(timeOf(r));
-          const here = last.find((cl) => cl && cl.t === timeOf(r));
-          if (here) { here.items.push(r); continue; }
-          const order = [];
-          for (let d = 0; d < DEPTH; d++) order.push(2 * d + flip, 2 * d + 1 - flip);
-          const l = order.find((x) => lanes[x] + GAP <= p - ext / 2);
-          if (l !== undefined) {
-            flip = 1 - (l % 2);
-            const cl = { items: [r], lane: l, at: p, t: timeOf(r) };
-            clusters.push(cl); last[l] = cl; lanes[l] = p + ext / 2;
-          } else {
-            last.filter(Boolean).sort((x, y) => Math.abs(x.at - p) - Math.abs(y.at - p))[0].items.push(r);
+        const place = (list, NL, order, placed = () => {}) => {
+          const lanes = Array(NL).fill(-Infinity), last = Array(NL).fill(null), out = [];
+          for (const r of list) {
+            const p = pos(timeOf(r));
+            const here = last.find((cl) => cl && cl.t === timeOf(r));
+            if (here) { here.items.push(r); continue; }
+            const l = order().find((x) => lanes[x] + GAP <= p - ext / 2);
+            if (l !== undefined) {
+              placed(l);
+              const cl = { items: [r], lane: l, at: p, t: timeOf(r) };
+              out.push(cl); last[l] = cl; lanes[l] = p + ext / 2;
+            } else {
+              last.filter(Boolean).sort((x, y) => Math.abs(x.at - p) - Math.abs(y.at - p))[0].items.push(r);
+            }
           }
+          return out;
+        };
+        const cs = H ? CARD.h : CARD.w;
+        let clusters;
+        if (bands.length) {  // in a track: rows out from its axis, nearest first; the stem from its axis
+          clusters = bands.flatMap((b) => place(dated.filter((r) => valuesOf(r).includes(b.v)), b.rows, () => [...Array(b.rows).keys()])
+            .map((cl) => ({ ...cl, band: b, axisAt: b.ax, stemAt: b.ax, reach: IN + cl.lane * RP, crossAt: b.ax + IN + cl.lane * RP })));
+        } else {
+          let flip = 0;
+          const order = () => { const o = []; for (let d = 0; d < DEPTH; d++) o.push(2 * d + flip, 2 * d + 1 - flip); return o; };
+          clusters = place(dated, 2 * DEPTH, order, (l) => { flip = 1 - (l % 2); }).map((cl) => {
+            const up = cl.lane % 2 === 0, reach = OFF + (cl.lane >> 1) * PITCH;
+            return { ...cl, axisAt: axis, stemAt: up ? axis - reach : axis, reach, crossAt: up ? axis - reach - cs : axis + reach };
+          });
         }
         const parts = calendar(L, cross);
+        // the tracks' bands (alternate ones shaded) and their names along the label strip, repeated so one is
+        // always in view
+        bands.forEach((b, i) => {
+          parts.push(el("div", { class: `tl-band${i % 2 ? " alt" : ""}`, style: `--lane:${b.color};${H ? `top:${b.b0}px;height:${b.size}px;width:${L}px` : `left:${b.b0}px;width:${b.size}px;height:${L}px`}` }));
+          const every = Math.max(400, len() * 0.8);
+          for (let p = M; p < L - M; p += every) {
+            parts.push(el("div", { class: "tl-band-label", style: `--lane:${b.color};${H ? `left:${p}px;top:${b.b0 + 3}px` : `top:${p}px;left:${b.b0 + 3}px`}` }, b.v));
+          }
+        });
+        const axes = bands.length ? bands.map((b) => b.ax) : [axis];
         parts.push(el("div", { class: "tl-today", style: H ? `left:${pos(NOW)}px` : `top:${pos(NOW)}px`, title: when(new Date(NOW).toISOString()) },
           el("span", {}, "Today")));
         // the axis, drawn per segment: solid for real time, a zigzag gap for a break
-        for (const g of segs) {
-          if (g.brk) {
-            parts.push(el("div", { class: "tl-break", style: H ? `left:${g.pa}px;width:${g.pb - g.pa}px;top:${axis}px` : `top:${g.pa}px;height:${g.pb - g.pa}px;left:${axis}px`,
-              title: `Nothing for ${dur(g.tb - g.ta)} (${span(g.ta, g.tb)}): this stretch is shortened` },
-              el("span", {}, `${dur(g.tb - g.ta)}`)));
-          } else {
-            parts.push(el("div", { class: "tl-axis", style: H ? `left:${g.pa}px;width:${g.pb - g.pa}px;top:${axis}px` : `top:${g.pa}px;height:${g.pb - g.pa}px;left:${axis}px` }));
+        axes.forEach((ax, i) => {
+          for (const g of segs) {
+            if (g.brk) {
+              parts.push(el("div", { class: "tl-break", style: H ? `left:${g.pa}px;width:${g.pb - g.pa}px;top:${ax}px` : `top:${g.pa}px;height:${g.pb - g.pa}px;left:${ax}px`,
+                title: `Nothing for ${dur(g.tb - g.ta)} (${span(g.ta, g.tb)}): this stretch is shortened` },
+                i ? null : el("span", {}, `${dur(g.tb - g.ta)}`)));
+            } else {
+              parts.push(el("div", { class: "tl-axis", style: H ? `left:${g.pa}px;width:${g.pb - g.pa}px;top:${ax}px` : `top:${g.pa}px;height:${g.pb - g.pa}px;left:${ax}px` }));
+            }
           }
-        }
+        });
         // ticks, in each stretch of real time; the first one carries the full date
         let first = true;
         for (const g of segs) {
@@ -724,7 +815,7 @@
             const label = first ? new Date(tk.t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
               + (new Date(tk.t).getHours() || new Date(tk.t).getMinutes() ? ` ${new Date(tk.t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}` : "") : tk.label;
             first = false;
-            parts.push(el("div", { class: `tl-tick${tk.major ? " major" : ""}`, style: at(pos(tk.t), axis) }, el("span", {}, label)));
+            parts.push(el("div", { class: `tl-tick${tk.major ? " major" : ""}`, style: at(pos(tk.t), axes[0]) }, el("span", {}, label)));
           }
         }
         // A cluster's members by name, in the text beside its stack: as many lines as the card's height holds
@@ -741,18 +832,17 @@
         };
         for (const cl of clusters) {
           const ts = cl.items.map(timeOf), lo = pos(Math.min(...ts)), hi = pos(Math.max(...ts));
-          const up = cl.lane % 2 === 0, cs = H ? CARD.h : CARD.w, reach = OFF + (cl.lane >> 1) * PITCH;
-          const crossAt = up ? axis - reach - cs : axis + reach;
+          const { crossAt, stemAt, reach, axisAt } = cl;
           let style = `${at(cl.at - ext / 2, crossAt)};width:${CARD.w}px;height:${CARD.h}px`;
           if (ISO) {  // its plot on the ground, and the card standing on the plot's middle
             parts.push(el("div", { class: "tl-plot", style }));
             const [x, y] = proj(cl.at, crossAt + cs / 2);
             style = `left:${x - CARD.w / 2}px;top:${y - CARD.h - 6}px;width:${CARD.w}px;height:${CARD.h}px;z-index:${Math.round(y) + 10}`;
           }
-          parts.push(el("div", { class: "tl-stem", style: H ? `left:${cl.at}px;top:${up ? axis - reach : axis}px;height:${reach}px`
-            : `top:${cl.at}px;left:${up ? axis - reach : axis}px;width:${reach}px` }));
-          if (hi - lo > 2) parts.push(el("div", { class: "tl-span", style: H ? `left:${lo}px;width:${hi - lo}px;top:${axis}px` : `top:${lo}px;height:${hi - lo}px;left:${axis}px` }));
-          for (const t of ts) parts.push(el("div", { class: "tl-dot", style: at(pos(t), axis) }));
+          parts.push(el("div", { class: "tl-stem", style: H ? `left:${cl.at}px;top:${stemAt}px;height:${reach}px`
+            : `top:${cl.at}px;left:${stemAt}px;width:${reach}px` }));
+          if (hi - lo > 2) parts.push(el("div", { class: "tl-span", style: H ? `left:${lo}px;width:${hi - lo}px;top:${axisAt}px` : `top:${lo}px;height:${hi - lo}px;left:${axisAt}px` }));
+          for (const t of ts) parts.push(el("div", { class: "tl-dot", style: at(pos(t), axisAt) }));
           if (cl.items.length === 1) {
             const r = cl.items[0];
             parts.push(el("button", { type: "button", class: `tl-card lay-${tl.lay}${r.c.unpublished ? " gone" : ""}`, style,
@@ -766,7 +856,7 @@
             const same = dayKey(tMin) === dayKey(tMax) || (tMax - tMin) * maxScale < ext;
             parts.push(el("button", { type: "button", class: `tl-card cluster lay-${tl.lay}`, style,
               title: cl.items.map((r) => `${r.c.title || r.name} · ${when(timeOf(r))}`).join("\n") + (same ? "\n\nClick to see them all" : "\n\nClick to zoom in"),
-              onclick: () => same ? navigate({ group: dayKey(tMin) }) : zoomTo(tMin, tMax) },
+              onclick: () => same ? navigate({ group: dayKey(tMin) + (cl.band ? `@${tl.tracks}:${cl.band.v}` : "") }) : zoomTo(tMin, tMax) },
               el("span", { class: "tl-stack" }, cl.items.slice(0, 3).reverse().map((r, k, arr) =>
                 el("span", { class: "tl-layer", style: `--k:${arr.length - 1 - k}` }, picture(r.c, "tl-pic")))),
               el("span", { class: "tl-count" }, String(n)),
@@ -779,7 +869,7 @@
           const ground = el("div", { class: "tl-ground", style: `width:${L}px;height:${cross}px;transform:matrix(1,0.5,-1,0.5,${isoCross},${isoOY})` },
             ...parts.filter((n) => !isCard(n)));
           track.replaceChildren(ground, ...parts.filter(isCard));
-          if (tlFitted) setScroll(0);  // fitted: the whole axis across the view
+          if (tlFitted) { setScroll(0); if (bands.length) view.scrollTop = 0; }  // fitted: the whole axis across the view (tracks: from the first)
         } else track.replaceChildren(...parts);
         const nBreaks = segs.filter((g) => g.brk).length;
         rangeNote.textContent = `${dated.length} artefact${dated.length === 1 ? "" : "s"}, ${span(t0, times[times.length - 1])}`

@@ -286,6 +286,14 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     right towards today. Each card stands up on its own plot, nearer ones in front, and a hovered card
     comes to the front. Zoom, pan, Fit, Today, Day / Week / Month, clusters and the popups all work as in
     horizontal.
+  - **Tracks (swimlanes).** The ☰ Tracks toggle splits the timeline into a band per value of a
+    dimension: **Tags**, **Group**, **Group / project** or **Kind**. An artefact with several tags is in
+    each of their tracks, and an untagged one is in "(untagged)". Each track has its own name, colour and
+    axis. With few tracks each gets several rows; with many, one row each, and the view scrolls across.
+    Pills above the timeline list every value with its count, and they filter. With no pill on, every
+    track shows. With some on, only those tracks show. "Show all" clears them. A day's cluster in a track
+    opens that track's grid (`?group=2026-11-03@tags:plan`). Tracks are remembered. A link can choose
+    them: `?tracks=kind&only=PDF|Markdown`. Tracks work in all three orientations.
 - **Tags.** `SCRIPT tag <id> <tag>… [--remove]` tags an artefact (lowercase words: `wizard`, `ux`, `v2`).
   `adopt --tag <tag>` tags what it adds. `SCRIPT --json tags` lists the tags in use. `status`, `urls`,
   `check` and `publish --all|--changed` take `--tag <tag>` (repeat it to need all of them). A tag change
