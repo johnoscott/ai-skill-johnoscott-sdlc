@@ -309,6 +309,11 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   After a change to the viewer alone, `SCRIPT viewer [--target T] [--dry-run]` updates just those pages:
   no artefact, record or log is touched. It writes to the live site, so check with `--dry-run` first, and
   run it only when the owner has asked for the site to be updated.
+  - **A newer viewer is never replaced by an older one.** Every publish uploads its pack's viewer too, so an
+    older install publishing would undo a newer one. Each viewer copy carries when it was built (`.built.json`
+    from the build; git in a source checkout), `_viewer/version.json` records it, and a publish or `viewer`
+    leaves a later-built viewer alone (`kept-newer`). `viewer --force` replaces it anyway. `viewer` reads the
+    target back after uploading and fails if the new version isn't there.
 - **Created dates.** Each artefact keeps when it was created as `created:` in `artefacts.yaml`.
   - `adopt` sets it from git: the author date of the commit that first added its files, followed through
     renames and archive moves. `new` sets it to now. `publish` fills it in if it's missing.
