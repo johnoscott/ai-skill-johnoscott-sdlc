@@ -1264,17 +1264,45 @@ def all_addresses(repo: Repo, cfg: dict, tcfg: dict | None) -> dict[str, str]:
 
 def check(repo: Repo, aid: str | None, target: str | None = None, runtime: bool = True,
           tag_filter: list[str] | None = None) -> dict:
-    """`check ID` or `check` (every artefact): self-contained or not, without publishing anything."""
-    cfg = repo.config()
-    _t, tcfg = target_for(cfg, target)
-    known = all_addresses(repo, cfg, tcfg)
+    """`check ID`, `check PATH` or `check` (every artefact): self-contained or not, without publishing anything.
+    Read-only, and it needs no setup: with no artefacts.yaml only a PATH can be checked, and with no target
+    links to other artefacts aren't resolved (they're reported like any other link out of the page)."""
+    notes = []
+    try:
+        cfg = repo.config()
+    except Fail:
+        cfg = None
+    try:
+        _t, tcfg = target_for(cfg, target)
+    except Fail:
+        if target:
+            raise
+        tcfg = None
+        notes.append("no target set up: links to other artefacts aren't resolved")
+    arts = (cfg or {}).get("artefacts") or {}
+    adhoc = {}
+    if aid and aid not in arts:  # a page or folder that isn't registered: check it where it is
+        rel = aid.rstrip("/")
+        if not (repo.root / rel).exists():
+            raise Fail(f"{aid!r} is neither an artefact in {repo.config_path} nor a path in this repo"
+                       if cfg else f"{aid!r} is not a path in this repo (and there's no {repo.config_path} yet)")
+        p = repo.root / rel
+        adhoc[rel] = ({"path": p.name, "source": rel, "unit": "file"} if p.is_file() and p.suffix in (".html", ".htm")
+                      else {"source": rel})
+    elif not aid and cfg is None:
+        raise Fail(f"no {repo.config_path} yet: name a page or folder to check (`check changes/123-x/page.html`), "
+                   f"or register pages with `adopt` first")
+    known = all_addresses(repo, cfg, tcfg) if cfg and tcfg else {}
     rows, bad = [], 0
-    for oid in ([aid] if aid else [k for k, v in cfg["artefacts"].items() if has_tags(v, tag_filter)]):
-        o = repo.artefact(oid)
+    ids = [aid] if aid else [k for k, v in arts.items() if has_tags(v, tag_filter)]
+    for oid in ids:
+        o = adhoc.get(oid.rstrip("/")) or repo.artefact(oid)
         try:
             src = repo.root / locate(repo, oid, o)
             files, _c, _k, _m, warn = version_files(repo, oid, o, src, cfg, tcfg)
-            res = check_files(files, address_of(repo, cfg, o, oid, tcfg), known, runtime)
+            addr = (address_of(repo, cfg, o, oid, tcfg) if cfg and tcfg and oid in arts
+                    else "check/" + re.sub(r"[^a-z0-9]+", "-", oid.lower()).strip("-"))
+            res = check_files(files, addr, known, runtime)
         except Fail as exc:
             bad += 1
             rows.append({"id": oid, "result": "failed", "error": str(exc).splitlines()[0]})
@@ -1284,7 +1312,8 @@ def check(repo: Repo, aid: str | None, target: str | None = None, runtime: bool 
                      **({"errors": res["errors"]} if res["errors"] else {}),
                      **({"warnings": warn + res["warnings"]} if warn or res["warnings"] else {}),
                      "page_load_checked": res["runtime"]})
-    return {"artefacts": rows, "not_ok": bad, **({"ok": False, "failed": bad} if bad else {})}
+    return {"artefacts": rows, "not_ok": bad, **({"notes": notes} if notes else {}),
+            **({"ok": False, "failed": bad} if bad else {})}
 
 
 # ----------------------------------------------------------------- vendor: make a page self-contained
@@ -3412,7 +3441,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--tag", action="append", help="tag what it adds")
     s.add_argument("--dry-run", action="store_true")
     s = sub.add_parser("check", help="is each artefact self-contained? (markup, then the page loaded in Chrome)")
-    s.add_argument("id", nargs="?")
+    s.add_argument("id", nargs="?", help="an artefact, or a page or folder in the repo (registered or not)")
     s.add_argument("--target")
     s.add_argument("--no-load", action="store_true", help="skip loading the pages in headless Chrome")
     s.add_argument("--tag", action="append", help="only artefacts with this tag")

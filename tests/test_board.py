@@ -219,3 +219,24 @@ def test_doctor_board_section(repo):
     assert any("hasn't changed in 33 days" in m for _, m in board_findings())
     write_track(repo, "milestones:\n- {id: M1, name: a, status: soon}\n")
     assert board_findings()[0][0] == "error"
+
+
+def test_migrate_brings_an_older_tracks_folder_into_the_board(tmp_path):
+    git(tmp_path, "init", "-q")
+    old = tmp_path / "tracks"
+    old.mkdir()
+    (old / "README.md").write_text("---\ntitle: Old tracks\nfoot: Generated from tracks/*.md by render.py\n"
+                                   "waiting: ['Which colour?']\nlegacy_key: 1\n---\n# old\n")
+    (old / "motion.md").write_text("---\ntrack: Motion\nslug: motion\norder: 1\nowner: x\nmilestones:\n"
+                                   "- id: M1\n  name: First\n  status: next\n  verify: john\n---\nnotes\n")
+    out = board.cmd_migrate(tmp_path, "tracks", "Sam", "Europe/London", move=False)
+    assert out["migrated"] == ["motion.md"] and out["problems"] == []
+    assert out["verify_set_to_owner"] == 1 and out["dropped_settings"] == ["legacy_key"]
+    assert any("foot" in n for n in out["notes"])
+    meta, _ = board.front(tmp_path / "board" / "README.md")
+    assert meta["title"] == "Old tracks" and meta["owner"] == "Sam" and meta["waiting"] == ["Which colour?"]
+    assert "foot" not in meta
+    assert "verify: owner" in (tmp_path / "board" / "motion.md").read_text()
+    assert (old / "motion.md").exists()  # copied, not moved
+    with pytest.raises(board.Fail, match="already has files"):
+        board.cmd_migrate(tmp_path, "tracks", None, None, move=False)

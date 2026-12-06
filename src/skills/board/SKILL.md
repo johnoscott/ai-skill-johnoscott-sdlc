@@ -16,6 +16,7 @@ Usage:
 ```
 {%cmd board%}                                   what's in progress, what's waiting on the owner
 {%cmd board%} init                              start a board here
+{%cmd board%} migrate <dir>                     bring an older tracks folder (tracks/, loop/) into board/
 {%cmd board%} track new <slug> "Name"           add a track
 {%cmd board%} <addr> add "Name" [--feature N]   add a planned milestone
 {%cmd board%} <addr> start|done|next            move a milestone
@@ -57,8 +58,16 @@ markdown below a track's frontmatter is its notes, for people; keep its next act
 ## Steps
 
 1. **Show** (no arguments): `BOARD status`. Report what's in progress and what's waiting on the owner, in
-   a few lines. If there's no board, offer `{%cmd board%} init` (ask for the owner's name and timezone).
+   a few lines. If there's no board, look for an older one first: a folder of track files (markdown whose
+   frontmatter has `milestones:`, e.g. `tracks/` or `loop/`). If there is one, offer
+   `{%cmd board%} migrate <dir>`; otherwise offer `{%cmd board%} init`. Either way, ask for the owner's
+   name and timezone.
 2. **Init**: `BOARD init --owner "<name>" --timezone <Area/City> [--title "…"]`, then a first track.
+   **Migrate**: `BOARD migrate <dir> --owner "<name>" --timezone <Area/City> [--move]`. It copies the
+   track files into `board/` (`--move` moves them with `git mv`), carries the old README's title, intro,
+   waiting and quiet hours over, and turns a `verify:` that names a person into `verify: owner`. Report
+   what it dropped and any problems, then `BOARD render`. The old renderer, its outputs and any skill
+   or docs that point at the old folder are the repo's to retire; list them, don't delete them.
 3. **Change**: map the request to one command —
    `start` → `BOARD move <addr> now [--source …]`, `done` → `BOARD move <addr> done --source …`,
    `next` → `BOARD move <addr> next`; `add`, `item`, `wait`, `unwait`, `note`, `track` as above. Find the

@@ -957,3 +957,28 @@ def test_sibling_pages_that_are_their_own_artefacts_link_to_each_other_and_keep_
     assert files == [css, "_deps/web/fonts.gstatic.com/s/a.woff2", "index.html"]  # no sibling copy
     assert f'href="../{two}/"' in (out / "index.html").read_text()
     assert not any("doesn't have" in w for w in res.get("warnings", []))
+
+
+def test_check_needs_no_setup_and_takes_a_page_where_it_is(tmp_path, monkeypatch):
+    """A repo with no artefacts.yaml and no target (a workspace that keeps its pages in changes/): `check PATH`
+    still says whether a page is self-contained, and writes nothing."""
+    monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(tmp_path / "user" / "artefacts.yaml"))  # no target in it
+    monkeypatch.setenv("SDLC_ARTEFACTS_RUNTIME", "0")
+    root = tmp_path / "ws"
+    root.mkdir()
+    git(root, "init", "-q", "-b", "main")
+    write(root, "changes/123-x/good.html", "<title>g</title><p>fine</p>")
+    write(root, "changes/123-x/bad.html", '<title>b</title><script src="https://cdn.example/x.js"></script>')
+    commit(root, "pages")
+    before = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if ".git" not in p.parts)
+    r = art.Repo(root)
+    good = art.check(r, "changes/123-x/good.html", runtime=False)
+    assert good["not_ok"] == 0 and good["artefacts"][0]["result"] == "ok"
+    assert good["notes"] == ["no target set up: links to other artefacts aren't resolved"]
+    bad = art.check(r, "changes/123-x/bad.html", runtime=False)
+    assert bad["not_ok"] == 1 and bad["artefacts"][0]["result"] == "not self-contained"
+    with pytest.raises(art.Fail, match="name a page or folder"):
+        art.check(r, None, runtime=False)
+    with pytest.raises(art.Fail, match="not a path"):
+        art.check(r, "changes/nope.html", runtime=False)
+    assert sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if ".git" not in p.parts) == before

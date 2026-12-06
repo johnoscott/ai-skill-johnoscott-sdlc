@@ -12,6 +12,8 @@ holds the track and its milestones; the markdown body is the track's notes, for 
   board/out/STATUS.md    the same facts as text, for terminals and git history
 
   board.py init [--title T] [--owner NAME] [--timezone Area/City]
+  board.py migrate DIR [--owner NAME] [--timezone Area/City] [--move]
+                                         bring an older tracks folder (tracks/*.md, loop/) into board/
   board.py check                         exit 1 on any problem
   board.py render                        check, then write board/out/ (only when something changed)
   board.py status                        what's in progress and what's waiting on the owner
@@ -624,6 +626,16 @@ What this track is for, its rules, and its next actions. The milestones above ar
     return {"track": slug, "file": str(path.relative_to(root)), "order": order}
 
 
+README_BODY = """# The board
+
+**The source:** each `board/<track>.md` file's frontmatter (its milestones) and this file's frontmatter (the
+board's words). `board.py render` checks them and writes `out/board.html` and `out/STATUS.md`. Never edit the
+outputs by hand.
+
+**Addresses:** a milestone is `track/id`, e.g. `motion/M2`. Use it in messages, commits and the backlog.
+"""
+
+
 def cmd_init(root: Path, title: str | None, owner: str | None, timezone: str | None) -> dict:
     bdir = root / "board"
     readme = bdir / "README.md"
@@ -648,15 +660,80 @@ waiting: []
 # Tracks whose `checks:` the tick may run (they are shell commands): list a track only once you trust its file
 trusted_checks: []
 ---
-# The board
-
-**The source:** each `board/<track>.md` file's frontmatter (its milestones) and this file's frontmatter (the
-board's words). `board.py render` checks them and writes `out/board.html` and `out/STATUS.md`. Never edit the
-outputs by hand.
-
-**Addresses:** a milestone is `track/id`, e.g. `motion/M2`. Use it in messages, commits and the backlog.
-""", encoding="utf-8")
+{README_BODY}""", encoding="utf-8")
     return {"created": str(readme.relative_to(root))}
+
+
+def cmd_migrate(root: Path, src_dir: str, owner: str | None, timezone: str | None, move: bool) -> dict:
+    """An older board — the same track files under another folder (deck-factory's tracks/, private-agent-projects'
+    loop/) — into board/. The track files come over as they are, but a verify: that names a person becomes
+    verify: owner. The old README's board settings carry over, plus the owner and timezone this board needs.
+    The old folder stays unless --move (then the files are moved with git mv). Ends with the checker's verdict."""
+    old = (root / src_dir).resolve() if not Path(src_dir).is_absolute() else Path(src_dir)
+    if not old.is_dir():
+        raise Fail(f"{src_dir} is not a folder")
+    bdir = root / "board"
+    if old == bdir.resolve():
+        raise Fail("that is already board/")
+    if (bdir / "README.md").exists() or any(bdir.glob("*.md")):
+        raise Fail("board/ already has files: migrate only into an empty board")
+    tracks = sorted(p for p in old.glob("*.md") if p.name != "README.md" and (front(p)[0] or {}).get("milestones") is not None)
+    if not tracks:
+        raise Fail(f"no track files in {src_dir} (a .md file whose frontmatter has milestones:)")
+    tz = timezone or "UTC"
+    try:
+        ZoneInfo(tz)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise Fail(f"timezone {tz!r} is not a timezone name (e.g. Europe/London)") from None
+
+    old_board = (front(old / "README.md")[0] or {}) if (old / "README.md").is_file() else {}
+    dropped = sorted(k for k in old_board if k not in BOARD_KEYS)
+    meta = {k: old_board[k] for k in ("title", "intro", "foot") if old_board.get(k)}
+    notes = []
+    if "foot" in meta and (old.name in str(meta["foot"]) or "render.py" in str(meta["foot"])):
+        notes.append(f"dropped foot (it names the old renderer): {meta.pop('foot')!r}")
+    meta.setdefault("title", f"Work tracks: {root.name}")
+    meta.setdefault("intro", "Every stream of work, one column per track, each a stack of milestones: done, in progress "
+                    "and planned. Times are shown only where a commit, a tag or a log records them.")
+    meta["owner"] = owner or old_board.get("owner") or "the owner"
+    meta["timezone"] = old_board.get("timezone") if timezone is None and old_board.get("timezone") else tz
+    if old_board.get("quiet_hours"):
+        meta["quiet_hours"] = old_board["quiet_hours"]
+    meta["waiting"] = old_board.get("waiting") or []
+    meta["trusted_checks"] = old_board.get("trusted_checks") or []  # shell commands: trust is re-granted by hand
+    bdir.mkdir(exist_ok=True)
+    head = yaml.safe_dump(meta, sort_keys=False, allow_unicode=True, width=110)
+    (bdir / "README.md").write_text(f"---\n{head}---\n{README_BODY}", encoding="utf-8")
+
+    verify_fixed = 0
+    names = []
+    for p in tracks:
+        text = p.read_text(encoding="utf-8")
+        text, n = re.subn(r"(?m)^(\s*-?\s*verify:\s*)(?!auto\b|owner\b)['\"]?[^\n'\"]+['\"]?\s*$", r"\1owner", text)
+        verify_fixed += n
+        dest = bdir / p.name
+        if move:
+            tracked = subprocess.run(["git", "-C", str(root), "ls-files", "--error-unmatch", str(p)],
+                                     capture_output=True).returncode == 0
+            if tracked:
+                subprocess.run(["git", "-C", str(root), "mv", str(p), str(dest)], check=True, capture_output=True)
+            else:
+                p.rename(dest)
+        dest.write_text(text, encoding="utf-8")
+        names.append(p.name)
+    if move and (old / "README.md").is_file():
+        (old / "README.md").unlink()
+    _, loaded, problems = load(root, dt.datetime.now(dt.timezone.utc))
+    out = {"migrated": names, "from": str(old.relative_to(root)) if old.is_relative_to(root) else str(old),
+           "moved": move, "verify_set_to_owner": verify_fixed, "owner": meta["owner"], "timezone": meta["timezone"],
+           "problems": list(problems)}
+    if dropped:
+        out["dropped_settings"] = dropped
+    if notes:
+        out["notes"] = notes
+    if old_board.get("trusted_checks"):
+        out.setdefault("notes", []).append("trusted_checks came over as they were: check you still trust them")
+    return out
 
 
 def cmd_checks(root: Path, now: dt.datetime, timeout: int = 120) -> dict:
@@ -711,6 +788,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--title")
     s.add_argument("--owner")
     s.add_argument("--timezone")
+    s = sub.add_parser("migrate")
+    s.add_argument("dir", help="the older tracks folder, e.g. tracks or loop")
+    s.add_argument("--owner")
+    s.add_argument("--timezone")
+    s.add_argument("--move", action="store_true", help="move the files (git mv) instead of copying them")
     sub.add_parser("check")
     sub.add_parser("render")
     sub.add_parser("status")
@@ -754,6 +836,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if a.cmd == "init":
             out = cmd_init(root, a.title, a.owner, a.timezone)
+        elif a.cmd == "migrate":
+            out = cmd_migrate(root, a.dir, a.owner, a.timezone, a.move)
         elif a.cmd == "check":
             board, tracks, problems = load(root, now)
             if problems:

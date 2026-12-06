@@ -10,7 +10,7 @@ scripts: [artefacts.py, artefacts_viewer, artefacts_worker, artefacts_templates]
 
 Publish **artefacts** from this repo to storage the user owns. Usage: `{%cmd artefacts%}` (status),
 `{%cmd artefacts%} setup`, `{%cmd artefacts%} new <id> [--feature NNN]`, `{%cmd artefacts%} adopt <path…>`,
-`{%cmd artefacts%} check [id]`, `{%cmd artefacts%} vendor <page>`, `{%cmd artefacts%} tag <id> <tag>…`,
+`{%cmd artefacts%} check [id|path]`, `{%cmd artefacts%} vendor <page>`, `{%cmd artefacts%} tag <id> <tag>…`,
 `{%cmd artefacts%} publish <id>|--all|--changed`, `{%cmd artefacts%} urls`,
 `{%cmd artefacts%} versions <id>`, `{%cmd artefacts%} rollback <id> <commit>`, `{%cmd artefacts%} unpublish <id>`,
 `{%cmd artefacts%} open [id]`, `{%cmd artefacts%} signin`, `{%cmd artefacts%} share <id> [--ttl 7d]`, `{%cmd artefacts%} link`, `{%cmd artefacts%} serve` (local targets).
@@ -18,7 +18,9 @@ Publish **artefacts** from this repo to storage the user owns. Usage: `{%cmd art
 **The rule.** An artefact is a file or folder under `artefacts/` (at the ledger root: the workspace
 root, or the repo), **published from a commit, to a bucket the user owns**. It is never published
 through the agent vendor's own publishing or sharing service. When the user asks to "publish",
-"share" or "put up" a page or document, write it under `artefacts/` and use this skill.
+"share" or "put up" a page or document, write it under `artefacts/` and use this skill. **When the repo's
+own rules put pages somewhere else** (e.g. `changes/NNN-*/` or `docs/pages/`), those rules win: leave the
+pages there and register them in place with `adopt`, which records where each one lives.
 
 **The script.** Every action is done by `scripts/artefacts.py` in this skill's folder. Run it with
 `uv run <this skill's folder>/scripts/artefacts.py <command>` from the repo, and add `--json` when you need to
@@ -27,7 +29,10 @@ pages or `artefacts/publish-log.jsonl` any other way.
 
 ## 0. Setup, the first time (and whenever something is missing)
 
-Run `SCRIPT --json setup status` first, every time. If `complete` is false, or `SCRIPT status` says there
+**`check` needs none of this:** `SCRIPT check <path>` says whether a page or folder is self-contained, for
+any page in the repo, registered or not, with no target and no `artefacts.yaml`; it writes nothing.
+
+For everything else, run `SCRIPT --json setup status` first, every time. If `complete` is false, or `SCRIPT status` says there
 is no `artefacts/artefacts.yaml`, do the setup below before anything else, then continue with what was asked.
 Setup is safe to repeat: every step checks first and only acts on what is missing.
 
