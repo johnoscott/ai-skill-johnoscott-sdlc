@@ -268,7 +268,8 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   of a folder artefact included), so a repo's own index can link to the published pages.
 - Each viewer page lists **everything below it, nested by the repo's folders** (where each artefact's files
   live now), with search over the whole subtree. It looks and works like VS Code (its Light+ and Dark+
-  themes): an activity bar, a side bar, the views as editor tabs over a breadcrumb bar, and a status bar.
+  themes): a side bar, the views as editor tabs over a breadcrumb bar, and a status bar; ☰ in the tab bar shows
+  and hides the side bar.
   The views are **Home**, Thumbnails, List, Carousel and **Timeline**; Home is the default.
   - **Home** is a dashboard: the latest change as a hero (Preview, its page, Open), figures (artefacts,
     folders, changed this week, starred), recent changes by day, starred ones, and the kinds.

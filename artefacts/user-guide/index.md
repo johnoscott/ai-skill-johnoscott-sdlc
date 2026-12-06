@@ -113,7 +113,7 @@ hidden. A page can name an image instead with `<meta name="artefact:thumbnail" c
 ### The viewer
 
 Every folder of the site has the same viewer, laid out like VS Code (in its Light+ and Dark+ themes):
-an activity bar, a **side bar** with the search, starred artefacts, a **folder tree** and the tags, the
+a **side bar** (☰ shows and hides it) with the search, starred artefacts, a **folder tree** and the tags, the
 views as tabs, and a status bar. Choosing a folder narrows every view to what's in it; on a phone the
 side bar slides over the page. The file icon in the Folders header lists the artefacts in the tree too,
 as files with their type's icon.

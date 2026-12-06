@@ -1369,18 +1369,8 @@
       sbWhere.textContent = [...parts, ...scopeOk].join(" / ") || "Artefacts";
       document.title = `${title} · Artefacts`;
     }
-    // the activity bar, far left (VS Code's): Home, the side bar, search, starred
-    const act = {};
-    const actBar = el("nav", { class: "actbar", "aria-label": "Activity" },
-      act.home = el("button", { type: "button", title: "Home", "aria-label": "Home", onclick: () => show("home") },
-        svgIcon(`<path d="M3.5 11 12 4l8.5 7M6 9v11h4.5v-6h3v6H18V9" ${ST}/>`)),
-      act.files = el("button", { type: "button", title: "Explorer: starred, folders and tags", "aria-label": "Explorer", onclick: () => setNav(!navOpen()) },
-        svgIcon(`<path d="M13.5 3H6.5A1.5 1.5 0 0 0 5 4.5V17M9 6.5h6.5L19 10v9.5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 9 19.5zM15.5 6.5V10H19" ${ST}/>`)),
-      act.search = el("button", { type: "button", title: "Search (/)", "aria-label": "Search", onclick: () => { setNav(true); search.focus(); } },
-        svgIcon(`<circle cx="10.5" cy="10.5" r="6" ${ST}/><path d="m15 15 5 5" ${ST}/>`)),
-      act.star = el("button", { type: "button", title: "Starred", "aria-label": "Starred", onclick: () => { setNav(true); starSec.open = true; starSec.scrollIntoView({ block: "nearest" }); } },
-        svgIcon(`<path d="m12 3.8 2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8z" ${ST}/>`)));
-    function paintAct() { act.home.classList.toggle("on", view === "home"); act.files.classList.toggle("on", navOpen()); }
+    // ☰ in the tab bar shows and hides the side bar (no activity bar: Home is a tab, search is "/")
+    function paintAct() { navButton.classList.toggle("on", navOpen()); navButton.setAttribute("aria-pressed", String(navOpen())); }
     const folderSec = section("Folders", navTree);
     folderSec.querySelector("summary").insertBefore(filesBtn, folderSec.querySelector("summary .n"));
     paintFilesBtn();
@@ -1407,7 +1397,6 @@
     // the theme button lives in the status bar here
     requestAnimationFrame(() => statusBar.querySelector(".sb-right").append(themeBtn));
     return el("div", { class: "shell" },
-      actBar,
       el("aside", { class: "sidenav" },
         el("div", { class: "side-title" }, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts")),
         el("div", { class: "side-search" }, search),
