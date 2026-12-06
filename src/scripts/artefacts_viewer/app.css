@@ -765,3 +765,7 @@ body.nav-closed .sash { display: none; }
 .hero-play:hover { color: var(--fg); border-color: var(--fg); }
 .hero-play:focus-visible { outline: 1px solid var(--focus); outline-offset: 1px; }
 .hero-pick .thumb.tiny { width: 100%; border: 0; border-radius: 0; }
+
+/* "All Starred", the first row of Starred: a context like a folder (013) */
+.srow.sall .sicon { color: #e2b93b; font-size: 12px; }
+.srow.sall .nlabel .n { margin-left: auto; }

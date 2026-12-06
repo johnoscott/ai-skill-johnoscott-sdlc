@@ -273,6 +273,20 @@
     // folders one level down, each with its count. Clicking one narrows the list to everything inside it; a
     // folder with its own page (a feature or project node) also links there (↗). In the address as ?in=.
     let inDir = (URLQ.get("in") || "").split("|").filter(Boolean);
+    // "All Starred" (the first row of Starred): every view shows only the starred artefacts, like a folder; ?starred
+    let starOnly = URLQ.has("starred");
+    const setStarOnly = (on) => {
+      starOnly = on; picked = null; pos = 0;
+      try {
+        const u = new URL(location.href);
+        if (on) u.searchParams.set("starred", ""); else u.searchParams.delete("starred");
+        if (on) u.searchParams.delete("in");
+        history.replaceState(history.state, "", u.href.replace("starred=&", "starred&").replace(/starred=$/, "starred"));
+      } catch { /* file: pages */ }
+      if (on) inDir = [];
+      if (narrow()) setNav(false);
+      show();
+    };
     const allRows = (tt) => [...tt.items, ...[...tt.dirs.values()].flatMap(allRows)];
     const setIn = (labels) => {
       inDir = labels;
@@ -1250,7 +1264,7 @@
       for (const k of VIEWS) document.body.classList.toggle(`v-${k}`, k === v);
       document.body.classList.toggle("tl-wide", v === "timeline");
       const ws = words();
-      const found = all.filter((r) => ws.every((w) => matches(r, w)));
+      const found = all.filter((r) => ws.every((w) => matches(r, w)) && (!starOnly || stars.has(r.bpath)));
       const counts = new Map();
       for (const r of all) for (const tg of tagsOf(r.c)) counts.set(tg, (counts.get(tg) || 0) + 1);
       tagBar.replaceChildren(...[...counts.keys()].sort().map((tg) =>
@@ -1288,7 +1302,7 @@
     const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": "View" }, ...Object.entries(TABS).map(([k, [label, g]]) =>
       (buttons[k] = el("button", { type: "button", role: "tab", class: "tab", title: `${TIPS[k] || label}  ${MOD}${VIEWS.indexOf(k) + 1}`, onclick: () => show(k) },
         el("span", { class: "tg", "aria-hidden": "true" }, g), el("span", { class: "vl" }, label)))));
-    const search = el("input", { type: "search", class: "search", placeholder: `Search, or #tag  (${MOD}F)`,
+    const search = el("input", { type: "search", class: "search", placeholder: `Search (${MOD}F)`,
       "aria-label": "Search everything below this folder; #name finds a tag", autocomplete: "off", spellcheck: "false" });
     search.value = q;
     const tagBar = el("div", { class: "tagbar", "aria-label": "Tags" });
@@ -1301,13 +1315,17 @@
     function paintStarred() {
       const list = all.filter((r) => stars.has(r.bpath)).sort((a, b) => (a.c.title || a.name).localeCompare(b.c.title || b.name));
       starSec.querySelector(".n").textContent = list.length ? String(list.length) : "";
-      starList.replaceChildren(...(list.length ? list.map((r) => el("div", { class: "nrow srow", style: "--d:0" },
+      const allRow = el("div", { class: `nrow srow sall${starOnly ? " sel" : ""}`, style: "--d:0" },
+        el("button", { type: "button", class: "nlabel", "aria-current": starOnly ? "true" : null, title: "Show only the starred artefacts, in every view",
+          onclick: () => setStarOnly(!starOnly) },
+          el("span", { class: "sicon" }, "★"), el("span", { class: "nl" }, "All Starred"), el("span", { class: "n" }, String(list.length))));
+      starList.replaceChildren(...(list.length || starOnly ? [allRow] : []), ...(list.length ? list.map((r) => el("div", { class: "nrow srow", style: "--d:0" },
         el("a", { class: "nlabel", href: href(r), title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name },
           el("span", { class: "sicon" }, icon(typeOf(r.c), 13)), el("span", { class: "nl" }, r.c.title || r.name)),
         starBtn(r.bpath)))
         : [el("p", { class: "muted small hint" }, "Star an artefact (☆) to pin it here.")]));
     }
-    starWatch.add(() => { paintStarred(); sbStars.textContent = `★ ${all.filter((r) => stars.has(r.bpath)).length}`; if (view === "home") show(); });
+    starWatch.add(() => { paintStarred(); sbStars.textContent = `★ ${all.filter((r) => stars.has(r.bpath)).length}`; if (view === "home" || starOnly) show(); });
     // the status bar
     const sbWhere = el("span", { class: "sb-where" }), sbCount = el("span", {}), sbStars = el("span", { title: "Starred here" });
     const sbUpdated = el("span", {});
@@ -1379,7 +1397,7 @@
       filesBtn.setAttribute("aria-pressed", String(treeFiles));
       filesBtn.title = filesBtn.ariaLabel = treeFiles ? "Hide the artefacts in the tree" : "Show the artefacts in the tree";
     };
-    const pickDir = (labels) => { pos = 0; picked = null; setIn(labels); if (narrow()) setNav(false); contentEl.scrollTo({ top: 0 }); };
+    const pickDir = (labels) => { pos = 0; picked = null; if (starOnly) { starOnly = false; try { const u = new URL(location.href); u.searchParams.delete("starred"); history.replaceState(history.state, "", u); } catch { /* file: pages */ } } setIn(labels); if (narrow()) setNav(false); contentEl.scrollTo({ top: 0 }); };
     // Which folders are open is kept explicitly (remembered): the top level at first, then whatever the chevrons,
     // the folder names and the expand / collapse buttons leave. Choosing a folder opens the way to it.
     const SEP = "\u0001";
@@ -1427,9 +1445,9 @@
           isOpen ? files.map((r) => fileRow(r, depth + 1, labels)) : null];
       };
       navTree.replaceChildren(
-        el("div", { class: `nrow root${scopeOk.length ? "" : " sel"}`, style: "--d:0" },
+        el("div", { class: `nrow root${scopeOk.length || starOnly ? "" : " sel"}`, style: "--d:0" },
           el("span", { class: "chev none" }),
-          el("button", { type: "button", class: "nlabel", "aria-current": scopeOk.length ? null : "true", onclick: () => pickDir([]) },
+          el("button", { type: "button", class: "nlabel", "aria-current": scopeOk.length || starOnly ? null : "true", onclick: () => pickDir([]) },
             el("span", { class: "nl" }, "Everything"), el("span", { class: "n" }, String(count(t)))),
           el("span", { class: "nacts" },
             el("button", { type: "button", class: "nact", title: "Expand every folder", "aria-label": "Expand every folder",
@@ -1453,17 +1471,18 @@
       names.forEach((p, i) => {
         if (i) bits.push(el("span", { class: "sep" }, "/"));
         const mine = i === names.length - 1;
-        bits.push(mine && scopeOk.length ? el("button", { type: "button", class: "wlink", title: "Show everything here", onclick: () => pickDir([]) }, p)
+        bits.push(mine && (scopeOk.length || starOnly) ? el("button", { type: "button", class: "wlink", title: "Show everything here", onclick: () => pickDir([]) }, p)
           : mine ? el("strong", {}, p) : el("a", { href: viewerOf(parts.slice(0, i).join("/")) }, p));
       });
+      if (starOnly) bits.push(el("span", { class: "sep" }, "/"), el("strong", {}, "★ All Starred"));
       if (scopeOk.length) {
         scopeOk.forEach((label, i) => bits.push(el("span", { class: "sep" }, "/"), i === scopeOk.length - 1
           ? el("strong", {}, label) : el("button", { type: "button", class: "wlink", onclick: () => pickDir(scopeOk.slice(0, i + 1)) }, label)));
       }
       where.replaceChildren(...bits);
-      const title = scopeOk.length ? scopeOk[scopeOk.length - 1] : node.title || "Artefacts";
+      const title = starOnly ? "All Starred" : scopeOk.length ? scopeOk[scopeOk.length - 1] : node.title || "Artefacts";
       titleEl.textContent = title;
-      sbWhere.textContent = [...parts, ...scopeOk].join(" / ") || "Artefacts";
+      sbWhere.textContent = [...parts, ...scopeOk, ...(starOnly ? ["★ All Starred"] : [])].join(" / ") || "Artefacts";
       document.title = `${title} · Artefacts`;
     }
     // ☰ in the tab bar shows and hides the side bar (no activity bar: Home is a tab, search is "/")
