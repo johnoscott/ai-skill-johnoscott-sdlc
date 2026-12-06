@@ -930,3 +930,30 @@ def test_a_moved_folders_created_date_is_when_its_pages_were_first_added(env):  
     _git_at(r.root, "2026-10-21T10:00:00+00:00", "mv", "changes/249-i249-MOCKUPS", "changes/archive/249-i249-MOCKUPS")
     _git_at(r.root, "2026-10-21T10:00:00+00:00", "commit", "-q", "-m", "archive")
     assert art.first_commit_date(r.root, "changes/archive/249-i249-MOCKUPS/mockups").startswith("2026-10-12")
+
+
+def test_sibling_pages_that_are_their_own_artefacts_link_to_each_other_and_keep_their_fonts(deck):
+    r, bucket = deck
+    f = "changes/760-i540-SPLIT/pages"
+    css = "_deps/web/fonts.googleapis.com/css2-1.css"
+    for n, other in (("1-one", "2-two"), ("2-two", "1-one")):
+        write(r.root, f"{f}/{n}.html", f'<title>{n}</title><link rel="stylesheet" href="{css}">'
+              f'<a href="{other}.html">next</a><script>const fonts = "{css}";</script>')
+    write(r.root, f"{f}/{css}", "@font-face{src:url(../fonts.gstatic.com/s/a.woff2) format('woff2')}")
+    write(r.root, f"{f}/_deps/web/fonts.gstatic.com/s/a.woff2", "wOF2font")
+    commit(r.root, "split pages")
+    cfg = r.config()
+    for n in ("one", "two"):  # one artefact per page, as a folder split by hand
+        name = f"{1 if n == 'one' else 2}-{n}.html"
+        cfg["artefacts"][f"i540-{n}"] = {"title": n, "kind": "html", "unit": "file", "feature": "760",
+                                         "path": f"pages/{name}", "source": f"{f}/{name}"}
+    art.save_yaml(r.config_path, cfg)
+    commit(r.root, "split")
+    one, two = "i540-one", "i540-two"
+    res = art.publish(fresh(r), one)
+    out = bucket / "acme/widget-app" / one
+    files = sorted(p.relative_to(out).as_posix() for p in out.rglob("*")
+                   if p.is_file() and not p.relative_to(out).as_posix().startswith("_/"))
+    assert files == [css, "_deps/web/fonts.gstatic.com/s/a.woff2", "index.html"]  # no sibling copy
+    assert f'href="../{two}/"' in (out / "index.html").read_text()
+    assert not any("doesn't have" in w for w in res.get("warnings", []))

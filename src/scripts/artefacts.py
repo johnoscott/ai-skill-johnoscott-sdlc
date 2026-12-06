@@ -669,8 +669,10 @@ def unit_files(repo: "Repo", aid: str, art: dict, location: str, warn: list[str]
                         if real is not None:
                             files[name] = (repo.root / real).read_bytes()
                             used.append(real)
-                            if name.lower().endswith((".js", ".mjs", ".css")) and not _bundle(name):
-                                queue.append((rel, name))  # its own imports come too
+                            if name.lower().endswith(".css") or (name.lower().endswith((".js", ".mjs"))
+                                                                  and not _bundle(name)):
+                                queue.append((rel, name))  # its own imports come too (a stylesheet's
+                                # url()s always: they are paths even in a vendored copy under _deps/)
                             elif name.lower().endswith((".js", ".mjs")) and "/npm/" in rel:
                                 queue.append((rel, name))  # a copied-in npm module: follow its imports
             for ref in page_refs(body):
@@ -1992,12 +1994,13 @@ def commit_of(root: Path, rels: list[str]) -> str:
 
 
 def folder_addresses(repo: Repo, cfg: dict, tcfg: dict | None) -> dict[str, str]:
-    """Each folder artefact's location → its address (for pages that link into one)."""
+    """Each adopted artefact's location → its address, for pages that link into one: a folder artefact,
+    or a page that is its own (`unit: file`) artefact, so a link to a sibling page goes to its copy."""
     if not tcfg:
         return {}
     out = {}
     for oid, o in cfg["artefacts"].items():
-        if o.get("unit") == "folder":
+        if "path" in o:
             try:
                 out[locate(repo, oid, o)] = address_of(repo, cfg, o, oid, tcfg)
             except Fail:
