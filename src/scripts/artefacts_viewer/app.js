@@ -203,9 +203,14 @@
     };
     const words = () => q.toLowerCase().split(/\s+/).filter(Boolean);
     const tagOn = (t) => words().includes(`#${t}`) || words().includes(`tag:${t}`);
-    const toggleTag = (t) => {
+    // A tag chooses only itself (clicking it again, when it is the only one, clears it); Shift adds or removes it
+    // from the ones already chosen. The tags live in the search, as #name.
+    const isTagWord = (w) => w.startsWith("#") || w.startsWith("tag:");
+    const toggleTag = (t, add = false) => {
       const ws = words().filter((w) => w !== `#${t}` && w !== `tag:${t}`);
-      q = (tagOn(t) ? ws : [...ws, `#${t}`]).join(" ");
+      const on = tagOn(t), others = ws.filter(isTagWord).length;
+      const rest = add ? ws : ws.filter((w) => !isTagWord(w));
+      q = (on && (add || !others) ? rest : [...rest, `#${t}`]).join(" ");
       search.value = q;
       pos = 0;
       show();
@@ -235,9 +240,9 @@
     const walk = (tt) => [...sorted(tt.items), ...dirsOf(tt).flatMap(walk)];  // tree order
     const href = (r) => viewerOf(r.bpath);
     const tagChip = (t) => el("span", { class: `tag t${tagOn(t) ? " on" : ""}`, role: "button", tabindex: "0",
-      title: tagOn(t) ? `Stop filtering by #${t}` : `Show only #${t}`,
-      onclick: (e) => { e.preventDefault(); e.stopPropagation(); toggleTag(t); },
-      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleTag(t); } } }, `#${t}`);
+      title: tagOn(t) ? `Stop filtering by #${t} (Shift-click: keep the others)` : `Show only #${t} (Shift-click: add it to the chosen tags)`,
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); toggleTag(t, e.shiftKey); },
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleTag(t, e.shiftKey); } } }, `#${t}`);
     // its description (commentary), where there's room for it; in full in its tooltip
     const descOf = (c, cls = "desc") => c.description ? el("div", { class: cls, title: c.description }, c.description) : null;
     const tag = (c) => [c.feature ? el("span", { class: "tag" }, `feature ${c.feature}`) : null, ...tagsOf(c).map(tagChip)];
@@ -1270,6 +1275,7 @@
       tagBar.replaceChildren(...[...counts.keys()].sort().map((tg) =>
         el("span", {}, tagChip(tg), el("span", { class: "n" }, String(counts.get(tg))))));
       tagSection.hidden = !counts.size;
+      clearTags.hidden = !words().some(isTagWord);
       try {  // the search is in the address, so a filtered view can be linked
         const u = new URL(location.href);
         if (q) u.searchParams.set("q", q); else u.searchParams.delete("q");
@@ -1323,6 +1329,11 @@
     const starList = el("div", { class: "slist" });
     const starSec = section("Starred", starList);
     const tagSection = section("Tags", tagBar);
+    // the Tags header's clear button, shown while any tag is chosen
+    const clearTags = el("button", { type: "button", class: "secact", title: "Clear the chosen tags", "aria-label": "Clear the chosen tags",
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); q = words().filter((w) => !isTagWord(w)).join(" "); search.value = q; pos = 0; show(); } },
+      el("span", { "aria-hidden": "true", class: "x" }, "✕"));
+    tagSection.querySelector("summary").insertBefore(clearTags, tagSection.querySelector("summary .n"));
     function paintStarred() {
       const list = all.filter((r) => stars.has(r.bpath)).sort((a, b) => (a.c.title || a.name).localeCompare(b.c.title || b.name));
       starSec.querySelector(".n").textContent = list.length ? String(list.length) : "";

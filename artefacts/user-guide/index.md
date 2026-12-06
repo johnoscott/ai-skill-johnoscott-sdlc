@@ -151,7 +151,8 @@ Clicking a card opens a full-page **preview**, with ← → to step through time
 address and in the browser's history, so **Back** or **Esc** closes only the top one, and a link
 can open one.
 
-Search finds words anywhere, including descriptions; `#tag` filters by tag. The theme button
+Search finds words anywhere, including descriptions; `#tag` filters by tag. In the side bar's Tags, a click
+chooses one tag, Shift-click adds more, and ✕ clears them. The theme button
 switches light and dark, and previews follow it.
 
 ### On a phone or tablet

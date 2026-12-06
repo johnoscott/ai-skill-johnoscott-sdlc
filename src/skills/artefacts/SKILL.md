@@ -395,8 +395,9 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   `adopt --tag <tag>` tags what it adds. `SCRIPT --json tags` lists the tags in use. `status`, `urls`,
   `check` and `publish --all|--changed` take `--tag <tag>` (repeat it to need all of them). A tag change
   is in `artefacts.yaml`: commit it, then `publish --changed` updates the record (`retagged`) with no new
-  version. In the viewer, tags show on each artefact. A folder page has a bar of the tags below it, and
-  clicking one filters to it. Search takes `#tag` (that exact tag), and the search is kept in the
+  version. In the viewer, tags show on each artefact. The side bar's Tags section lists them: clicking one
+  filters to that tag alone (clicking it again clears it), Shift-click adds or removes it from the chosen ones, and
+  ✕ in the section's header clears them. Search takes `#tag` (that exact tag), and the search is kept in the
   address (`…/_/?q=%23wizard`) so a filtered view can be shared as a link.
 - `SCRIPT open [id]` opens the viewer for this project (or one artefact). Every level of the layout has
   its own viewer at `<level>/_/`, from the target's root down to each artefact.

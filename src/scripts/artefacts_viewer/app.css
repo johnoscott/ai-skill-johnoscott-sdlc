@@ -782,3 +782,7 @@ body.show-keys .kbd { display: block; position: absolute; z-index: 70; pointer-e
 .searchbox { position: relative; flex: 1 1 auto; min-width: 0; display: flex; }
 .searchbox .search { flex: 1 1 auto; }
 .searchbox .kbd { top: 50%; right: 6px; transform: translateY(-50%); animation: none; }
+
+/* the Tags header's clear button (013) */
+details.sec > summary .secact[hidden] { display: none; }
+details.sec > summary .secact .x { font-size: 11px; line-height: 1; }
