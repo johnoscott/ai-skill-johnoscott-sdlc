@@ -1,0 +1,153 @@
+# SDLC skill pack: user guide
+
+A software development lifecycle (`feature → plan → loop → ship`) packaged as skills for coding agents.
+You write the skills once, vendor-neutrally. The pack builds them for Claude Code, OpenAI Codex,
+Cursor or Google Antigravity and installs them, for every project or for one repo.
+
+This guide covers what's in the pack, how to install it, the everyday workflow, and the artefacts
+site, where pages, documents and PDFs are published and browsed.
+
+## 1. What you get
+
+| Skill | What it does |
+|---|---|
+| `feature` | Starts a tracked feature: a branch, a change folder, a GitHub issue and a board entry. |
+| `plan` | Writes the feature's implementation plan with its acceptance items. |
+| `loop-prep`, `loop-next`, `loop-next-sub-branch` | Turn the plan into steps and work through them one at a time. |
+| `ship` | Versions, opens the pull request, merges, archives the change folder and returns to main. |
+| `quick` | The small-change loop: no issue or acceptance list, straight onto the release's branch. |
+| `sync` | Brings a clone up to date the one sanctioned way, then names the next feature number. |
+| `backlog`, `roadmap` | Keep deferred work and the strategic roadmap, each item linked to an issue. |
+| `diary` | Adds a dated entry to `DIARY.md`, from recent activity or your own words. |
+| `fleet`, `run`, `graduate`, `promote` | Worktrees and dev servers; build and relaunch the app; move code to a public repo; widen a release. |
+| `board` | The work-tracks board: streams of work as milestones, rendered to a page. |
+| `artefacts` | Publishes committed pages, documents and PDFs to your own storage, every version kept. |
+
+Every workflow skill is **manual-only**: it runs when you invoke it, never on its own, because
+skills push, tag and merge. `artefacts` and `board` can also be picked up from what you ask.
+
+A **Stop hook** logs each turn into the feature's `HISTORY.md` and commits the ledger as work in
+progress. It's on by default for one repo and off for every-project installs.
+
+## 2. Install
+
+You need `uv` and Python 3.9 or later.
+
+```bash
+uv sync --extra dev
+uv run sdlc install -v claude --scope user        # Claude Code, every project: /feature …
+uv run sdlc install -v claude-plugin --scope user # as a plugin: /sdlc:feature … (no name clashes)
+uv run sdlc install -v codex --scope project --project-dir ~/Developer/my-repo
+uv run sdlc status                                # what is installed where
+uv run sdlc doctor --project-dir ~/Developer/my-repo
+```
+
+- **User or project.** `--scope user` installs for every project; `--scope project` for one repo.
+- **The plugin.** Claude Code's own commands share one namespace with plain skills (a built-in
+  `/ship`, for one). The plugin build names every skill `/<namespace>:<skill>`, so nothing collides.
+  `--namespace` picks the name (default `sdlc`).
+- **Safe re-installs.** Each install records a hash of every file it placed. Re-installing updates
+  what you haven't touched and leaves your local edits alone unless you pass `--force`.
+- **Check it.** `sdlc doctor` compares every install with a fresh build, finds conflicts and checks
+  the repo, the board and the tools, with the exact command to fix each problem.
+- Restart the agent (or reload its skills) after installing.
+
+## 3. The everyday workflow
+
+1. **Start**: `/feature my-change` creates `feature/NNN-my-change`, the folder `changes/NNN-my-change/`,
+   an issue and a board entry.
+2. **Plan**: `/plan` writes the plan and the acceptance items you'll check before shipping.
+3. **Build**: work directly, or `/loop-prep` then `/loop-next` to take the plan one step at a time.
+   The Stop hook keeps the history as you go.
+4. **Ship**: `/ship` runs the gates, versions, opens and merges the pull request, archives the change
+   folder and returns you to main.
+
+Small fixes use `/quick` instead. Deferred ideas go to `/backlog add …`; when one is picked up,
+`/feature <name> i<issue>` starts a feature from its issue.
+
+## 4. Artefacts: publish and browse
+
+`artefacts` publishes committed files (HTML pages, Markdown, PDFs) to your own bucket, for example
+Cloudflare R2 behind your own domain. Every version is kept, and the site is private to you.
+
+### Set up once
+
+Run the skill and follow its onboarding. It creates the bucket, the Worker that serves it and the
+domain. For sign-in it uses Cloudflare Access: you authorise one token, and it sets up the rest.
+Sign-in is a one-time code by email, and lasts a month. Share links still work for people without
+an account.
+
+Then, once per repo: `artefacts.py init` names the project (from the git remote) and its group (the
+remote's owner). Every published address is `<group>/<project>/<id>`, so check the names first.
+
+### Make and publish
+
+| Command | What it does |
+|---|---|
+| `new <id> [--kind md\|html\|pdf]` | Starts an artefact in `artefacts/<id>/`. |
+| `adopt <path…>` | Publishes pages where they already live in feature folders, following later moves. |
+| `check [<id>]` | Tests that a page is self-contained, including what its scripts fetch. |
+| `vendor <page>` | Copies what a page loads from outside it into the page, pinned. |
+| `publish <id>` / `publish --changed [--dry-run]` | Publishes. Only committed content is ever published. |
+| `tag <id> <tag>…` | Tags show in the viewer and filter it (`#tag`). |
+| `describe <id> "text"` | A description: commentary shown with the artefact and searchable. |
+| `created <id> <date>` | Sets when it was created: where the timeline places it. |
+| `share <id>` | A signed, expiring link for someone without an account. |
+
+A content change makes a new version. A change of tags, description, place or date updates the
+record without one.
+
+### The viewer
+
+Every folder of the site has the same viewer, with four views of everything below it:
+
+- **Timeline** (the default). Artefacts placed in time over a calendar of months, weeks and days,
+  opening on the last month with today near the right edge. The weeks around today are named (This
+  week, Last week, 2 weeks ago …).
+  - Zoom with the wheel, a pinch, `+` `−`, or Today / Day / Week / Month. **Fit** shows everything.
+  - Cards sit in rows either side of the axis; close ones interleave, and only when the rows are full
+    do they stack into a **cluster** with a count. A cluster spread over days zooms in. A cluster from
+    one day opens as a **grid** over three quarters of the screen.
+  - Empty stretches are shortened, marked with how long they were.
+  - **Horizontal, vertical or isometric**, where the timeline is laid on the ground and each card
+    stands on its own plot.
+  - **Tracks** split it into swimlanes by tag, group, group / project or kind. The pills above filter
+    them.
+  - Card layouts (title below, title beside, pictures only) and a size slider trade detail for room.
+- **Thumbnails**: a grid of cards in the repo's folders, newest first.
+- **List**: sortable columns (name, folder, file, current version, created, published), and a folder
+  bar to narrow it.
+- **Carousel**: one artefact at a time, live, with a strip of the rest.
+
+Clicking a card opens a full-page **preview**, with ← → to step through time. Popups are in the
+address and in the browser's history, so **Back** or **Esc** closes only the top one, and a link
+can open one.
+
+Search finds words anywhere, including descriptions; `#tag` filters by tag. The theme button
+switches light and dark, and previews follow it.
+
+### On a phone or tablet
+
+Pinch zooms the timeline, not the page; a swipe pans it, and a flick carries on. On narrow screens
+the settings fold behind ⚙ so the timeline gets the height.
+
+The site is an installable app: in Chrome choose **Install app** (or **Add to Home screen**). It
+opens in its own window, with no browser tabs or address bar. Viewer updates arrive on the next
+load, installed or not.
+
+### An artefact's own page
+
+Each artefact has a page with its description, tags, every version kept (with who published it and
+from which commit), a side-by-side compare of any two versions, and copy buttons for its links.
+
+## 5. Where things live
+
+```
+src/        the source: skills, shared docs, scripts, the Stop hook. Edit here.
+sdlc/       the build and install tool (sdlc build | install | uninstall | status | doctor)
+dist/       build output (regenerated, not committed)
+artefacts/  this repo's published artefacts and artefacts.yaml
+tests/      render, install, hook and artefacts tests
+```
+
+Run the tests with `uv run pytest -q`.

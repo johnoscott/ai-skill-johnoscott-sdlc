@@ -1,0 +1,377 @@
+project: ai-skill-johnoscott-sdlc
+group: johnoscott
+artefacts:
+  shot-01-artefact-page-with-version-history:
+    title: Artefact page with version history
+    source: artefacts/screenshots/shot-01-artefact-page-with-version-history
+    kind: md
+    created: '2026-12-04T02:12:21Z'
+    description: Each artefact gets a page with a live preview and its full version
+      history from git. Two versions can be ticked and compared, and each row has
+      a copy link.
+    tags:
+    - artefact-page
+    - screenshot
+  shot-02-unpublished-artefacts-shown-dimmed:
+    title: Unpublished artefacts shown dimmed
+    source: artefacts/screenshots/shot-02-unpublished-artefacts-shown-dimmed
+    kind: md
+    created: '2026-12-04T02:12:25Z'
+    description: A second bucket owner (roundrect) with a company folder. An artefact
+      that has been unpublished stays in the list but is greyed out and shows 'unpublished'
+      in place of a commit, so its history is still reachable.
+    tags:
+    - node-pages
+    - screenshot
+  shot-03-artefact-page-with-version-thumbnails:
+    title: Artefact page with version thumbnails
+    source: artefacts/screenshots/shot-03-artefact-page-with-version-thumbnails
+    kind: md
+    created: '2026-12-04T05:08:54Z'
+    description: The artefact page shows the source path, number of versions and tags
+      above the rendered preview, and lists the files in the published version. Each
+      row in the version table has a thumbnail of that version, so you can see what
+      changed before opening it.
+    tags:
+    - artefact-page
+    - screenshot
+  shot-04-light-theme-preview-included:
+    title: Light theme, preview included
+    source: artefacts/screenshots/shot-04-light-theme-preview-included
+    kind: md
+    created: '2026-12-04T05:43:04Z'
+    description: Switching to light theme changes both the viewer and the preview
+      inside it, so the document matches the page. The toggle at the top right now
+      shows a moon for going back to dark.
+    tags:
+    - screenshot
+    - theme
+  shot-05-copy-link-with-confirmation:
+    title: Copy link with confirmation
+    source: artefacts/screenshots/shot-05-copy-link-with-confirmation
+    kind: md
+    created: '2026-12-04T05:49:40Z'
+    description: Each version row has a copy button for the file's link. After a click
+      it turns into a tick and shows 'Copied to clipboard'.
+    tags:
+    - copy
+    - screenshot
+  shot-06-search-filters-the-project:
+    title: Search filters the project
+    source: artefacts/screenshots/shot-06-search-filters-the-project
+    kind: md
+    created: '2026-12-04T05:50:32Z'
+    description: 'Typing in the search box narrows the cards as you type; here ''proposal''
+      leaves two of four items, and the count line says ''2 of 4 items match''. Search
+      later gained #tag filters.'
+    tags:
+    - screenshot
+    - search-tags
+  shot-07-carousel-with-thumbnail-strip:
+    title: Carousel with thumbnail strip
+    source: artefacts/screenshots/shot-07-carousel-with-thumbnail-strip
+    kind: md
+    created: '2026-12-04T05:53:51Z'
+    description: The carousel shows one artefact large and live, with its file, commit
+      and date underneath. The strip below jumps to any item, and the arrows step
+      through them.
+    tags:
+    - carousel
+    - screenshot
+  shot-08-list-view-with-sortable-columns:
+    title: List view with sortable columns
+    source: artefacts/screenshots/shot-08-list-view-with-sortable-columns
+    kind: md
+    created: '2026-12-04T05:55:47Z'
+    description: The list view puts each artefact on one row with a small thumbnail,
+      its file, current commit and update time. Clicking a column header sorts by
+      it; the orange arrow shows Name ascending. A feature tag sits beside the first
+      title.
+    tags:
+    - list
+    - screenshot
+  shot-09-first-horizontal-timeline:
+    title: First horizontal timeline
+    source: artefacts/screenshots/shot-09-first-horizontal-timeline
+    kind: md
+    created: '2026-12-04T10:36:06Z'
+    description: 'The first version of the timeline: artefacts placed by date along
+      an axis, with cards alternating above and below. Where cards would collide they
+      stack into a cluster with a count badge, here 4, 16, 5 and 9. The toolbar has
+      orientation, zoom and Fit.'
+    tags:
+    - screenshot
+    - timeline-basic
+  shot-10-full-page-artefact-preview:
+    title: Full-page artefact preview
+    source: artefacts/screenshots/shot-10-full-page-artefact-preview
+    kind: md
+    created: '2026-12-04T10:38:20Z'
+    description: Clicking a card opens the artefact over the whole page. The header
+      shows its folder, file and date, and the arrows step through the other artefacts
+      in the same group.
+    tags:
+    - preview
+    - screenshot
+  shot-11-clusters-on-a-vertical-timeline:
+    title: Clusters on a vertical timeline
+    source: artefacts/screenshots/shot-11-clusters-on-a-vertical-timeline
+    kind: md
+    created: '2026-12-04T10:38:22Z'
+    description: When cards would overlap, they merge into a stack with a count badge
+      and a date range. The stack's edges take the colours of the artefacts inside.
+      Clicking a cluster zooms the timeline in until its cards separate.
+    tags:
+    - clusters
+    - screenshot
+  shot-12-empty-stretch-shortened-to-a-break:
+    title: Empty stretch shortened to a break
+    source: artefacts/screenshots/shot-12-empty-stretch-shortened-to-a-break
+    kind: md
+    created: '2026-12-04T17:09:21Z'
+    description: The 41 days with nothing published are squeezed into a short hatched
+      break, so the busy months get the width. The calendar behind shows months and
+      days, and the status line notes '1 empty stretch shortened'.
+    tags:
+    - breaks-calendar
+    - screenshot
+  shot-13-vertical-timeline-four-lanes:
+    title: Vertical timeline, four lanes
+    source: artefacts/screenshots/shot-13-vertical-timeline-four-lanes
+    kind: md
+    created: '2026-12-04T17:09:46Z'
+    description: With two lanes on each side of the axis, more single cards fit before
+      clustering is needed. Short connector lines join each card to its dot on the
+      axis. Month names on the left mark where each period starts.
+    tags:
+    - screenshot
+    - timeline-vertical
+  shot-14-horizontal-timeline-of-a-project:
+    title: Horizontal timeline of a project
+    source: artefacts/screenshots/shot-14-horizontal-timeline-of-a-project
+    kind: md
+    created: '2026-12-04T17:10:11Z'
+    description: Each artefact is a card with its thumbnail, name and date, tied to
+      a dot on the axis. Cards fill lanes above and below so they don't overlap, and
+      small groups stay as counted stacks.
+    tags:
+    - screenshot
+    - timeline-basic
+  shot-15-cards-with-title-below:
+    title: Cards with title below
+    source: artefacts/screenshots/shot-15-cards-with-title-below
+    kind: md
+    created: '2026-12-04T17:57:53Z'
+    description: The card layout buttons switch between title below, title beside
+      and pictures only; this is title below, which makes the thumbnails the main
+      thing. The Size slider scales the cards. Day lines and month names sit behind
+      the cards, and the September gap is shortened to 41 days.
+    tags:
+    - card-layouts
+    - screenshot
+  shot-16-cards-with-title-beside:
+    title: Cards with title beside
+    source: artefacts/screenshots/shot-16-cards-with-title-beside
+    kind: md
+    created: '2026-12-04T17:57:57Z'
+    description: The 'beside' card layout puts a small thumbnail next to the title
+      and date, so far more cards fit before anything needs clustering; only one cluster
+      of 6 remains. The three layout buttons and the Size slider sit in the toolbar.
+      Long dates are cut off with an ellipsis at this size.
+    tags:
+    - card-layouts
+    - screenshot
+  shot-17-pictures-only-card-layout:
+    title: Pictures-only card layout
+    source: artefacts/screenshots/shot-17-pictures-only-card-layout
+    kind: md
+    created: '2026-12-04T17:58:00Z'
+    description: With titles off, each card is just its thumbnail, so many more fit
+      across the screen. The layout buttons and Size slider sit in the toolbar, and
+      three empty stretches are shortened.
+    tags:
+    - card-layouts
+    - screenshot
+  shot-18-timeline-zoomed-to-a-day:
+    title: Timeline zoomed to a day
+    source: artefacts/screenshots/shot-18-timeline-zoomed-to-a-day
+    kind: md
+    created: '2026-12-04T18:00:08Z'
+    description: Zoomed in to hours, every artefact of Dec 3 stands on its own with
+      its time. The bigger Size setting gives larger thumbnails.
+    tags:
+    - screenshot
+    - span-buttons
+  shot-19-thumbnails-grouped-by-folder:
+    title: Thumbnails grouped by folder
+    source: artefacts/screenshots/shot-19-thumbnails-grouped-by-folder
+    kind: md
+    created: '2026-12-04T18:14:54Z'
+    description: 'The demo project with 38 artefacts, grouped into collapsible folders
+      with counts. Tags such as #study appear as chips under the title and on the
+      cards. The switch now offers Thumbnails, List, Carousel and Timeline, and the
+      search box accepts #tag filters.'
+    tags:
+    - grid
+    - screenshot
+  shot-20-list-view-with-folder-bar:
+    title: List view with folder bar
+    source: artefacts/screenshots/shot-20-list-view-with-folder-bar
+    kind: md
+    created: '2026-12-04T18:18:40Z'
+    description: 'The List view after opening a folder: the bar above the table shows
+      the path (All / changes / 810-…) and each part is a link back up. Columns are
+      sortable; here Updated is the sort key, marked with an arrow. Each row keeps
+      a small thumbnail.'
+    tags:
+    - list
+    - screenshot
+  shot-21-cluster-contents-at-a-glance:
+    title: Cluster contents at a glance
+    source: artefacts/screenshots/shot-21-cluster-contents-at-a-glance
+    kind: md
+    created: '2026-12-04T18:49:33Z'
+    description: At this card size cluster names flow into two columns, so a cluster
+      of 16 shows four names and '+13 more'. Single cards show full titles and dates
+      without truncation.
+    tags:
+    - cluster-names
+    - screenshot
+  shot-22-isometric-timeline:
+    title: Isometric timeline
+    source: artefacts/screenshots/shot-22-isometric-timeline
+    kind: md
+    created: '2026-12-05T22:35:06Z'
+    description: The timeline drawn as a tilted plane, with months (October, November)
+      labelled along the diagonal and each day a raised stripe. Cards keep their normal
+      flat layout so titles and dates stay readable. The orange axis and dots show
+      where the artefacts fall in time.
+    tags:
+    - isometric
+    - screenshot
+  shot-23-cluster-opens-as-a-popup-grid:
+    title: Cluster opens as a popup grid
+    source: artefacts/screenshots/shot-23-cluster-opens-as-a-popup-grid
+    kind: md
+    created: '2026-12-05T22:35:39Z'
+    description: Artefacts that share one moment cannot be separated by zooming, so
+      clicking the cluster opens them in a popup grid covering most of the screen.
+      Each card shows its thumbnail, file name and time; the dimmed timeline stays
+      visible behind. The popup closes with the X, Esc or the browser's Back button.
+    tags:
+    - popup-grid
+    - screenshot
+  shot-24-timeline-tracks-by-tag:
+    title: Timeline tracks by tag
+    source: artefacts/screenshots/shot-24-timeline-tracks-by-tag
+    kind: md
+    created: '2026-12-06T02:47:57Z'
+    description: Tracks split the timeline into swimlanes; here by tag, with Group,
+      Group/project and Kind as the other options. Each track has its own axis and
+      clusters, and an artefact with two tags appears in both. The coloured pills
+      show the count per track and act as filters.
+    tags:
+    - screenshot
+    - tracks
+  shot-25-vertical-swimlanes-by-tag:
+    title: Vertical swimlanes by tag
+    source: artefacts/screenshots/shot-25-vertical-swimlanes-by-tag
+    kind: md
+    created: '2026-12-06T02:48:01Z'
+    description: 'With Tracks on, the vertical timeline splits into one column per
+      tag, each with its own axis and shortened breaks. The toolbar chooses what tracks
+      are made from: tags, group, group/project or kind. The last column runs off
+      the right edge at this width.'
+    tags:
+    - screenshot
+    - tracks
+  shot-26-tracks-by-kind-pdfs-only:
+    title: Tracks by kind, PDFs only
+    source: artefacts/screenshots/shot-26-tracks-by-kind-pdfs-only
+    kind: md
+    created: '2026-12-06T02:48:08Z'
+    description: Tracks can be grouped by kind (HTML page, Markdown, PDF), and clicking
+      a pill shows only that track. Here only the six PDFs are left, and the count
+      reads '6 artefacts'.
+    tags:
+    - screenshot
+    - tracks
+  shot-27-filtering-tracks-with-pills:
+    title: Filtering tracks with pills
+    source: artefacts/screenshots/shot-27-filtering-tracks-with-pills
+    kind: md
+    created: '2026-12-06T02:48:57Z'
+    description: Clicking pills keeps only those tracks; here plan and study, so the
+      header count drops to 21 artefacts. A Show all pill brings the others back.
+      The study track shows how cards stack in lanes when many fall on the same days.
+    tags:
+    - screenshot
+    - tracks
+  shot-28-timeline-on-a-phone:
+    title: Timeline on a phone
+    source: artefacts/screenshots/shot-28-timeline-on-a-phone
+    kind: md
+    created: '2026-12-06T03:27:08Z'
+    description: On a narrow screen the view switch becomes icons and the orientation,
+      layout and track settings fold behind the ⚙ button, leaving more height for
+      the timeline. Tracks run as horizontal bands, each labelled. Cards at the edge
+      are cut off, which is expected while panning.
+    tags:
+    - mobile
+    - screenshot
+  shot-29-phone-timeline-with-tag-tracks:
+    title: Phone timeline with tag tracks
+    source: artefacts/screenshots/shot-29-phone-timeline-with-tag-tracks
+    kind: md
+    created: '2026-12-06T03:28:19Z'
+    description: On a phone the settings fold behind ⚙ and the tag filter pills scroll
+      sideways, leaving the height for the timeline. Each tag gets its own track with
+      a counted cluster. The cluster titles are cut off at the left edge.
+    tags:
+    - mobile
+    - screenshot
+  shot-30-default-month-view-with-week-names:
+    title: Default month view with week names
+    source: artefacts/screenshots/shot-30-default-month-view-with-week-names
+    kind: md
+    created: '2026-12-06T03:35:38Z'
+    description: 'The timeline now opens on the last month instead of the whole history.
+      Weeks are named relative to today (This week, Last week, 2 weeks ago), and the
+      current week is tinted with the Today line running through it. The toolbar shows
+      the full set of controls: orientation, Created/Last changed, Tracks, card layout,
+      size, zoom and span buttons.'
+    tags:
+    - defaults-weeks
+    - screenshot
+  shot-31-vertical-timeline-with-named-weeks:
+    title: Vertical timeline with named weeks
+    source: artefacts/screenshots/shot-31-vertical-timeline-with-named-weeks
+    kind: md
+    created: '2026-12-06T03:35:42Z'
+    description: 'The same default view turned vertical: dates run down the left,
+      cards sit in lanes either side of a central axis. Empty stretches are cut short
+      and labelled with their length, so September and early December fit on one screen.
+      Week labels run vertically beside the day numbers.'
+    tags:
+    - defaults-weeks
+    - screenshot
+  user-guide:
+    title: 'SDLC skill pack: user guide'
+    source: artefacts/user-guide
+    kind: md
+    created: '2026-12-06T03:48:23Z'
+    tags:
+    - guide
+    description: How to install the SDLC skill pack, the everyday feature → plan →
+      loop → ship workflow, and publishing and browsing artefacts. The plain-text
+      edition.
+  user-guide-illustrated:
+    title: 'SDLC skill pack: illustrated user guide'
+    source: artefacts/user-guide-illustrated
+    kind: html
+    created: '2026-12-06T03:48:23Z'
+    tags:
+    - guide
+    description: 'The user guide with screenshots of the artefacts viewer: the timeline
+      and its tracks, clusters, popups and isometric view, the grid, list and carousel,
+      and the phone layout.'
