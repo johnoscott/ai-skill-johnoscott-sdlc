@@ -96,19 +96,81 @@
     } else box.append(mark());
     return box;
   }
-  // Stars: pinned artefacts, kept in this browser (the site has no server to keep them). Every star button
-  // for an artefact updates together; the index page's Starred section and Home follow.
-  const STAR_KEY = "sdlc-artefacts-stars";
-  const stars = new Set((() => { try { const v = JSON.parse(localStorage.getItem(STAR_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } })());
+  // Stars: pinned artefacts. Every star button for an artefact updates together; the index page's Starred section
+  // and Home follow. Each is kept as {on, at} (when it was last starred or unstarred) in this browser, and, where
+  // the site's Worker offers /_prefs (signed in, 015), with the signed-in person too: on load, when the tab comes
+  // back, and after each change, the two are merged, the later change winning per star. Without /_prefs (a local
+  // preview, a share link, an older Worker) they stay in this browser.
+  const STAR_KEY = "sdlc-artefacts-stars-v2", OLD_STAR_KEY = "sdlc-artefacts-stars";
+  const starLog = (() => {
+    try { const v = JSON.parse(localStorage.getItem(STAR_KEY) || "null"); if (v && typeof v === "object" && !Array.isArray(v)) return v; } catch { /* below */ }
+    const out = {};  // the older list of starred paths, taken over
+    try { const v = JSON.parse(localStorage.getItem(OLD_STAR_KEY) || "[]"); if (Array.isArray(v)) for (const p of v) if (typeof p === "string") out[p] = { on: true, at: 0 }; } catch { /* none */ }
+    return out;
+  })();
+  const stars = new Set(Object.keys(starLog).filter((p) => starLog[p] && starLog[p].on));
   const starWatch = new Set();
+  const syncWatch = new Set();
+  let starsSynced = false;
+  const PREFS_URL = ROOT + "_prefs";
+  const saveStarLog = () => { try { localStorage.setItem(STAR_KEY, JSON.stringify(starLog)); } catch { /* private mode */ } };
+  const setSynced = (on) => { if (on !== starsSynced) { starsSynced = on; syncWatch.forEach((f) => f()); } };
+  function mergeStars(remote) {  // the later change wins, per star; returns whether this browser had anything newer
+    let changed = null, ahead = false;
+    const seen = new Set();
+    for (const [p, v] of Object.entries(remote || {})) {
+      seen.add(p);
+      if (!v || typeof v.at !== "number") continue;
+      const mine = starLog[p];
+      if (!mine || v.at > mine.at) { starLog[p] = { on: v.on === true, at: v.at }; changed = changed || p; }
+      else if (mine.at > v.at) ahead = true;
+    }
+    if (Object.keys(starLog).some((p) => !seen.has(p))) ahead = true;
+    if (changed) {
+      stars.clear();
+      for (const [p, v] of Object.entries(starLog)) if (v.on) stars.add(p);
+      saveStarLog();
+      document.querySelectorAll(".star").forEach(paintStar);
+      starWatch.forEach((f) => f(changed));
+    }
+    return ahead;
+  }
+  let pushT = 0;
+  const pushStars = () => {
+    clearTimeout(pushT);
+    pushT = setTimeout(async () => {
+      try {
+        const r = await fetch(PREFS_URL, { method: "PUT", credentials: "same-origin", cache: "no-store",
+          headers: { "content-type": "application/json" }, body: JSON.stringify({ v: 1, stars: starLog }) });
+        if (!r.ok) { setSynced(false); return; }
+        mergeStars((await r.json()).stars); setSynced(true);
+      } catch { setSynced(false); }
+    }, 400);
+  };
+  async function pullStars() {
+    try {
+      const r = await fetch(PREFS_URL, { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } });
+      if (!r.ok || !(r.headers.get("content-type") || "").includes("json")) { setSynced(false); return; }
+      const d = await r.json();
+      setSynced(true);
+      if (mergeStars(d.stars)) pushStars();
+    } catch { setSynced(false); }
+  }
+  if (location.protocol !== "file:" && !/\/_share\//.test(location.pathname)) {
+    pullStars();
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pullStars(); });
+  }
   const paintStar = (b) => {
     const on = stars.has(b.dataset.p);
     b.classList.toggle("on", on); b.textContent = on ? "★" : "☆";
     b.title = on ? "Unstar" : "Star: pin it to Home and the side bar"; b.setAttribute("aria-pressed", String(on));
   };
   function toggleStar(p) {
-    if (stars.has(p)) stars.delete(p); else stars.add(p);
-    try { localStorage.setItem(STAR_KEY, JSON.stringify([...stars])); } catch { /* private mode */ }
+    const on = !stars.has(p);
+    if (on) stars.add(p); else stars.delete(p);
+    starLog[p] = { on, at: Date.now() };
+    saveStarLog();
+    if (starsSynced) pushStars();
     document.querySelectorAll(".star").forEach((b) => { if (b.dataset.p === p) paintStar(b); });
     starWatch.forEach((f) => f(p));
   }
@@ -1516,7 +1578,9 @@
     }
     starWatch.add(() => { paintStarred(); sbStars.textContent = `★ ${all.filter((r) => stars.has(r.bpath)).length}`; if (view === "home" || starOnly) show(); });
     // the status bar
-    const sbWhere = el("span", { class: "sb-where" }), sbCount = el("span", {}), sbStars = el("span", { title: "Starred here" });
+    const sbWhere = el("span", { class: "sb-where" }), sbCount = el("span", {}), sbStars = el("span", {});
+    const paintSync = () => { sbStars.title = starsSynced ? "Starred: kept with your sign-in, on every device" : "Starred: kept in this browser"; };
+    paintSync(); syncWatch.add(paintSync);
     const sbUpdated = el("span", {});
     const statusBar = el("footer", { class: "statusbar" },
       el("div", { class: "sb-left" }, sbWhere, sbCount, sbStars),

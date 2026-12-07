@@ -2,6 +2,11 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 015 Stars that follow you — 2026-12-07
+
+- Signed in, your stars follow you to every browser and device: the Worker keeps each person's stars in the bucket (`/_prefs`), merged so the later star or unstar wins; the browser keeps a copy for offline and local previews. Share links can't read or save them.
+- `artefacts.py worker [--yes]` redeploys the site's Worker with this pack's code and the target's settings.
+
 ## 018 A child repo's own artefacts ledger — 2026-12-07
 
 - In a workspace, a child repo whose `sdlc.yaml` says `artefacts: {ledger: here}` keeps its own artefacts: its registry and publish log live in the child, "committed" means committed in the child's git, and it publishes under its own project name (`<group>/<child>/<id>`), never colliding with the workspace's. The group page lists both.

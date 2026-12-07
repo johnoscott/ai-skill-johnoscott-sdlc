@@ -3043,6 +3043,28 @@ def deploy_index_worker(bucket: str, host: str, zone_name: str, sso: dict | None
     return worker_name(bucket)
 
 
+def worker(target: str | None = None, yes: bool = False, zone: str | None = None) -> dict:
+    """Redeploy the Worker that serves a target with this pack's code (after a Worker change, such as 015's
+    /_prefs), keeping the target's settings: its route, its bucket and its Cloudflare Access team and AUD. The
+    signing key is a Worker secret, which a deploy keeps. Without `yes` it says what it would do."""
+    name, t, _ucfg = _target_cfg(target)
+    if t["backend"] != "cloudflare-r2":
+        raise Fail(f"{name} is a {t['backend']} target: only a Cloudflare R2 target has a Worker")
+    bucket, host = t["bucket"], t["host"]
+    zone_name = zone or ".".join(host.split(".")[-2:])
+    sso = t.get("sso") if isinstance(t.get("sso"), dict) and t["sso"].get("team") and t["sso"].get("aud") else None
+    out = {"target": name, "worker": worker_name(bucket), "route": f"{host}/*", "bucket": bucket,
+           "access": bool(sso), "would_run": f"wrangler deploy Worker {worker_name(bucket)} on route {host}/* "
+           f"(bucket {bucket}{', Cloudflare Access ' + sso['team'] if sso else ''}; the signing key is kept)"}
+    if not yes:
+        return {**out, "action": "would-deploy", "next": "confirm, then re-run with --yes"}
+    ok, detail = wrangler_ok()
+    if not ok:
+        raise Fail(f"wrangler isn't signed in: {detail}")
+    deploy_index_worker(bucket, host, zone_name, sso)
+    return {**out, "action": "deployed"}
+
+
 INDEX_PROBE = "_sdlc/index-check/index.html"
 INDEX_MARK = b"sdlc index ok"
 
@@ -3563,6 +3585,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--target")
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--force", action="store_true", help="replace the target's viewer even if it was built later")
+    s = sub.add_parser("worker", help="redeploy the Worker that serves a target with this pack's code (after a Worker change)")
+    s.add_argument("--target")
+    s.add_argument("--zone", help="the Cloudflare zone (default: the host's last two labels)")
+    s.add_argument("--yes", action="store_true", help="deploy (without it: say what it would do)")
     s = sub.add_parser("urls", help="every artefact's URL, by id and by repo path")
     s.add_argument("--target")
     s.add_argument("--tag", action="append", help="only artefacts with this tag")
@@ -3600,6 +3626,8 @@ def dispatch(a):
         return signin(a.target, a.ttl, a.show)
     if a.cmd == "viewer":
         return viewer(a.target, a.dry_run, a.force)
+    if a.cmd == "worker":
+        return worker(a.target, a.yes, a.zone)
     repo = Repo(ledger_root(a.repo))
     if a.cmd == "share":
         return share(repo, a.id, a.ttl, a.target)

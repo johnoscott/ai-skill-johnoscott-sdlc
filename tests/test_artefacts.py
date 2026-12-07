@@ -327,6 +327,27 @@ def test_thumbnails_types_and_backfill(env, monkeypatch):
 
 
 @pytest.mark.skipif(not __import__("shutil").which("node"), reason="node not installed")
+def test_worker_keeps_stars_per_signed_in_person(tmp_path):
+    worker = SCRIPT.parent / "artefacts_worker" / "index.js"
+    mod = tmp_path / "w.mjs"
+    mod.write_text(worker.read_text())
+    out = subprocess.run(["node", str(Path(__file__).parent / "worker_prefs_check.mjs"), str(mod), "K",
+                          art.mint("K", "", 3600), art.mint("K", "g/p/x", 3600)],
+                         capture_output=True, text=True, check=True).stdout
+    r = json.loads(out)
+    assert r["anon"] == 401 and r["anon_put"] == 401
+    assert r["alice_empty"] == {"status": 200, "body": {"v": 1, "stars": {}}}
+    assert r["alice_put"]["body"]["stars"] == {"g/p/x": {"on": True, "at": 100}, "g/p/y": {"on": True, "at": 100}}
+    # the later change wins per star: an older star is ignored, a later unstar sticks
+    assert r["alice_get"]["body"]["stars"] == {"g/p/x": {"on": True, "at": 100}, "g/p/y": {"on": False, "at": 200}}
+    assert r["bob_get"]["body"]["stars"] == {}  # each person their own
+    assert r["owner_link"]["status"] == 200 and r["scoped_link"] == 401 and r["share"] in (401, 404)
+    assert r["cross_origin"] == 403 and r["not_json"] == 400 and r["too_big"] == 413 and r["delete"] == 405
+    assert len(r["keys"]) == 1 and r["raw_file"] == 404 and r["post_elsewhere"] == 405
+    assert not r["file_has_email"]
+
+
+@pytest.mark.skipif(not __import__("shutil").which("node"), reason="node not installed")
 def test_worker_accepts_cloudflare_access_and_share_links(tmp_path):
     worker = SCRIPT.parent / "artefacts_worker" / "index.js"
     mod = tmp_path / "w.mjs"
@@ -408,3 +429,20 @@ def test_api_token_is_taken_from_the_clipboard_and_kept(tmp_path, monkeypatch):
     assert copied and art.load_key("x-cfapi") == "A" * 40  # kept, and the clipboard cleared
     assert art.obtain_api_token("x", "acct") == "A" * 40  # next time: the stored one, no page
     assert len(opened) == 1
+
+
+def test_worker_command_says_what_it_would_deploy_and_needs_yes(tmp_path, monkeypatch):
+    cfg = tmp_path / "artefacts.yaml"
+    cfg.write_text("targets:\n  live:\n    backend: cloudflare-r2\n    bucket: arts\n    host: arts.example.com\n"
+                   "    sso: {team: t.cloudflareaccess.com, aud: abc}\n  local:\n    backend: dir\n    path: /tmp/x\n"
+                   "default: live\n")
+    monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(cfg))
+    calls = []
+    monkeypatch.setattr(art, "deploy_index_worker", lambda *a: calls.append(a))
+    out = art.worker()
+    assert out["action"] == "would-deploy" and out["route"] == "arts.example.com/*" and out["access"] and not calls
+    with pytest.raises(art.Fail, match="only a Cloudflare R2 target"):
+        art.worker("local")
+    monkeypatch.setattr(art, "wrangler_ok", lambda: (True, "ok"))
+    assert art.worker(yes=True)["action"] == "deployed"
+    assert calls == [("arts", "arts.example.com", "example.com", {"team": "t.cloudflareaccess.com", "aud": "abc"})]

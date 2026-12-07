@@ -291,7 +291,11 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     hovering a thumbnail shows its slide until the pointer leaves; it waits while the pointer is over it, and starts paused for reduced motion; Preview, its page, Open), figures (artefacts,
     folders, changed this week, starred), recent changes by day, starred ones, and the kinds.
   - **Stars** (☆ on cards, list rows, the carousel, the hero and an artefact's own page) pin artefacts to
-    Home and the side bar's Starred section. They're kept in the browser (localStorage), not the bucket.
+    Home and the side bar's Starred section. They follow the signed-in person: the Worker's `/_prefs` keeps
+    each person's stars in the bucket (`_prefs/<hash of who>.json`, never served as a file), for a Cloudflare
+    Access sign-in (by its email) or an owner's link; share links can't. The browser keeps a copy and the two
+    merge on load, when the tab comes back and after each change, the later change winning per star. Without
+    `/_prefs` (a local preview, an older Worker) stars stay in the browser; the status bar's ★ says which.
   - A **size slider** in the breadcrumb bar sets the thumbnail size of Home, Cards, List and the
     Carousel's strip, each remembered separately; the Timeline has its own.
   - **Thumbnail controls**, by the width a thumbnail is drawn: a small one (under 112px: the List, Home, the
@@ -332,6 +336,9 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     from the build; git in a source checkout), `_viewer/version.json` records it, and a publish or `viewer`
     leaves a later-built viewer alone (`kept-newer`). `viewer --force` replaces it anyway. `viewer` reads the
     target back after uploading and fails if the new version isn't there.
+  - **The Worker.** After a change to the Worker (`artefacts_worker/index.js`), `SCRIPT worker [--target T]`
+    says what it would deploy, and `worker --yes` redeploys it with the target's route, bucket and Access
+    settings (the signing key, a Worker secret, is kept). It changes the live site: only on the owner's word.
 - **Created dates.** Each artefact keeps when it was created as `created:` in `artefacts.yaml`.
   - `adopt` sets it from git: the author date of the commit that first added its files, followed through
     renames and archive moves. `new` sets it to now. `publish` fills it in if it's missing.
