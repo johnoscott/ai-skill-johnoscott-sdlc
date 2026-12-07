@@ -149,7 +149,7 @@ def test_plugin_installs_as_one_directory_and_uninstalls_exactly(tmp_path, built
     manifest = json.loads((pdir / ".claude-plugin" / "plugin.json").read_text())
     assert manifest["name"] == "dv"
     assert (pdir / "skills" / "ship" / "SKILL.md").exists()
-    assert "/dv:feature" in (pdir / "skills" / "ship" / "SKILL.md").read_text()
+    assert "/dv:ship" in (pdir / "skills" / "ship" / "SKILL.md").read_text()
     hooks = json.loads((pdir / "hooks" / "hooks.json").read_text())
     assert "${CLAUDE_PLUGIN_ROOT}/hooks/log_history.py" in json.dumps(hooks)
     assert (pdir / "hooks" / "log_history.py").stat().st_mode & 0o111

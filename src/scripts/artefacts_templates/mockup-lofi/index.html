@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<link rel="stylesheet" href="house.css">
+<script src="house.js"></script>
+<style>
+  /* Lo-fi wireframes: black and white, boxes and placeholders, no colour or real content, so the
+     discussion stays on structure and flow. Each screen is a .screen (phone, tablet or desktop);
+     numbered .note markers inside it match the notes listed under it. Dark mode inverts the ink. */
+  :root { --ink: #111; --paper: #fff; --wash: #f2f2f2; --pen: 2px; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ink: #eee; --paper: #141414; --wash: #222; } }
+  :root[data-theme="dark"] { --ink: #eee; --paper: #141414; --wash: #222; }
+  body { background: var(--wash); color: var(--ink); }
+  header { padding: 28px 32px 8px; }
+  header h1 { margin: 0; font-size: 1.5rem; }
+  header p { margin: .3em 0 0; color: var(--ink); opacity: .6; }
+
+  .board { display: flex; flex-wrap: wrap; gap: 48px 40px; align-items: flex-start; padding: 24px 32px 64px; }
+  .shot { display: grid; gap: 10px; }
+  .shot > h2 { font-size: .95rem; margin: 0; font-weight: 600; }
+  .shot > h2 small { font-weight: 400; opacity: .6; margin-left: .4em; }
+  .shot > ol { margin: 0; padding-left: 1.3em; font-size: .85rem; max-width: 34ch; }
+  .shot > ol li::marker { font-weight: 700; }
+
+  .screen { position: relative; background: var(--paper); border: var(--pen) solid var(--ink); border-radius: 14px;
+            overflow: hidden; display: flex; flex-direction: column; }
+  .phone { width: 300px; height: 620px; border-radius: 30px; padding: 16px 12px; }
+  .tablet { width: 560px; height: 420px; border-radius: 22px; padding: 14px; }
+  .desktop { width: 820px; height: 520px; border-radius: 8px; }
+  .desktop::before { content: ""; height: 26px; flex: none; border-bottom: var(--pen) solid var(--ink);
+                     background: radial-gradient(circle at 14px 13px, var(--ink) 4px, transparent 5px),
+                                 radial-gradient(circle at 30px 13px, var(--ink) 4px, transparent 5px),
+                                 radial-gradient(circle at 46px 13px, var(--ink) 4px, transparent 5px); }
+
+  /* primitives */
+  .row { display: flex; gap: 10px; align-items: center; }
+  .col { display: flex; flex-direction: column; gap: 10px; }
+  .fill { flex: 1; min-width: 0; min-height: 0; }
+  .pad { padding: 14px; }
+  .box { border: var(--pen) solid var(--ink); border-radius: 6px; padding: 10px; }
+  .bar { border-bottom: var(--pen) solid var(--ink); padding: 10px 14px; }
+  .side { border-right: var(--pen) solid var(--ink); padding: 14px; width: 170px; }
+  .img { border: var(--pen) solid var(--ink); border-radius: 4px; min-height: 60px;
+         background: linear-gradient(to top right, transparent calc(50% - 1px), var(--ink) 50%, transparent calc(50% + 1px)),
+                     linear-gradient(to bottom right, transparent calc(50% - 1px), var(--ink) 50%, transparent calc(50% + 1px)); }
+  .avatar { width: 36px; height: 36px; border-radius: 50%; border: var(--pen) solid var(--ink); flex: none; }
+  .line { height: 9px; border-radius: 5px; background: var(--ink); opacity: .22; }
+  .line.title { height: 14px; opacity: .85; width: 60%; }
+  .line.w80 { width: 80%; } .line.w60 { width: 60%; } .line.w40 { width: 40%; } .line.w25 { width: 25%; }
+  .btn-w { border: var(--pen) solid var(--ink); border-radius: 6px; padding: 6px 14px; font-size: .8rem; font-weight: 600; text-align: center; }
+  .btn-w.solid { background: var(--ink); color: var(--paper); }
+  .input { border: var(--pen) solid var(--ink); border-radius: 6px; height: 34px; padding: 0 10px; display: flex; align-items: center; font-size: .8rem; opacity: .75; }
+  .tabs { display: flex; justify-content: space-around; border-top: var(--pen) solid var(--ink); padding: 10px 0 2px; margin-top: auto; }
+  .tabs i { width: 22px; height: 22px; border: var(--pen) solid var(--ink); border-radius: 6px; }
+  .label { font-size: .78rem; font-weight: 600; }
+
+  .note { position: absolute; width: 24px; height: 24px; border-radius: 50%; background: var(--ink); color: var(--paper);
+          font: 700 12px/24px var(--font); text-align: center; font-style: normal; box-shadow: 0 0 0 3px var(--paper); }
+  /* the thumbnail: every screen on one row, scaled to the 1200px-wide shot */
+  [data-thumbnail] .board { flex-wrap: nowrap; zoom: .72; }
+  [data-thumbnail] .shot > ol { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{title}}</h1>
+  <p>Lo-fi wireframes · {{date}}</p>
+</header>
+
+<main class="board">
+  <section class="shot">
+    <h2>1 · Sign in <small>phone</small></h2>
+    <div class="screen phone">
+      <div class="col fill pad" style="justify-content:center">
+        <div class="img" style="height:110px;width:110px;margin:0 auto 18px;border-radius:24px"></div>
+        <div class="line title" style="margin:0 auto"></div>
+        <div class="line w60" style="margin:0 auto 18px"></div>
+        <div class="input">Email</div>
+        <div class="input">Password</div>
+        <div class="btn-w solid">Sign in</div>
+        <div class="line w40" style="margin:6px auto 0"></div>
+      </div>
+      <i class="note" style="top:182px;right:18px">1</i>
+      <i class="note" style="bottom:118px;right:18px">2</i>
+    </div>
+    <ol><li>Product mark and one line of what it is.</li><li>One primary action; the secondary is a link below.</li></ol>
+  </section>
+
+  <section class="shot">
+    <h2>2 · Home <small>phone</small></h2>
+    <div class="screen phone">
+      <div class="row bar" style="margin:-16px -12px 0"><div class="line title fill" style="width:auto"></div><div class="avatar"></div></div>
+      <div class="col fill pad" style="padding-inline:2px">
+        <div class="img" style="height:120px"></div>
+        <div class="label">Recent</div>
+        <div class="row box"><div class="avatar"></div><div class="col fill"><div class="line w80"></div><div class="line w40"></div></div></div>
+        <div class="row box"><div class="avatar"></div><div class="col fill"><div class="line w60"></div><div class="line w25"></div></div></div>
+        <div class="row box"><div class="avatar"></div><div class="col fill"><div class="line w80"></div><div class="line w40"></div></div></div>
+      </div>
+      <div class="tabs"><i></i><i></i><i></i><i></i></div>
+      <i class="note" style="top:80px;left:22px">3</i>
+    </div>
+    <ol start="3"><li>A highlight card: the one thing to act on today.</li></ol>
+  </section>
+
+  <section class="shot">
+    <h2>3 · Dashboard <small>desktop</small></h2>
+    <div class="screen desktop">
+      <div class="row fill" style="align-items:stretch">
+        <div class="side col"><div class="line title"></div><div class="line w80"></div><div class="line w60"></div><div class="line w80"></div><div class="line w40"></div></div>
+        <div class="col fill pad">
+          <div class="row"><div class="line title fill" style="width:auto;max-width:240px"></div><span class="fill"></span><div class="input" style="width:200px">Search</div><div class="btn-w solid">New</div></div>
+          <div class="row" style="align-items:stretch">
+            <div class="box fill col"><div class="line w40"></div><div class="line title"></div></div>
+            <div class="box fill col"><div class="line w40"></div><div class="line title"></div></div>
+            <div class="box fill col"><div class="line w40"></div><div class="line title"></div></div>
+          </div>
+          <div class="img fill"></div>
+        </div>
+      </div>
+      <i class="note" style="top:96px;left:180px">4</i>
+      <i class="note" style="bottom:60px;right:40px">5</i>
+    </div>
+    <ol start="4"><li>Navigation stays put; the page scrolls.</li><li>The main chart takes the rest of the height.</li></ol>
+  </section>
+</main>
+</body>
+</html>

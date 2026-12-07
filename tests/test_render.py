@@ -56,6 +56,8 @@ def test_every_vendor_builds_clean(vendor):
     skills = [p for p in files if p.endswith("/SKILL.md")]
     assert len(skills) == len(render.load_skills())
     for path, data in files.items():
+        if path.endswith((".png", ".jpg", ".ico")):  # a script's binary assets (the viewer's icons) are copied as is
+            continue
         text = data.decode()
         assert not render.TAG.search(text), path
         if not path.endswith("SKILL.md"):
@@ -63,7 +65,8 @@ def test_every_vendor_builds_clean(vendor):
         fm = yaml.safe_load(text.split("\n---\n", 1)[0][4:])
         assert fm["name"] == path.split("/")[1]  # Cursor requires name == folder
         assert fm["description"]
-        assert ("disable-model-invocation" in fm) == vendor.supports_disable_model_invocation
+        if not vendor.supports_disable_model_invocation:
+            assert "disable-model-invocation" not in fm
         body = text.split("\n---\n", 1)[1]
         other = "$" if vendor.invoke_prefix == "/" else "/"
         # no skill invoked with the other vendor's prefix (paths/URLs like `GET /fleet/x` excluded)
@@ -83,6 +86,17 @@ def test_codex_emits_openai_yaml_with_manual_policy():
     doc = yaml.safe_load(files["skills/ship/agents/openai.yaml"])
     assert doc["policy"] == {"allow_implicit_invocation": False}
     assert "$" in doc["interface"]["default_prompt"]
+
+
+def test_only_the_outward_skills_are_user_only():
+    """An agent (a manager session, a fleet lane, a loop) must be able to run the skills that read or change
+    this clone's own files; only the ones that push, merge, tag or release wait for a person to type them."""
+    files = render.build_files(render.Context(CLAUDE))
+    user_only = {path.split("/")[1] for path, body in files.items()
+                 if path.endswith("/SKILL.md") and b"disable-model-invocation: true" in body}
+    assert user_only == {"feature", "ship", "quick"}
+    codex = render.build_files(render.Context(CODEX))
+    assert "policy" not in yaml.safe_load(codex["skills/sync/agents/openai.yaml"])
 
 
 def test_prefix_namespaces_folders_names_and_cross_references():

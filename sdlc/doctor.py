@@ -8,7 +8,9 @@ Read-only. It looks at four things and turns each problem into a recommendation:
    runs hooks in parallel, so the hook's de-dupe can race), and skill names a vendor already uses.
 3. **Repo**: whether it is a git repo, whether it is a workspace root, a workspace child or neither,
    and which skills can actually run given the scripts and files that are present.
-4. **Tools**: ``git``, ``gh`` (authenticated), and a ``python3`` new enough for the hook.
+4. **Board**: when the repo has ``board/``, that it passes the board script's checks, that ``board/out/`` is
+   current, and that no in-progress milestone has gone stale.
+5. **Tools**: ``git``, ``gh`` (authenticated), and a ``python3`` new enough for the hook.
 """
 
 from __future__ import annotations
@@ -32,18 +34,9 @@ OK, INFO, WARN, ERROR = "ok", "info", "warn", "error"
 # collides with them. Observed in Claude Code 2.1.332 (2026-11); a plugin namespace avoids them all.
 CLAUDE_BUILTIN_CLASHES = ("ship", "run")
 
-# What each skill needs at the ledger root (the workspace root, or the repo itself) to do its job.
-# Skills not listed only need the pack itself.
-SKILL_NEEDS = {
-    "feature": ("workspace.yaml", "Scripts/feature-number"),
-    "ship": ("workspace.yaml", "Scripts/ship", "Scripts/ship-gate"),
-    "quick": ("Scripts/ship",),
-    "sync": ("workspace.yaml", "Scripts/workspace.py", "Makefile"),
-    "fleet": ("Scripts/fleet",),
-}
+# sdlc.yaml's top-level keys (docs/proposals/generic.md); anything else is probably a typo.
+CONFIG_KEYS = {"github", "numbers", "commands", "version", "gates", "hooks", "archive", "owner"}
 LEDGER_FILES = ("changes", "CHANGELOG.md", "BACKLOG.md", "ROADMAP.md")
-# Skills that still name deck-factory's own apps and builds (README "Next steps" #2).
-DECK_FACTORY_ONLY = ("graduate", "promote", "run")
 CONCEPTS = render.REPO_ROOT / "CONCEPTS.md"
 
 
@@ -228,9 +221,9 @@ def _git(repo: Path, *args: str, run=subprocess.run) -> str | None:
 
 
 def workspace_above(repo: Path) -> Path | None:
-    """Same rule as the hook: a parent holding ``workspace.yaml`` and ``repo/``."""
+    """Same rule as ledger.py and the hook: the nearest parent holding ``workspace.yaml``."""
     for parent in repo.resolve().parents:
-        if (parent / "workspace.yaml").is_file() and (parent / "repo").is_dir():
+        if (parent / "workspace.yaml").is_file():
             return parent
     return None
 
@@ -262,14 +255,9 @@ def check_repo(report: Report, project: Path, installs: list[Install], run=subpr
             report.add(sec, WARN, "No install at the workspace root, where sessions are meant to run",
                        f"uv run sdlc install -v claude --scope project --project-dir {ws}")
     else:
-        report.add(sec, WARN, "Neither a workspace nor inside one — feature, ship, sync and quick need "
-                   f"workspace.yaml and Scripts/ ({CONCEPTS} §4)",
-                   f"Set the repo up as a workspace — `sdlc init` is not built yet ({CONCEPTS} §5)")
+        report.add(sec, OK, "A plain repo — the ledger (changes/, BACKLOG.md …) lives here")
 
-    for skill, needs in SKILL_NEEDS.items():
-        missing = [n for n in needs if not (ledger / n).exists()]
-        if missing:
-            report.readiness[skill] = missing
+    _check_config(report, ledger)
     absent = [n for n in LEDGER_FILES if not (ledger / n).exists()]
     if absent:
         report.add(sec, INFO, f"Not at {ledger} yet: {', '.join(absent)}")
@@ -280,9 +268,47 @@ def check_repo(report: Report, project: Path, installs: list[Install], run=subpr
         if fam in families and not (ledger / rules).exists():
             report.add(sec, WARN, f"No {rules} at {ledger} — the {VENDORS[fam].label} skills read it for the "
                        "process rules", f"Add {ledger / rules}")
-    if "claude" in families and not (ledger / ".claude" / "github-project.json").exists():
-        report.add(sec, INFO, "No .claude/github-project.json — feature/ship skip the project-board moves "
-                   "(issues still work)")
+
+
+def _load_config(ledger: Path) -> dict:
+    path = ledger / "sdlc.yaml"
+    if not path.is_file():
+        return {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict):
+        raise ValueError("expected a mapping at the top")
+    return data
+
+
+def _check_config(report: Report, ledger: Path) -> None:
+    """sdlc.yaml is optional; when present it must parse, and every hook it names must exist."""
+    sec = "Repo"
+    try:
+        cfg = _load_config(ledger)
+    except (OSError, ValueError, yaml.YAMLError) as e:
+        report.add(sec, ERROR, f"sdlc.yaml does not parse: {e}", f"Fix {ledger / 'sdlc.yaml'}")
+        return
+    if not cfg:
+        report.add(sec, INFO, "No sdlc.yaml — every setting is its default (fine for a plain repo)")
+    else:
+        report.add(sec, OK, "sdlc.yaml parses")
+        unknown = sorted(set(cfg) - CONFIG_KEYS)
+        if unknown:
+            report.add(sec, WARN, f"sdlc.yaml: unknown key(s) {', '.join(unknown)}",
+                       f"Expected only: {', '.join(sorted(CONFIG_KEYS))}")
+    hooks = cfg.get("hooks") if isinstance(cfg.get("hooks"), dict) else {}
+    for name, command in hooks.items():
+        if not command:
+            continue
+        first = str(command).split()[0]
+        if "/" in first and not (ledger / first).exists():
+            report.readiness[name] = [first]
+            report.add(sec, WARN, f"hook {name}: {first} not found at {ledger}",
+                       f"Add {first}, or remove hooks.{name} from sdlc.yaml to use the built-in step")
+    github = cfg.get("github") if isinstance(cfg.get("github"), dict) else {}
+    if not github.get("project") and not (ledger / ".claude" / "github-project.json").exists():
+        report.add(sec, INFO, "No project board (github.project in sdlc.yaml) — feature, ship and backlog skip "
+                   "the board moves; issues still work")
 
 
 def _repos(ws: Path) -> list[dict]:
@@ -307,6 +333,56 @@ def _check_listed(report: Report, ws: Path, project: Path) -> None:
     if project not in paths:
         report.add("Repo", WARN, f"This repo is not listed in {ws / 'workspace.yaml'}",
                    f"Add a repos: entry for {project.relative_to(ws)}")
+
+
+# ----------------------------------------------------------------- board
+
+STALE_DAYS = 7
+
+
+def _board_module():
+    import importlib.util
+    import sys
+
+    path = render.SRC / "scripts" / "board.py"
+    spec = importlib.util.spec_from_file_location("sdlc_board_script", path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def check_board(report: Report, project: Path, run=subprocess.run, now=None) -> None:
+    import datetime as dt
+
+    sec = "Board"
+    project = project.resolve()
+    ledger = project if (project / "workspace.yaml").is_file() else (workspace_above(project) or project)
+    if not (ledger / "board" / "README.md").is_file():
+        return
+    board = _board_module()
+    now = now or dt.datetime.now(dt.timezone.utc)
+    data, tracks, problems = board.load(ledger, now)
+    if problems:
+        for prob in problems:
+            report.add(sec, ERROR, prob)
+        return
+    report.add(sec, OK, f"board/ passes its checks: {len(tracks)} tracks, "
+               f"{sum(len(t['milestones']) for t in tracks)} milestones")
+    fresh = {"board.html": board.render_html(data, tracks, now, board.source_name(ledger)),
+             "STATUS.md": board.render_status(data, tracks, now)}
+    for name, text in fresh.items():
+        f = ledger / "board" / "out" / name
+        if not f.is_file() or not board._same(f.read_text(encoding="utf-8"), text):
+            report.add(sec, WARN, f"board/out/{name} is out of date", "Run the board skill's `board.py render`")
+    for t in tracks:
+        if not any(m["status"] == "now" for m in t["milestones"]):
+            continue
+        last = _git(ledger, "log", "-1", "--format=%cI", "--", f"board/{t['file']}", run=run)
+        when = board.parse_time(last) if last else None
+        if when and (now - when).days > STALE_DAYS:
+            report.add(sec, WARN, f"{t['slug']} has a milestone in progress, but board/{t['file']} hasn't changed in "
+                       f"{(now - when).days} days", "Move it, or note why it's still running")
 
 
 # ----------------------------------------------------------------- tools
@@ -363,6 +439,7 @@ def diagnose(project: Path, home: Path, *, which: Callable | None = None, run: C
     if installs:
         check_conflicts(report, installs, project, home)
     check_repo(report, project, installs, run=run)
+    check_board(report, project, run=run)
     check_tools(report, installs, which=which, run=run)
     return report
 

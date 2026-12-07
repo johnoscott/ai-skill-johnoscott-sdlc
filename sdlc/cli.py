@@ -183,7 +183,7 @@ def doctor(project_dir, home, quiet) -> None:
     """
     report = doctor_mod.diagnose(project_dir, home)
     click.secho(f"sdlc doctor — {project_dir.resolve()}", bold=True)
-    for section in ("Installs", "Conflicts", "Repo", "Tools"):
+    for section in ("Installs", "Conflicts", "Repo", "Board", "Tools"):
         rows = [f for f in report.findings if f.section == section
                 and not (quiet and f.level in (doctor_mod.OK, doctor_mod.INFO))]
         if not rows:
@@ -194,12 +194,9 @@ def doctor(project_dir, home, quiet) -> None:
             click.echo(f"  {click.style(sym, fg=color)} {f.message}")
         if section == "Repo" and not quiet:
             names = [s.name for s in render.load_skills()]
-            ready = [n for n in names if n not in report.readiness and n not in doctor_mod.DECK_FACTORY_ONLY]
-            click.echo(f"  {click.style('✔', fg='green')} ready: {', '.join(ready)}")
-            click.echo(f"  {click.style('·', fg='bright_black')} still deck-factory-specific: "
-                       f"{', '.join(doctor_mod.DECK_FACTORY_ONLY)}")
-            for skill, missing in report.readiness.items():
-                click.echo(f"  {click.style('!', fg='yellow')} {skill}: needs {', '.join(missing)}")
+            click.echo(f"  {click.style('✔', fg='green')} skills: {', '.join(names)}")
+            for hook, missing in report.readiness.items():
+                click.echo(f"  {click.style('!', fg='yellow')} hook {hook}: needs {', '.join(missing)}")
 
     recs = report.recommendations()
     if recs:

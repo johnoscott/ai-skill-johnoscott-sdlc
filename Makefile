@@ -2,9 +2,8 @@
 VENDOR ?= claude
 SCOPE  ?= user
 PROJECT ?= .
-UPSTREAM ?= $(HOME)/Developer/deck-factory-A/workflow
 
-.PHONY: build test lint install uninstall status doctor import
+.PHONY: build test lint install uninstall status doctor
 
 build:            ## render dist/<vendor>/ for every vendor
 	uv run sdlc build -v all
@@ -26,6 +25,3 @@ status:
 
 doctor:           ## make doctor PROJECT=~/Developer/foo
 	uv run sdlc doctor --project-dir $(PROJECT)
-
-import:           ## re-import from deck-factory's live workflow (then review git diff src/)
-	uv run python tools/import_deck_factory.py $(UPSTREAM)

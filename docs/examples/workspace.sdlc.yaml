@@ -1,0 +1,13 @@
+# sdlc.yaml at a workspace root (beside workspace.yaml, which lists the children).
+# A child's own commands go on its entry in workspace.yaml (`commands: {test: …}`).
+github:
+  repo: my-org/my-workspace            # where feature issues live (default: this repo's origin)
+  project: {owner: my-org, number: 2}
+numbers:
+  reserved_from: 900                    # hold 900+ back for a feature that isn't ready
+  reserved_note: "900 is held for the sharing feature"
+commands:
+  test: make test
+version:
+  file: VERSION                         # each app child keeps its own VERSION
+  claim_at_start: true

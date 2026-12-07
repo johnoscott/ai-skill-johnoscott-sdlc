@@ -1,0 +1,246 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SDLC skill pack: illustrated user guide</title><style>
+:root { color-scheme: light dark; --bg:#fbfaf7; --fg:#1d1d1b; --muted:#6b6860; --line:#d9d4c8; --card:#fff; --accent:#b4562d; --code:#f1efe9; }
+@media (prefers-color-scheme: dark) { :root { --bg:#161614; --fg:#ecebe6; --muted:#9c998f; --line:#3d3a34; --card:#201f1c; --accent:#e08a5f; --code:#26251f; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif; }
+main { max-width: 920px; margin: 0 auto; padding: 48px 24px 120px; }
+h1 { font-size: 2.2rem; line-height: 1.15; letter-spacing: -.02em; margin: 0 0 12px; }
+h2 { font-size: 1.45rem; margin: 56px 0 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+h3 { font-size: 1.1rem; margin: 32px 0 6px; color: var(--accent); }
+a { color: var(--accent); }
+code { background: var(--code); padding: 1px 5px; border-radius: 4px; font-size: .88em; }
+pre { background: var(--code); padding: 14px 16px; border-radius: 10px; overflow-x: auto; line-height: 1.5; }
+pre code { padding: 0; background: none; }
+table { border-collapse: collapse; width: 100%; font-size: .93rem; margin: 12px 0; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+li { margin: 3px 0; }
+figure { margin: 26px 0; }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card);
+  box-shadow: 0 8px 26px rgb(0 0 0 / .10); }
+figure a { display: block; }
+figcaption { font-size: .88rem; color: var(--muted); margin-top: 8px; line-height: 1.5; }
+figcaption strong { color: var(--fg); }
+.row { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; margin: 26px 0; }
+.row figure { margin: 0; }
+.kicker { color: var(--muted); font-size: .9rem; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .08em; }
+</style></head><body><main><p class="kicker">Illustrated edition</p><h1>SDLC skill pack: user guide</h1>
+<p>A software development lifecycle (<code>feature → plan → loop → ship</code>) packaged as skills for coding agents.
+You write the skills once, vendor-neutrally. The pack builds them for Claude Code, OpenAI Codex,
+Cursor or Google Antigravity and installs them, for every project or for one repo.</p>
+<p>This guide covers what's in the pack, how to install it, the everyday workflow, and the artefacts
+site, where pages, documents and PDFs are published and browsed.</p>
+<h2>1. What you get</h2>
+<table>
+<thead>
+<tr>
+<th>Skill</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>feature</code></td>
+<td>Starts a tracked feature: a branch, a change folder, a GitHub issue and a board entry.</td>
+</tr>
+<tr>
+<td><code>plan</code></td>
+<td>Writes the feature's implementation plan with its acceptance items.</td>
+</tr>
+<tr>
+<td><code>loop-prep</code>, <code>loop-next</code>, <code>loop-next-sub-branch</code></td>
+<td>Turn the plan into steps and work through them one at a time.</td>
+</tr>
+<tr>
+<td><code>ship</code></td>
+<td>Versions, opens the pull request, merges, archives the change folder and returns to main.</td>
+</tr>
+<tr>
+<td><code>quick</code></td>
+<td>The small-change loop: no issue or acceptance list, straight onto the release's branch.</td>
+</tr>
+<tr>
+<td><code>sync</code></td>
+<td>Brings a clone up to date the one sanctioned way, then names the next feature number.</td>
+</tr>
+<tr>
+<td><code>backlog</code>, <code>roadmap</code></td>
+<td>Keep deferred work and the strategic roadmap, each item linked to an issue.</td>
+</tr>
+<tr>
+<td><code>diary</code></td>
+<td>Adds a dated entry to <code>DIARY.md</code>, from recent activity or your own words.</td>
+</tr>
+<tr>
+<td><code>fleet</code>, <code>run</code>, <code>graduate</code>, <code>promote</code></td>
+<td>Worktrees and dev servers; build and relaunch the app; move code to a public repo; widen a release.</td>
+</tr>
+<tr>
+<td><code>board</code></td>
+<td>The work-tracks board: streams of work as milestones, rendered to a page.</td>
+</tr>
+<tr>
+<td><code>artefacts</code></td>
+<td>Publishes committed pages, documents and PDFs to your own storage, every version kept.</td>
+</tr>
+</tbody>
+</table>
+<p>Every workflow skill is <strong>manual-only</strong>: it runs when you invoke it, never on its own, because
+skills push, tag and merge. <code>artefacts</code> and <code>board</code> can also be picked up from what you ask.</p>
+<p>A <strong>Stop hook</strong> logs each turn into the feature's <code>HISTORY.md</code> and commits the ledger as work in
+progress. It's on by default for one repo and off for every-project installs.</p>
+<h2>2. Install</h2>
+<p>You need <code>uv</code> and Python 3.9 or later.</p>
+<pre><code class="language-bash">uv sync --extra dev
+uv run sdlc install -v claude --scope user        # Claude Code, every project: /feature …
+uv run sdlc install -v claude-plugin --scope user # as a plugin: /sdlc:feature … (no name clashes)
+uv run sdlc install -v codex --scope project --project-dir ~/Developer/my-repo
+uv run sdlc status                                # what is installed where
+uv run sdlc doctor --project-dir ~/Developer/my-repo
+</code></pre>
+<ul>
+<li><strong>User or project.</strong> <code>--scope user</code> installs for every project; <code>--scope project</code> for one repo.</li>
+<li><strong>The plugin.</strong> Claude Code's own commands share one namespace with plain skills (a built-in
+<code>/ship</code>, for one). The plugin build names every skill <code>/&lt;namespace&gt;:&lt;skill&gt;</code>, so nothing collides.
+<code>--namespace</code> picks the name (default <code>sdlc</code>).</li>
+<li><strong>Safe re-installs.</strong> Each install records a hash of every file it placed. Re-installing updates
+what you haven't touched and leaves your local edits alone unless you pass <code>--force</code>.</li>
+<li><strong>Check it.</strong> <code>sdlc doctor</code> compares every install with a fresh build, finds conflicts and checks
+the repo, the board and the tools, with the exact command to fix each problem.</li>
+<li>Restart the agent (or reload its skills) after installing.</li>
+</ul>
+<h2>3. The everyday workflow</h2>
+<ol>
+<li><strong>Start</strong>: <code>/feature my-change</code> creates <code>feature/NNN-my-change</code>, the folder <code>changes/NNN-my-change/</code>,
+an issue and a board entry.</li>
+<li><strong>Plan</strong>: <code>/plan</code> writes the plan and the acceptance items you'll check before shipping.</li>
+<li><strong>Build</strong>: work directly, or <code>/loop-prep</code> then <code>/loop-next</code> to take the plan one step at a time.
+The Stop hook keeps the history as you go.</li>
+<li><strong>Ship</strong>: <code>/ship</code> runs the gates, versions, opens and merges the pull request, archives the change
+folder and returns you to main.</li>
+</ol>
+<p>Small fixes use <code>/quick</code> instead. Deferred ideas go to <code>/backlog add …</code>; when one is picked up,
+<code>/feature &lt;name&gt; i&lt;issue&gt;</code> starts a feature from its issue.</p>
+<h2>4. Artefacts: publish and browse</h2>
+<p><code>artefacts</code> publishes committed files (HTML pages, Markdown, PDFs) to your own bucket, for example
+Cloudflare R2 behind your own domain. Every version is kept, and the site is private to you.</p>
+<figure class=""><a href="img/30.png"><img src="img/30.png" alt="Default month view with week names" loading="lazy"></a><figcaption><strong>Default month view with week names.</strong> The timeline now opens on the last month instead of the whole history. Weeks are named relative to today (This week, Last week, 2 weeks ago), and the current week is tinted with the Today line running through it. The toolbar shows the full set of controls: orientation, Created/Last changed, Tracks, card layout, size, zoom and span buttons.</figcaption></figure><h3>Set up once</h3>
+<p>Run the skill and follow its onboarding. It creates the bucket, the Worker that serves it and the
+domain. For sign-in it uses Cloudflare Access: you authorise one token, and it sets up the rest.
+Sign-in is a one-time code by email, and lasts a month. Share links still work for people without
+an account.</p>
+<p>Then, once per repo: <code>artefacts.py init</code> names the project (from the git remote) and its group (the
+remote's owner). Every published address is <code>&lt;group&gt;/&lt;project&gt;/&lt;id&gt;</code>, so check the names first.</p>
+<h3>Make and publish</h3>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>new &lt;id&gt; [--kind md|html|pdf]</code></td>
+<td>Starts an artefact in <code>artefacts/&lt;id&gt;/</code>.</td>
+</tr>
+<tr>
+<td><code>new &lt;id&gt; --template &lt;name&gt;</code></td>
+<td>Starts from a template: <code>page</code>, <code>slides</code>, <code>mockup-lofi</code> or <code>mockup-hifi</code>, in the project's house style.</td>
+</tr>
+<tr>
+<td><code>restyle &lt;id&gt;</code></td>
+<td>Takes the project's current house style (<code>artefacts/house.css</code>) into a template artefact.</td>
+</tr>
+<tr>
+<td><code>adopt &lt;path…&gt;</code></td>
+<td>Publishes pages where they already live in feature folders, following later moves.</td>
+</tr>
+<tr>
+<td><code>check [&lt;id&gt;]</code></td>
+<td>Tests that a page is self-contained, including what its scripts fetch.</td>
+</tr>
+<tr>
+<td><code>vendor &lt;page&gt;</code></td>
+<td>Copies what a page loads from outside it into the page, pinned.</td>
+</tr>
+<tr>
+<td><code>publish &lt;id&gt;</code> / <code>publish --changed [--dry-run]</code></td>
+<td>Publishes. Only committed content is ever published.</td>
+</tr>
+<tr>
+<td><code>tag &lt;id&gt; &lt;tag&gt;…</code></td>
+<td>Tags show in the viewer and filter it (<code>#tag</code>).</td>
+</tr>
+<tr>
+<td><code>describe &lt;id&gt; &quot;text&quot;</code></td>
+<td>A description: commentary shown with the artefact and searchable.</td>
+</tr>
+<tr>
+<td><code>created &lt;id&gt; &lt;date&gt;</code></td>
+<td>Sets when it was created: where the timeline places it.</td>
+</tr>
+<tr>
+<td><code>share &lt;id&gt;</code></td>
+<td>A signed, expiring link for someone without an account.</td>
+</tr>
+</tbody>
+</table>
+<p>A content change makes a new version. A change of tags, description, place or date updates the
+record without one.</p>
+<h3>Templates, the house style and thumbnails</h3>
+<p>A template starts a page that already looks like the project's other artefacts. There's a single
+page, a slideshow of images, lo-fi black-and-white wireframes and hi-fi mockups. Their colours and
+type come from the project's own <code>artefacts/house.css</code>, written the first time and yours to change.
+Each artefact keeps a copy, so a published page keeps its look. They follow light and dark mode.</p>
+<figure class=""><a href="img/40.png"><img src="img/40.png" alt="The page template" loading="lazy"></a><figcaption><strong>The page template.</strong> A single page for a write-up, proposal or report: a heading with a one-line summary, an animated chart, three cards and the body. Every colour comes from the house style's tokens, so changing <code>house.css</code> restyles it.</figcaption></figure><div class="row"><figure class="small"><a href="img/41.png"><img src="img/41.png" alt="The slideshow template" loading="lazy"></a><figcaption><strong>The slideshow template.</strong> Images with captions. Arrow keys or a swipe move between slides, the strip below jumps to any of them, <code>#3</code> links to a slide and F goes full screen. Printed, it gives one slide per page.</figcaption></figure><figure class="small"><a href="img/42.png"><img src="img/42.png" alt="Lo-fi wireframes" loading="lazy"></a><figcaption><strong>Lo-fi wireframes.</strong> Black-and-white phone and desktop frames built from boxes, crossed placeholders and text lines, with numbered notes under each screen. They keep the talk on structure and flow.</figcaption></figure></div><div class="row"><figure class="small"><a href="img/43.png"><img src="img/43.png" alt="Hi-fi mockups" loading="lazy"></a><figcaption><strong>Hi-fi mockups.</strong> Device frames with real type, colour and content in the house style, and numbered notes. Screens are made from the same tokens as the pages.</figcaption></figure><figure class="small"><a href="img/44.png"><img src="img/44.png" alt="Hi-fi mockups, dark" loading="lazy"></a><figcaption><strong>Hi-fi mockups, dark.</strong> The same mockups in dark mode. Pages follow the system, the viewer's theme, or their own button at the top right.</figcaption></figure></div>
+<p>Thumbnails are taken from <code>index.html?thumbnail</code>, in light mode with reduced motion. A page shows the
+state to remember it by there: an animation at its end, a slideshow on its first slide, controls
+hidden. A page can name an image instead with <code>&lt;meta name="artefact:thumbnail" content="poster.png"&gt;</code>.</p>
+<h3>The viewer</h3>
+<p>Every folder of the site has the same viewer, with four views of everything below it:</p>
+<ul>
+<li><strong>Timeline</strong> (the default). Artefacts placed in time over a calendar of months, weeks and days,
+opening on the last month with today near the right edge. The weeks around today are named (This
+week, Last week, 2 weeks ago …).
+<ul>
+<li>Zoom with the wheel, a pinch, <code>+</code> <code>−</code>, or Today / Day / Week / Month. <strong>Fit</strong> shows everything.</li>
+<li>Cards sit in rows either side of the axis; close ones interleave, and only when the rows are full
+do they stack into a <strong>cluster</strong> with a count. A cluster spread over days zooms in. A cluster from
+one day opens as a <strong>grid</strong> over three quarters of the screen.</li>
+<li>Empty stretches are shortened, marked with how long they were.</li>
+<li><strong>Horizontal, vertical or isometric</strong>, where the timeline is laid on the ground and each card
+stands on its own plot.</li>
+<li><strong>Tracks</strong> split it into swimlanes by tag, group, group / project or kind. The pills above filter
+them.</li>
+<li>Card layouts (title below, title beside, pictures only) and a size slider trade detail for room.</li>
+</ul>
+</li>
+<li><strong>Thumbnails</strong>: a grid of cards in the repo's folders, newest first.</li>
+<li><strong>List</strong>: sortable columns (name, folder, file, current version, created, published), and a folder
+bar to narrow it.</li>
+<li><strong>Carousel</strong>: one artefact at a time, live, with a strip of the rest.</li>
+</ul>
+<p>Clicking a card opens a full-page <strong>preview</strong>, with ← → to step through time. Popups are in the
+address and in the browser's history, so <strong>Back</strong> or <strong>Esc</strong> closes only the top one, and a link
+can open one.</p>
+<p>Search finds words anywhere, including descriptions; <code>#tag</code> filters by tag. The theme button
+switches light and dark, and previews follow it.</p>
+<figure class=""><a href="img/14.png"><img src="img/14.png" alt="Horizontal timeline of a project" loading="lazy"></a><figcaption><strong>Horizontal timeline of a project.</strong> Each artefact is a card with its thumbnail, name and date, tied to a dot on the axis. Cards fill lanes above and below so they don&#x27;t overlap, and small groups stay as counted stacks.</figcaption></figure><figure class=""><a href="img/12.png"><img src="img/12.png" alt="Empty stretch shortened to a break" loading="lazy"></a><figcaption><strong>Empty stretch shortened to a break.</strong> The 41 days with nothing published are squeezed into a short hatched break, so the busy months get the width. The calendar behind shows months and days, and the status line notes &#x27;1 empty stretch shortened&#x27;.</figcaption></figure><figure class=""><a href="img/11.png"><img src="img/11.png" alt="Clusters on a vertical timeline" loading="lazy"></a><figcaption><strong>Clusters on a vertical timeline.</strong> When cards would overlap, they merge into a stack with a count badge and a date range. The stack&#x27;s edges take the colours of the artefacts inside. Clicking a cluster zooms the timeline in until its cards separate.</figcaption></figure><figure class=""><a href="img/23.png"><img src="img/23.png" alt="Cluster opens as a popup grid" loading="lazy"></a><figcaption><strong>Cluster opens as a popup grid.</strong> Artefacts that share one moment cannot be separated by zooming, so clicking the cluster opens them in a popup grid covering most of the screen. Each card shows its thumbnail, file name and time; the dimmed timeline stays visible behind. The popup closes with the X, Esc or the browser&#x27;s Back button.</figcaption></figure><figure class=""><a href="img/22.png"><img src="img/22.png" alt="Isometric timeline" loading="lazy"></a><figcaption><strong>Isometric timeline.</strong> The timeline drawn as a tilted plane, with months (October, November) labelled along the diagonal and each day a raised stripe. Cards keep their normal flat layout so titles and dates stay readable. The orange axis and dots show where the artefacts fall in time.</figcaption></figure><figure class=""><a href="img/24.png"><img src="img/24.png" alt="Timeline tracks by tag" loading="lazy"></a><figcaption><strong>Timeline tracks by tag.</strong> Tracks split the timeline into swimlanes; here by tag, with Group, Group/project and Kind as the other options. Each track has its own axis and clusters, and an artefact with two tags appears in both. The coloured pills show the count per track and act as filters.</figcaption></figure><div class="row"><figure class="small"><a href="img/27.png"><img src="img/27.png" alt="Filtering tracks with pills" loading="lazy"></a><figcaption><strong>Filtering tracks with pills.</strong> Clicking pills keeps only those tracks; here plan and study, so the header count drops to 21 artefacts. A Show all pill brings the others back. The study track shows how cards stack in lanes when many fall on the same days.</figcaption></figure><figure class="small"><a href="img/26.png"><img src="img/26.png" alt="Tracks by kind, PDFs only" loading="lazy"></a><figcaption><strong>Tracks by kind, PDFs only.</strong> Tracks can be grouped by kind (HTML page, Markdown, PDF), and clicking a pill shows only that track. Here only the six PDFs are left, and the count reads &#x27;6 artefacts&#x27;.</figcaption></figure></div><div class="row"><figure class="small"><a href="img/15.png"><img src="img/15.png" alt="Cards with title below" loading="lazy"></a><figcaption><strong>Cards with title below.</strong> The card layout buttons switch between title below, title beside and pictures only; this is title below, which makes the thumbnails the main thing. The Size slider scales the cards. Day lines and month names sit behind the cards, and the September gap is shortened to 41 days.</figcaption></figure><figure class="small"><a href="img/16.png"><img src="img/16.png" alt="Cards with title beside" loading="lazy"></a><figcaption><strong>Cards with title beside.</strong> The &#x27;beside&#x27; card layout puts a small thumbnail next to the title and date, so far more cards fit before anything needs clustering; only one cluster of 6 remains. The three layout buttons and the Size slider sit in the toolbar. Long dates are cut off with an ellipsis at this size.</figcaption></figure><figure class="small"><a href="img/17.png"><img src="img/17.png" alt="Pictures-only card layout" loading="lazy"></a><figcaption><strong>Pictures-only card layout.</strong> With titles off, each card is just its thumbnail, so many more fit across the screen. The layout buttons and Size slider sit in the toolbar, and three empty stretches are shortened.</figcaption></figure></div><figure class=""><a href="img/21.png"><img src="img/21.png" alt="Cluster contents at a glance" loading="lazy"></a><figcaption><strong>Cluster contents at a glance.</strong> At this card size cluster names flow into two columns, so a cluster of 16 shows four names and &#x27;+13 more&#x27;. Single cards show full titles and dates without truncation.</figcaption></figure><div class="row"><figure class="small"><a href="img/19.png"><img src="img/19.png" alt="Thumbnails grouped by folder" loading="lazy"></a><figcaption><strong>Thumbnails grouped by folder.</strong> The demo project with 38 artefacts, grouped into collapsible folders with counts. Tags such as #study appear as chips under the title and on the cards. The switch now offers Thumbnails, List, Carousel and Timeline, and the search box accepts #tag filters.</figcaption></figure><figure class="small"><a href="img/20.png"><img src="img/20.png" alt="List view with folder bar" loading="lazy"></a><figcaption><strong>List view with folder bar.</strong> The List view after opening a folder: the bar above the table shows the path (All / changes / 810-…) and each part is a link back up. Columns are sortable; here Updated is the sort key, marked with an arrow. Each row keeps a small thumbnail.</figcaption></figure></div><div class="row"><figure class="small"><a href="img/07.png"><img src="img/07.png" alt="Carousel with thumbnail strip" loading="lazy"></a><figcaption><strong>Carousel with thumbnail strip.</strong> The carousel shows one artefact large and live, with its file, commit and date underneath. The strip below jumps to any item, and the arrows step through them.</figcaption></figure><figure class="small"><a href="img/10.png"><img src="img/10.png" alt="Full-page artefact preview" loading="lazy"></a><figcaption><strong>Full-page artefact preview.</strong> Clicking a card opens the artefact over the whole page. The header shows its folder, file and date, and the arrows step through the other artefacts in the same group.</figcaption></figure></div><div class="row"><figure class="small"><a href="img/06.png"><img src="img/06.png" alt="Search filters the project" loading="lazy"></a><figcaption><strong>Search filters the project.</strong> Typing in the search box narrows the cards as you type; here &#x27;proposal&#x27; leaves two of four items, and the count line says &#x27;2 of 4 items match&#x27;. Search later gained #tag filters.</figcaption></figure><figure class="small"><a href="img/04.png"><img src="img/04.png" alt="Light theme, preview included" loading="lazy"></a><figcaption><strong>Light theme, preview included.</strong> Switching to light theme changes both the viewer and the preview inside it, so the document matches the page. The toggle at the top right now shows a moon for going back to dark.</figcaption></figure></div><h3>On a phone or tablet</h3>
+<p>Pinch zooms the timeline, not the page; a swipe pans it, and a flick carries on. On narrow screens
+the settings fold behind ⚙ so the timeline gets the height.</p>
+<p>The site is an installable app: in Chrome choose <strong>Install app</strong> (or <strong>Add to Home screen</strong>). It
+opens in its own window, with no browser tabs or address bar. Viewer updates arrive on the next
+load, installed or not.</p>
+<div class="row"><figure class="small"><a href="img/28.png"><img src="img/28.png" alt="Timeline on a phone" loading="lazy"></a><figcaption><strong>Timeline on a phone.</strong> On a narrow screen the view switch becomes icons and the orientation, layout and track settings fold behind the ⚙ button, leaving more height for the timeline. Tracks run as horizontal bands, each labelled. Cards at the edge are cut off, which is expected while panning.</figcaption></figure><figure class="small"><a href="img/29.png"><img src="img/29.png" alt="Phone timeline with tag tracks" loading="lazy"></a><figcaption><strong>Phone timeline with tag tracks.</strong> On a phone the settings fold behind ⚙ and the tag filter pills scroll sideways, leaving the height for the timeline. Each tag gets its own track with a counted cluster. The cluster titles are cut off at the left edge.</figcaption></figure></div><h3>An artefact's own page</h3>
+<p>Each artefact has a page with its description, tags, every version kept (with who published it and
+from which commit), a side-by-side compare of any two versions, and copy buttons for its links.</p>
+<div class="row"><figure class="small"><a href="img/01.png"><img src="img/01.png" alt="Artefact page with version history" loading="lazy"></a><figcaption><strong>Artefact page with version history.</strong> Each artefact gets a page with a live preview and its full version history from git. Two versions can be ticked and compared, and each row has a copy link.</figcaption></figure><figure class="small"><a href="img/03.png"><img src="img/03.png" alt="Artefact page with version thumbnails" loading="lazy"></a><figcaption><strong>Artefact page with version thumbnails.</strong> The artefact page shows the source path, number of versions and tags above the rendered preview, and lists the files in the published version. Each row in the version table has a thumbnail of that version, so you can see what changed before opening it.</figcaption></figure></div><figure class=""><a href="img/05.png"><img src="img/05.png" alt="Copy link with confirmation" loading="lazy"></a><figcaption><strong>Copy link with confirmation.</strong> Each version row has a copy button for the file&#x27;s link. After a click it turns into a tick and shows &#x27;Copied to clipboard&#x27;.</figcaption></figure><h2>5. Where things live</h2>
+<pre><code>src/        the source: skills, shared docs, scripts, the Stop hook. Edit here.
+sdlc/       the build and install tool (sdlc build | install | uninstall | status | doctor)
+dist/       build output (regenerated, not committed)
+artefacts/  this repo's published artefacts and artefacts.yaml
+tests/      render, install, hook and artefacts tests
+</code></pre>
+<p>Run the tests with <code>uv run pytest -q</code>.</p>
+</main></body></html>

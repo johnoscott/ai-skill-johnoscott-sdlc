@@ -4,18 +4,23 @@ description: Publish and share pages, documents and PDFs from files under source
 display_name: Artefacts
 short_description: Publish committed files to your own storage, every version kept
 default_prompt: Use {%cmd artefacts%} to publish this repo's artefacts to my own storage.
-scripts: [artefacts.py, artefacts_viewer, artefacts_worker]
+manual: false
+scripts: [artefacts.py, artefacts_viewer, artefacts_worker, artefacts_templates]
 ---
 
 Publish **artefacts** from this repo to storage the user owns. Usage: `{%cmd artefacts%}` (status),
-`{%cmd artefacts%} setup`, `{%cmd artefacts%} new <id> [--feature NNN]`, `{%cmd artefacts%} publish <id>`,
+`{%cmd artefacts%} setup`, `{%cmd artefacts%} new <id> [--feature NNN]`, `{%cmd artefacts%} adopt <path…>`,
+`{%cmd artefacts%} check [id|path]`, `{%cmd artefacts%} vendor <page>`, `{%cmd artefacts%} tag <id> <tag>…`,
+`{%cmd artefacts%} publish <id>|--all|--changed`, `{%cmd artefacts%} urls`,
 `{%cmd artefacts%} versions <id>`, `{%cmd artefacts%} rollback <id> <commit>`, `{%cmd artefacts%} unpublish <id>`,
 `{%cmd artefacts%} open [id]`, `{%cmd artefacts%} signin`, `{%cmd artefacts%} share <id> [--ttl 7d]`, `{%cmd artefacts%} link`, `{%cmd artefacts%} serve` (local targets).
 
 **The rule.** An artefact is a file or folder under `artefacts/` (at the ledger root: the workspace
 root, or the repo), **published from a commit, to a bucket the user owns**. It is never published
 through the agent vendor's own publishing or sharing service. When the user asks to "publish",
-"share" or "put up" a page or document, write it under `artefacts/` and use this skill.
+"share" or "put up" a page or document, write it under `artefacts/` and use this skill. **When the repo's
+own rules put pages somewhere else** (e.g. `changes/NNN-*/` or `docs/pages/`), those rules win: leave the
+pages there and register them in place with `adopt`, which records where each one lives.
 
 **The script.** Every action is done by `scripts/artefacts.py` in this skill's folder. Run it with
 `uv run <this skill's folder>/scripts/artefacts.py <command>` from the repo, and add `--json` when you need to
@@ -24,7 +29,10 @@ pages or `artefacts/publish-log.jsonl` any other way.
 
 ## 0. Setup, the first time (and whenever something is missing)
 
-Run `SCRIPT --json setup status` first, every time. If `complete` is false, or `SCRIPT status` says there
+**`check` needs none of this:** `SCRIPT check <path>` says whether a page or folder is self-contained, for
+any page in the repo, registered or not, with no target and no `artefacts.yaml`; it writes nothing.
+
+For everything else, run `SCRIPT --json setup status` first, every time. If `complete` is false, or `SCRIPT status` says there
 is no `artefacts/artefacts.yaml`, do the setup below before anything else, then continue with what was asked.
 Setup is safe to repeat: every step checks first and only acts on what is missing.
 
@@ -52,6 +60,23 @@ Setup is safe to repeat: every step checks first and only acts on what is missin
      to the Worker as a secret, and checks that the domain refuses requests without a signed link. Nothing
      is done in the Cloudflare dashboard. **Never call a target private while this step fails.** Then
      run `SCRIPT signin`: it opens a sign-in link in the user's browser (it never prints it unless asked).
+   - **sso** (optional, recommended): sign in with **Cloudflare Access** instead of signed links, on any
+     device, with an emailed one-time code. `SCRIPT setup sso` says what it will do; with the user's yes,
+     `SCRIPT setup sso --yes` does it all. The user's only part is to authorise it:
+     - it opens Cloudflare's token page with two Access permissions already ticked, for this account;
+     - the user clicks **Create token**, then **Copy**;
+     - the script takes the token from the clipboard, checks it with Cloudflare, keeps it in the keychain,
+       and clears the clipboard. It never prints it.
+
+     The script then creates two Access applications. The first covers the site and allows the user's
+     Cloudflare login email (`--email` to choose another); sign-ins last a month. The second covers
+     `/_share` and is set to Bypass, so share links still work. It redeploys the Worker to accept Access's
+     sign-in and checks that the site sends you to the sign-in. Run it again at any time: it updates the
+     applications rather than duplicating them.
+
+     The Worker verifies Access's token itself (RS256, the team's keys, this application's AUD, not
+     expired), so nothing gets past it some other way. To do it by hand instead, use `setup sso --how`,
+     then `--team` and `--aud`.
    - **retention**: explain before asking that the lock keeps every version under `_v/` forever. Once
      it's on, no version can be deleted or overwritten until the rule is removed in the dashboard.
      Nothing ever expires, with or without it.
@@ -61,13 +86,134 @@ Setup is safe to repeat: every step checks first and only acts on what is missin
 
 ## 1. Create
 
-`SCRIPT new <id> [--feature NNN] [--kind md|html|pdf] [--title "…"]`
+`SCRIPT new <id> [--feature NNN] [--kind md|html|pdf | --template page|slides|mockup-lofi|mockup-hifi] [--title "…"]`
 - The id is kebab-case. With `--feature`, it becomes `NNN-<id>`, and the feature folder gets a symlink
   `changes/NNN-*/artefacts/<id>` → `artefacts/NNN-<id>`. On a `feature/NNN-*` branch, pass that feature
   number.
 - For `md`, write markdown in `index.md`: it is published as rendered HTML, with the `.md` kept beside it.
   For `html`, `index.html` plus any assets in the same folder. For a PDF, declare the file itself as the
   source in `artefacts.yaml`.
+
+### Templates and the house style
+
+`SCRIPT new <id> --template <name> [--title "…"]` starts an HTML artefact from a template
+(`SCRIPT templates` lists them). Prefer a template to a blank page whenever one fits:
+
+| Template | For |
+|---|---|
+| `page` | A single page: write-up, proposal, report, explainer. Hero, cards, body. |
+| `slides` | A slideshow of images: each slide a `<figure>` with an image in `slides/` and a caption. ← → and swipe, a strip of thumbnails, `#3` links to a slide, full screen with F; prints one per page. |
+| `mockup-lofi` | Black-and-white wireframes: phone, tablet and desktop frames, boxes, placeholders and text lines, numbered notes. Structure and flow, no styling. |
+| `mockup-hifi` | Mockups in the house style: device frames, real type, colour and content, numbered notes. |
+
+- **The house style** is the project's own `artefacts/house.css` (tokens: colours for light and dark,
+  fonts, radii) and `artefacts/house.js` (the theme button and the thumbnail switch). The first
+  template use writes the pack's default there: change the tokens to the project's look, and commit.
+- Each artefact gets a **copy** of both, so a published page keeps the look it was made with.
+  `SCRIPT restyle <id>` takes the current house style into one.
+- **Light and dark.** Pages follow the system, a `data-theme="light|dark"` on `<html>` (the viewer
+  sets it on previews), or their own theme button. Build with the tokens (`var(--accent)`), never
+  fixed colours, so both work.
+- Fill in the template's content; keep its structure. Add screens to a mockup by copying a `.shot`.
+
+**The thumbnail protocol** (every page, template or not). The publisher loads `index.html?thumbnail`
+in headless Chrome, 1200×800, in light mode with reduced motion, and keeps that screenshot.
+- `house.js` turns `?thumbnail` into `data-thumbnail` on `<html>` and `window.ARTEFACT_THUMBNAIL = true`.
+- So a page with animation shows **the state to remember it by**: in CSS,
+  `[data-thumbnail] .chart span { animation: none; }` (the end state); in a script,
+  `if (window.ARTEFACT_THUMBNAIL) drawFrame(chosen); else requestAnimationFrame(loop);`.
+  Hide controls with `.no-thumb`, or fit wide content (the mockups put every screen on one row).
+- A slideshow's thumbnail is its first slide, or the `<figure data-thumbnail>`.
+- `<meta name="artefact:thumbnail" content="poster.png">` uses an image in the artefact instead.
+
+### Pages that already live in feature folders: adopt
+
+A page (or a set of pages) written inside a feature folder, `changes/NNN-*/`, is published **where it
+lives**, never copied: `SCRIPT --json adopt <path…>`, or `--from-index <file listing paths>`, or
+`--all-features` (every committed `.html` in every feature folder, current and archived). Add `--dry-run`
+to see what it would register. It writes no starter page. Safe to repeat (for example from a ship or
+index script): known pages are left alone and new ones are added.
+
+- **One artefact per set of pages.** A folder below the feature that holds `index.html`, or more than one
+  page, is one artefact (its `index.html`, or a generated list of its pages, is the entry). **A folder
+  named outright** (`adopt changes/810-*/artefacts/02-show`) is one artefact even when its pages sit in
+  subfolders (the rounds of a study). Its generated entry lists every round's pages in natural order
+  (v2 before v10) with their titles, and its `.md` notes are rendered beside themselves. Pages inside a
+  folder artefact are never registered again on their own. Any other page
+  is one artefact with the files it links to beside it (images, CSS and what the CSS links to).
+- Ids are `i<issue>-<path>` when the feature folder names its issue (`794-i634-…`), else `<NNN>-<path>`.
+  A leading `artefacts/` in the path is left out (`changes/810-i666-*/artefacts/01-stations` → `i666-01-stations`).
+  Titles: the page's `<title>`, else its first `<h1>`, else the file name.
+- **Moves are followed.** The identity is the feature's issue (else its number) plus the path inside the
+  feature. When a feature is archived (`changes/000-ARCHIVED/<chunk>/`) or renumbered, the page is found
+  again, by that identity or by git's renames. Its address, URL and versions **stay the same**; the next
+  publish records a `moved` event instead of a new version. Two committed copies of one page is an error:
+  say which with `source:` in `artefacts.yaml`.
+- A page's own files are what it links to beside it, every committed file or folder beside it that one of
+  its scripts names (`'shots-before/'`), and (with Chrome) the committed files beside it that it fetches
+  when loaded. Symlinks whose target isn't committed in this repo are
+  skipped, with a warning.
+
+### Self-contained pages: check, vendor
+
+**An artefact is self-contained.** Anything of ours it depends on (stylesheets, scripts, icons, our own
+libraries) is a snapshot copied into it, never a reference to a file outside it. It may load a pinned
+third-party URL (a CDN address with an exact version, `name@1.2.3`), and that is reported as a warning.
+
+- `SCRIPT --json check [<id>]` (every artefact without an id) reports each artefact's **errors**: what it
+  loads from outside itself (root-absolute `/…` and `../` paths to our files), files it needs but doesn't
+  have, and outside URLs with no exact version. Warnings cover pinned third-party URLs, links (`<a>`)
+  that leave it, and loads from another artefact's published copy. It reads the markup, stylesheets
+  and scripts, then **loads each page in headless Chrome** on localhost to catch what scripts fetch. A
+  URL that only appears in a script counts only if the loaded page asks for it. Namespace URIs
+  (`http://www.w3.org/…`) and `preconnect` hints are never loads. Inline `<script>` text is read as
+  code, never as markup attributes.
+  Outside hosts are blocked, so nothing leaves the machine. `--no-load` skips the load. The page load
+  needs Chrome, Chromium or Edge (or `SDLC_CHROME` pointing at one, chrome-headless-shell included).
+  Without one, only the markup is read: each row says `page_load_checked: false`, and you must tell
+  the user that what scripts fetch went unchecked.
+- **`publish` refuses a page with errors**, and the dry run (and `--preview`) lists it as `blocked`.
+  Don't work around it: make the page self-contained.
+- **`SCRIPT --json vendor <page or folder>… [--dry-run]`** makes it self-contained. It copies what the page
+  loads from outside itself out of the git repo that holds it, **at a pinned commit**, into
+  `_deps/<repo>@<sha>/` beside the page, then points the page's references there. That covers markup,
+  stylesheets, and script paths (a folder a script builds paths from is copied whole). A copied
+  stylesheet's own fonts and images come too.
+  - An outside URL with no version to pin (Google Fonts' `css2?family=…`) is fetched and copied in with
+    the font files its CSS names, under `_deps/web/<host>/…`. Its URL, fetch time and sha256 are
+    recorded in `snapshot.json`. A dry run lists these URLs without fetching them.
+  - The commit defaults to that repo's last commit on or before the page's own, so the page keeps the
+    look it was made with. `--commit <sha>` overrides it.
+  - `--map OLD=NEW` reads a path the page names from where it lives now (a renamed repo or folder).
+  - A folder a script builds paths from is not copied whole. Only the folders below it that the
+    scripts name (`ROOT + 'Sources/…/icons/'`) are copied, plus what the page fetched under it. A whole
+    repo is refused (a `.git` root, `Package.swift`, `.github/`, …). Source code (`.swift`, `.py`, …) is
+    never copied unless fetched. Anything over 5 MB needs `--allow-large`.
+  - Strings in third-party bundles already in the artefact (`vendor/`, `lib/`, `*.min.js`) are not read.
+    A path only a script mentions that exists nowhere is left alone, with a warning.
+  - A page that was moved (archived, renumbered) has its `../` paths resolved from where it was made.
+  - **npm packages**: `--npm <ref>=<package>@<X.Y.Z>[/<file>]` (repeatable) copies an npm module in for a
+    reference the page makes (`--npm ./isometric-diagram.js=@scope/engine@0.25.0`). The version must be
+    exact. The file defaults to the package's export named like the reference (`"./isometric-diagram.js"`
+    in its `exports`), else its `"."` export (browser/import), else `module`, else `main`.
+    - It is read from a `node_modules` copy in the workspace at exactly that version, else from the npm
+      registry, with the tarball's integrity hash checked.
+    - The module and every module it imports by a relative path go to `_deps/npm/<package>@<version>/`,
+      recorded under `npm` in `snapshot.json`.
+    - A module importing another package fails: add an `--npm` for that one, or use a bundled file.
+    - Pin the version that was in use when the page was made (the lockfile's history in git says which).
+  - A file missing at that commit is an error, never a silent skip.
+  - An outside URL (Google Fonts) is fetched once. A fetched file is named from its bytes (a font is
+    `.woff2` whatever its URL or Content-Type), so it is served with the right type. A re-vendor reuses
+    the copies `snapshot.json` records, so the files don't change because the service's answer did;
+    `--refresh` fetches again and warns when a copy differs. `check` warns when a file's bytes and
+    extension disagree.
+  - **A generated page** loses vendor's rewrite at its next render, and `check` then blocks it. Fix
+    the generator instead (keep the fonts as repo files beside the pages, or have it emit `_deps/` paths).
+  - It loads the page too, and reports anything fetched by a path built at runtime, which it can't
+    rewrite: fix those by hand.
+  - It writes only the working tree, and records the pins in `_deps/snapshot.json`. Show the user the
+    result (`publish <id> --dry-run --preview`), commit the page with its `_deps/`, then publish.
 
 ## 2. Publish
 
@@ -78,7 +224,30 @@ Setup is safe to repeat: every step checks first and only acts on what is missin
 4. Reply with the **artefact URL** and its **viewer URL** (`<url>_/`). Every version stays reachable
    there, and the viewer compares versions.
 
-`--dry-run` shows the files and address without writing anything.
+`--dry-run` shows the files and address without writing anything. It is a report, not a page: to let
+the user *see* the result first, add `--preview` (`publish --all --dry-run --preview`, or one id). That
+builds everything, thumbnails and nested index pages included, into a temporary folder and serves it at
+`http://localhost:<port>/…/_/` until stopped (`--port N` picks the port, else a free one); the copy is
+deleted then. Nothing goes to the target, and
+the registry and the log are untouched. It serves until stopped, so start it in the background{%if claude%}
+(Bash with `run_in_background`){%endif%}, give the user the `preview at …` URL it prints on stderr, and
+stop it when they are done.
+
+**Many at once:** `SCRIPT --json publish --changed` publishes only what changed or moved since its last
+publish (it asks the bucket nothing about the rest); `--all` checks every artefact. One at a time; a
+failure is reported and the rest carry on; the exit is non-zero only on a real failure. Unpublished
+artefacts are left alone. `--tag <tag>` limits a batch to artefacts with that tag.
+Each row's `action`:
+- **On a real run:** `published` (a new version), `moved` (same content, new folder: no version),
+  `retagged` (only its tags changed: no version), `unchanged`, `failed` (with the `error`; a page that
+  isn't self-contained fails here), or `skipped (unpublished)`.
+- **On a dry run:** `would-publish`, `would-move`, `would-retag`, `would-redate` (only its created or
+  made date differs from the record: no version), `unchanged`, or `blocked` (not self-contained, with its
+  `errors`). The totals under `to_publish` leave out the blocked ones.
+
+**Before the first bulk publish, run `publish --all --dry-run`** and show the user its list and the
+totals (artefacts, files, bytes): with retention on, everything published is kept for good. Offer the
+`--preview` so they can look before they decide. Publish only after their yes.
 
 ## 3. Versions, rollback, unpublish
 
@@ -95,15 +264,140 @@ Setup is safe to repeat: every step checks first and only acts on what is missin
 - `SCRIPT status`: each artefact, whether its source is committed, and whether the published version is
   current, behind or never published. Offer to publish the ones that are behind.
 - `SCRIPT link` recreates feature symlinks (e.g. after `{%cmd ship%}` archived a feature folder).
+- `SCRIPT --json urls`: every artefact's URL and viewer, `by_id` and `by_source` (each repo path, every page
+  of a folder artefact included), so a repo's own index can link to the published pages.
+- Each viewer page lists **everything below it, nested by the repo's folders** (where each artefact's files
+  live now), with search over the whole subtree. It looks and works like VS Code (its Light+ and Dark+
+  themes): an activity bar, a side bar, the views as editor tabs over a breadcrumb bar, and a status bar.
+  The views are **Home**, Thumbnails, List, Carousel and **Timeline**; Home is the default.
+  - **Home** is a dashboard: the latest change as a hero (Preview, its page, Open), figures (artefacts,
+    folders, changed this week, starred), recent changes by day, starred ones, and the kinds.
+  - **Stars** (☆ on cards, list rows, the carousel, the hero and an artefact's own page) pin artefacts to
+    Home and the side bar's Starred section. They're kept in the browser (localStorage), not the bucket.
+  - A **size slider** in the breadcrumb bar sets the thumbnail size of Home, Thumbnails, List and the
+    Carousel's strip, each remembered separately; the Timeline has its own.
+  - The side bar has the search, Starred, a **folder tree** with counts, and the tags. Choosing a folder shows only
+    what is inside it, in every view (in the address as `?in=`). A folder with its own page (a feature or
+    project) also links there (↗). Chevrons open and close folders, remembered. ☰ hides the sidebar,
+    remembered; on a narrow screen it slides over the page.
+  - The breadcrumb bar says where you are (the pages up the address, then the chosen folder); the
+    status bar the count, the stars, when it was published, and the theme button.
+  - The grid and List show each artefact's **created** date (else when it was first made) and sort by
+    it, newest first; the publish time follows as "published …" (its own column in the List).
+  - In the List each folder is a **heading over its rows** (its path from the chosen folder, each part a
+    link into it), with no folder column. Dates are one line each, the full date in their tooltip.
+  - The Carousel's live page fills the height the caption and strip leave. The timeline is the default view. The view you choose is remembered per browser, and a link can pick one: `…/_/?view=timeline&dir=v`.
+- **The viewer's own pages** (`_viewer/`, shared by every index on a target) update on any publish.
+  After a change to the viewer alone, `SCRIPT viewer [--target T] [--dry-run]` updates just those pages:
+  no artefact, record or log is touched. It writes to the live site, so check with `--dry-run` first, and
+  run it only when the owner has asked for the site to be updated.
+- **Created dates.** Each artefact keeps when it was created as `created:` in `artefacts.yaml`.
+  - `adopt` sets it from git: the author date of the commit that first added its files, followed through
+    renames and archive moves. `new` sets it to now. `publish` fills it in if it's missing.
+  - `SCRIPT created <id>` shows it (and what git says). `SCRIPT created <id> 2025-03-01` (or a date and
+    time; with no zone it's UTC) sets it, for work older than its repo or brought in from elsewhere.
+    `--auto` recomputes it from git. Commit `artefacts.yaml`, then `publish --changed`: the record
+    updates with no new version.
+  - Records carry `created` beside `made` (when the current version's commit was made). Both are added
+    to older records on their next publish; `publish --all` backfills every one without a new version.
+- **The timeline** places each artefact by `created` (the **Created** toggle, the default), or by `made`
+  (**Last changed**); either falls back to `made`, then to when it was published. A link can pick it:
+  `?by=made`.
+  - **Calendar.** Behind the cards, as on a calendar: year, month, week and day lines in falling
+    strengths, alternate months shaded, and the year and month names along the top (or left) edge. Finer
+    lines and day numbers appear as you zoom in; the axis shows hours once a day is wide enough.
+  - **Cards.** Three layouts: the title **beside** the thumbnail (the default: short cards with room for
+    the whole title, so more rows fit), **below** it, or **pictures only** (the title and date in the
+    tooltip). The **Size** slider sets the thumbnail height (28 to 220px; 44 by default): smaller shows
+    more at once. Both are remembered per browser, and a
+    link can set them: `?lay=beside&size=56`.
+  - **Rows, then clusters.** Cards sit in rows either side of the axis, as many as fit the view's
+    height (or width, vertically) at the chosen size, spread to fill it. A card takes the free row nearest the axis,
+    the sides alternating, so close cards interleave. Only when every row is taken does a card join the
+    nearest cluster: a fanned stack with a count and its date span. With titles beside, a cluster also
+    lists its members' names (shortened) in the text area: as many as its height and width hold, in up
+    to three columns, then "+N more". Artefacts with the very same time
+    always share a cluster. Clicking a cluster that spans several days zooms in to spread it out,
+    animated (as are Fit and `+` `−`; the wheel and pinch follow the hand directly, and Reduce Motion turns the
+    animation off). A cluster whose members all fall on **one day** opens instead as a **popup grid** of
+    their thumbnails, over three quarters of the screen.
+  - **Breaks.** An empty stretch longer than a few cards is drawn as a marked, shortened break with its
+    length (for example "41 days"), so bursts of work stay readable.
+  - **Moving around.** Horizontal: scroll or pinch zooms around the pointer; drag, a sideways swipe or
+    Shift + scroll pans. Vertical flips the wheel, so scrolling moves through time as on any page: scroll
+    or drag pans; a sideways swipe, Shift + scroll or pinch zooms. `+`, `−`, `0` and the Fit button zoom
+    in both. **Today** (`T`) glides to now, marked by an accent line (the axis always runs to today, a
+    long gap before it shortened). **Day**, **Week** and **Month** (`D`, `W`, `M`) zoom so that one of
+    them fills the view, about the time in the middle. A drag never opens a card. Ticks run from minutes to years, and
+    the first one carries the full date.
+  - **Preview.** Clicking a card, on the timeline or in a day's grid, opens the artefact full page, with
+    ← → stepping through time (or through the grid) and a link to its versions.
+  - **Popups are history.** The grid and the preview are in the address (`?group=2026-11-03`,
+    `&open=<path>`), each a step in the browser's history. So **Back** or **Esc** closes only the top one:
+    the preview returns to its grid, and the grid to the timeline. Forward reopens them, and a link with them opens
+    them. A click outside the grid closes it too. Esc then leaves full screen.
+  - **Layout.** It uses the whole page: the heading shrinks to one line, and the timeline fills the
+    window's width and the rest of its height. The controls' help is in the ⓘ tooltip. Horizontal, vertical or
+    **isometric** (the toggle; remembered; `?dir=h|v|iso`), and a full-screen button.
+  - **Isometric.** The horizontal timeline is laid on the ground and seen from above at an angle, as in
+    the town's avenue of weeks. The calendar is painted on the ground, and time runs away down to the
+    right towards today. Each card stands up on its own plot, nearer ones in front, and a hovered card
+    comes to the front. Zoom, pan, Fit, Today, Day / Week / Month, clusters and the popups all work as in
+    horizontal.
+  - **Opens on the last month.** A fresh timeline opens at a one-month span, with today near its right
+    edge. If everything shown already fits in that space, it opens fitted. Fit takes you to the whole
+    range, and a link can open there: `?span=fit`.
+  - **Weeks by name.** Once a week is wide enough, the calendar names the weeks around today on its
+    third row: This week (shaded), Last week, 2 weeks ago … 12 weeks ago, and Next week.
+  - **Touch and small screens.** On a phone or tablet, pinching zooms the timeline, not the page.
+    Two fingers also pan as they move. One finger pans, and a flick keeps it moving as it slows down.
+    Below 900px wide, the view buttons show only their icons. The orientation, placing, tracks, card
+    layout and size settings fold behind a ⚙ button, which closes when you touch the timeline. Zoom
+    and Today / Day / Week / Month stay on one row, and the tags and track pills each scroll in a
+    single row. The timeline gets the rest of the height.
+  - **Installable.** The site can be installed as an app (Install app in Chrome or Edge; Add to Home
+    Screen on Android and iOS). It opens in its own window, with its own icon, at the site's root. The
+    manifest and icons are in `_viewer/`. `app.js` adds the links to them, so pages published before
+    this was added are installable too. There is no service worker and no version in the file
+    addresses. The worker serves `_viewer/` as `no-cache`, so every load checks with the server, and a
+    `viewer` update shows on the next reload in the browser and in the installed app alike. The
+    manifest is fetched with the sign-in's cookie, so installing works behind Cloudflare Access.
+  - **Tracks (swimlanes).** The ☰ Tracks toggle splits the timeline into a band per value of a
+    dimension: **Tags**, **Group**, **Group / project** or **Kind**. An artefact with several tags is in
+    each of their tracks, and an untagged one is in "(untagged)". Each track has its own name, colour and
+    axis. With few tracks each gets several rows; with many, one row each, and the view scrolls across.
+    Pills above the timeline list every value with its count, and they filter. With no pill on, every
+    track shows. With some on, only those tracks show. "Show all" clears them. A day's cluster in a track
+    opens that track's grid (`?group=2026-11-03@tags:plan`). Tracks are remembered. A link can choose
+    them: `?tracks=kind&only=PDF|Markdown`. Tracks work in all three orientations.
+- **Descriptions.** `SCRIPT describe <id> "text"` sets an artefact's description (`--clear` removes
+  it; with no text it shows it). The description is commentary on the artefact, kept as `description:` in
+  `artefacts.yaml` and folded to one line. The viewer shows it on grid cards, in the list, in the carousel and
+  preview captions, in the timeline's tooltips and popup grid, and under the title on the artefact's own page.
+  Search finds words in it. Commit, then `publish --changed`: a description change updates the record without a
+  new version, and the dry run says `would-describe`.
+- **Tags.** `SCRIPT tag <id> <tag>… [--remove]` tags an artefact (lowercase words: `wizard`, `ux`, `v2`).
+  `adopt --tag <tag>` tags what it adds. `SCRIPT --json tags` lists the tags in use. `status`, `urls`,
+  `check` and `publish --all|--changed` take `--tag <tag>` (repeat it to need all of them). A tag change
+  is in `artefacts.yaml`: commit it, then `publish --changed` updates the record (`retagged`) with no new
+  version. In the viewer, tags show on each artefact. A folder page has a bar of the tags below it, and
+  clicking one filters to it. Search takes `#tag` (that exact tag), and the search is kept in the
+  address (`…/_/?q=%23wizard`) so a filtered view can be shared as a link.
 - `SCRIPT open [id]` opens the viewer for this project (or one artefact). Every level of the layout has
   its own viewer at `<level>/_/`, from the target's root down to each artefact.
 
 ## 5. Sign-in and sharing
 
-- `SCRIPT signin [--ttl 30d]` opens a sign-in link for the whole target in the user's browser (a cookie
-  keeps them signed in until it expires).
+- **With Cloudflare Access** (`setup sso` done): just open the site on any device and sign in with the
+  emailed code; Access keeps the browser signed in for the session duration set on the application.
+  `SCRIPT signin` simply opens the site. To let someone else in for good, add their email to the Access
+  policy in the dashboard.
+- **Without it:** `SCRIPT signin [--ttl 30d]` opens a sign-in link for the whole target in the user's
+  browser (a cookie keeps them signed in until it expires). On another machine, the user prints one in their
+  own terminal (`signin --print`) and opens it there.
 - `SCRIPT --json share <id> [--ttl 7d]` makes a link to **one artefact** (its current page, its versions
-  and its viewer) that expires. Give the user the link and the expiry. Anyone holding it can read that
+  and its viewer) that expires. Behind Access, it's under `/_share/`, which Access lets through, and the
+  Worker serves only that artefact there. Give the user the link and the expiry. Anyone holding it can read that
   artefact until then, so only make one when asked, and suggest the shortest useful `--ttl`.
 - Every link is revoked at once by rotating the key: delete it from the keychain and run `setup access --yes`.
 
@@ -113,5 +407,12 @@ Setup is safe to repeat: every step checks first and only acts on what is missin
   `artefacts.yaml` or the user config (`~/.config/sdlc/artefacts.yaml`).
 - **Outward-facing setup actions need the user's yes every time**: creating a bucket, attaching a
   domain, adding a lock, and the smoke test.
-- A published URL needs a signed link. Don't describe it as public, never print a `signin` link, and
-  make `share` links only when asked.
+- A published URL needs a sign-in (Cloudflare Access) or a signed link. Don't describe it as public,
+  never print a `signin` link, and make `share` links only when asked.
+- **Publish only self-contained artefacts.** When `check` or the dry run reports errors, fix the page,
+  with `vendor` or by hand. Never get round a check: don't drop files from an artefact, edit a page's
+  references to hide them, or add an unpinned URL's version by guessing.
+- `vendor` changes the working tree only. Show the user the result (the dry run and `--preview`), and
+  commit the page with its `_deps/` before publishing. Pin versions and commits from records (git
+  history, a lockfile), never by guessing. It fetches from outside (fonts, the npm registry) only on a
+  real run, never on a dry run.

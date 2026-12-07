@@ -13,9 +13,23 @@ a static viewer at ``<node>/_/`` on every level of the layout.
     artefacts.py setup target --name N --backend cloudflare-r2 --bucket B --host H [--layout L]
     artefacts.py setup bucket|domain|access|retention|smoke [--yes]
     artefacts.py init [--project P] [--group G]  this repo: artefacts/ and artefacts.yaml
-    artefacts.py new ID [--feature NNN] [--kind md|html|pdf] [--title T]
-    artefacts.py status                          every artefact: committed? published? links?
+    artefacts.py new ID [--feature NNN] [--kind md|html|pdf | --template NAME] [--title T]
+    artefacts.py templates                       the page templates (page, slides, mockup-lofi, mockup-hifi)
+    artefacts.py restyle ID                      take the project's current house style into a template artefact
+    artefacts.py status [--tag T]                every artefact: committed? published? links?
     artefacts.py publish ID [--target T] [--dry-run]
+    artefacts.py publish --all|--changed [--tag T] [--dry-run]   one at a time; non-zero only on a real failure
+    artefacts.py publish --all|ID --dry-run --preview [--port N]   build a temp copy, serve it on localhost
+    artefacts.py adopt PATH… | --from-index FILE | --all-features [--tag T] [--dry-run]   pages where they live
+    artefacts.py urls [--tag T]                  every artefact's URL, by id and by repo path
+    artefacts.py tag ID TAG… [--remove]          tags: shown and searchable in the viewer (#tag)
+    artefacts.py tags                            every tag in use
+    artefacts.py describe ID [TEXT] [--clear]    commentary: shown with it in the viewer, searchable
+    artefacts.py created <id> [DATE] [--auto]    show or set when it was created (--auto: from git)
+    artefacts.py viewer [--target T] [--dry-run] update the target's viewer pages only
+    artefacts.py check [ID] [--no-load]          self-contained? (what leaves the artefact, loaded in Chrome too)
+    artefacts.py vendor PAGE|FOLDER… [--commit SHA] [--map OLD=NEW] [--npm REF=PKG@X.Y.Z[/FILE]]
+                 [--allow-large] [--refresh] [--no-load] [--dry-run]   copy what a page loads into _deps/, pinned
     artefacts.py versions ID                     the versions held in the bucket
     artefacts.py rollback ID COMMIT
     artefacts.py unpublish ID
@@ -35,6 +49,7 @@ import hashlib
 import json
 import mimetypes
 import os
+import posixpath
 import re
 import secrets
 import shutil
@@ -52,6 +67,8 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 VIEWER_SRC = HERE / "artefacts_viewer"
+TEMPLATES_SRC = HERE / "artefacts_templates"
+HOUSE_FILES = ("house.css", "house.js")
 DEFAULT_LAYOUT = "{group}/{project}/{id}"
 PLACEHOLDERS = {"group", "project", "id", "feature", "year"}
 ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -156,12 +173,40 @@ class Repo:
             return []
         return [json.loads(line) for line in self.log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
+    def tracked(self) -> dict[str, str]:
+        """Every committed path: "file", or "link" for a symlink (cached for this run)."""
+        if getattr(self, "_tracked", None) is None:
+            out = run("git", "-C", str(self.root), "ls-files", "-s", "-z").stdout
+            self._tracked = {}
+            for rec in out.split("\0"):
+                if "\t" in rec:
+                    head, path = rec.split("\t", 1)
+                    self._tracked[path] = "link" if head.startswith("120000") else "file"
+            self._dirs = {"/".join(p.split("/")[:i]) for p in self._tracked for i in range(1, p.count("/") + 1)}
+        return self._tracked
+
+    def tracked_dirs(self) -> set[str]:
+        self.tracked()
+        return self._dirs
+
+    def committed(self, rel: str) -> bool:
+        return rel in self.tracked() or rel in self.tracked_dirs()
+
+    readonly = False  # a preview: never touch the registry or the publish log
+
     def append_log(self, entry: dict) -> None:
+        if self.readonly:
+            return
         with self.log_path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry, sort_keys=True) + "\n")
 
 
+PREVIEW: dict | None = None  # set by preview(): every command publishes to this throwaway target instead
+
+
 def target_for(repo_cfg: dict | None, name: str | None) -> tuple[str, dict]:
+    if PREVIEW is not None:
+        return "preview", PREVIEW
     ucfg = load_yaml(user_config_path())
     targets = ucfg.get("targets") or {}
     name = name or (repo_cfg or {}).get("target") or ucfg.get("default")
@@ -242,6 +287,8 @@ def backend(tcfg: dict):
 def ctype(path: str) -> str:
     if path.endswith(".md"):
         return "text/markdown; charset=utf-8"
+    if path.endswith(".webmanifest"):
+        return "application/manifest+json; charset=utf-8"
     guess = mimetypes.guess_type(path)[0] or "application/octet-stream"
     return guess + ("; charset=utf-8" if guess.startswith("text/") or guess.endswith(("json", "javascript")) else "")
 
@@ -358,9 +405,18 @@ def node_key(path: str) -> str:
     return key(path, "_", "index.json")
 
 
-def viewer_version() -> str:
-    files = {p.name: p.read_bytes() for p in sorted(VIEWER_SRC.glob("*")) if p.is_file()}
-    return tree_hash(files)[:12] if files else "0"
+def app_head(root: str) -> str:
+    """The tags that make the viewer an installable web app (the viewer adds them too, to pages written
+    before they existed). No service worker and no version in the addresses: the worker serves _viewer/
+    as no-cache, so every load revalidates, and a viewer update shows on the next reload."""
+    v = f"{root}_viewer/"
+    return (f'<link rel="manifest" href="{v}manifest.webmanifest" crossorigin="use-credentials">'
+            f'<link rel="icon" href="{v}icon.svg" type="image/svg+xml">'
+            f'<link rel="apple-touch-icon" href="{v}apple-touch-icon.png">'
+            '<meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)">'
+            '<meta name="theme-color" content="#161614" media="(prefers-color-scheme: dark)">'
+            '<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">'
+            '<meta name="apple-mobile-web-app-title" content="Artefacts">')
 
 
 def stub_html(path: str, *, at_root_page: bool = False) -> bytes:
@@ -370,12 +426,11 @@ def stub_html(path: str, *, at_root_page: bool = False) -> bytes:
         root, index = "./", "_/index.json"
     else:
         root, index = "../" * (len([p for p in path.split("/") if p]) + 1), "index.json"  # segments + "_"
-    v = viewer_version()
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>Artefacts</title>'
-            f'<link rel="stylesheet" href="{root}_viewer/app.css?v={v}"></head>'
+            f'{app_head(root)}<link rel="stylesheet" href="{root}_viewer/app.css"></head>'
             f'<body><div id="app" data-root="{root}" data-path="{_esc(path)}" data-index="{index}"></div>'
-            f'<script src="{root}_viewer/app.js?v={v}"></script></body></html>\n').encode()
+            f'<script src="{root}_viewer/app.js"></script></body></html>\n').encode()
 
 
 def read_json(b, k: str) -> dict | None:
@@ -415,12 +470,1435 @@ def ensure_viewer(b) -> None:
     b.put("_viewer/version.json", json.dumps({"sha256": version, "at": now()}).encode(), "application/json")
 
 
+def viewer(target: str | None = None, dry_run: bool = False) -> dict:
+    """Bring a target's viewer (the shared `_viewer/` pages every index uses) up to this pack's version,
+    without publishing anything else. Publishing does this too; this is for a viewer-only change."""
+    tname, tcfg = target_for(None, target)
+    files = {p.name: p.read_bytes() for p in sorted(VIEWER_SRC.glob("*")) if p.is_file()}
+    version = tree_hash(files)
+    b = backend(tcfg)
+    current = (read_json(b, "_viewer/version.json") or {}).get("sha256")
+    out = {"target": tname, "files": sorted(files), "sha256": version, "was": current,
+           "url": (tcfg.get("base_url") or "").rstrip("/") + "/" if tcfg.get("base_url") else None}
+    if current == version:
+        return {**out, "action": "unchanged"}
+    if dry_run:
+        return {**out, "action": "would-update"}
+    ensure_viewer(b)
+    return {**out, "action": "updated"}
+
+
 def put_tree(b, prefix: str, files: dict[str, bytes]) -> None:
     for name, data in sorted(files.items()):
         b.put(key(prefix, name), data, ctype(name))
 
 
+# ----------------------------------------------------------------- pages in feature folders (adopted where they live)
+#
+# An adopted artefact is a page (or a folder of pages) that already lives in a feature folder,
+# changes/<NNN>-*/ or changes/000-ARCHIVED/<chunk>/<NNN>-*/. It is never copied. Its identity is the
+# feature's GitHub issue (the -iM- in the folder name) or else the feature's leading token, plus the
+# path inside the feature; `source:` is only where it was last seen. When the feature is archived or
+# renumbered, the page is found again (by that identity, else by following git's renames), its address
+# (so its URL and versions) stays the same, and the move is recorded.
+
+ARCHIVE = "000-ARCHIVED"
+ISSUE = re.compile(r"-i(\d+)(?=-|$)")
+HTML = (".html", ".htm")
+
+
+def feature_of(rel: str) -> dict | None:
+    """The feature folder a repo path is in: its folder, token (794, 599g), issue and the path inside it."""
+    parts = rel.split("/")
+    if len(parts) < 2 or parts[0] != "changes":
+        return None
+    i = 1
+    if parts[1] == ARCHIVE:
+        if len(parts) < 4:
+            return None
+        i = 3
+    name = parts[i]
+    token = name.split("-", 1)[0]
+    if not token[:1].isdigit() or token.startswith("000"):
+        return None  # 000-INDEX, 000-ARCHIVED and the like are not features
+    m = ISSUE.search(name)
+    return {"dir": "/".join(parts[:i + 1]), "name": name, "token": token,
+            "issue": int(m.group(1)) if m else None, "inner": "/".join(parts[i + 1:])}
+
+
+def feature_dirs(repo: "Repo") -> list[str]:
+    """Every feature folder git knows, current and archived (untracked strays don't count)."""
+    seen = []
+    for d in sorted(repo.tracked_dirs()):
+        f = feature_of(d)
+        if f and f["dir"] == d:
+            seen.append(d)
+    return seen
+
+
+def page_title(data: bytes, fallback: str) -> str:
+    """<title>, else the first <h1>, else the file name: the same rule as a repo's own artefacts index."""
+    import html as _html
+
+    text = data.decode("utf-8", "replace")
+    for pat in (r"<title[^>]*>(.*?)</title>", r"<h1[^>]*>(.*?)</h1>"):
+        m = re.search(pat, text, re.I | re.S)
+        if m:
+            t = " ".join(_html.unescape(re.sub(r"<[^>]+>", "", m.group(1))).split())
+            if t:
+                return t
+    return fallback
+
+
+REF = re.compile(r"""(?:src|href|poster|data)\s*=\s*["']([^"'#?]+)[^"']*["']|url\(\s*["']?([^"')#?]+)""", re.I)
+
+
+def page_refs(data: bytes) -> list[str]:
+    """The relative files a page or stylesheet points at (no schemes, no absolute paths, no anchors)."""
+    out = []
+    for m in REF.finditer(SCRIPT_BODY.sub(r"\1\2", data.decode("utf-8", "replace"))):
+        ref = (m.group(1) or m.group(2) or "").strip()
+        if not ref or ref.startswith(("/", "data:", "mailto:", "javascript:", "tel:")) or re.match(r"^[a-z][a-z0-9+.-]*:", ref, re.I):
+            continue
+        out.append(urllib.parse.unquote(ref))
+    return list(dict.fromkeys(out))
+
+
+def committed_path(repo: "Repo", rel: str, warn: list[str]) -> str | None:
+    """`rel` as a committed file in this repo, following a committed symlink only when its target is
+    committed in this repo too. None (with a warning) otherwise."""
+    tracked = repo.tracked()
+    if tracked.get(rel) == "file":
+        return rel
+    parts = rel.split("/")
+    for i in range(len(parts), 0, -1):
+        head = "/".join(parts[:i])
+        if tracked.get(head) == "link":
+            target = (repo.root / head).resolve()
+            try:
+                trel = target.relative_to(repo.root.resolve()).as_posix()
+            except ValueError:
+                warn.append(f"skipped {head}: a symlink to {target}, outside this repo")
+                return None
+            if trel not in tracked and trel not in repo.tracked_dirs():
+                warn.append(f"skipped {head}: a symlink to {trel}, which is not committed")
+                return None
+            return committed_path(repo, "/".join([trel, *parts[i:]]), warn)
+    return None
+
+
+def rewrite_refs(data: bytes, mapping: dict[str, str]) -> bytes:
+    """`data` with each mapped relative reference replaced (query and anchor kept)."""
+    def sub(m: re.Match) -> str:
+        g = 1 if m.group(1) is not None else 2
+        raw = m.group(g)
+        new = mapping.get(urllib.parse.unquote(raw.strip()))
+        if new is None:
+            return m.group(0)
+        s, e = m.start(g) - m.start(0), m.end(g) - m.start(0)
+        return m.group(0)[:s] + new + m.group(0)[e:]
+    return REF.sub(sub, data.decode("utf-8", "replace")).encode("utf-8")
+
+
+def unit_files(repo: "Repo", aid: str, art: dict, location: str, warn: list[str],
+               others: dict[str, str] | None = None, addr: str | None = None) -> tuple[dict[str, bytes], list[str]]:
+    """An adopted artefact's files (name inside the artefact → bytes) and the repo paths they came from.
+    `others` maps the locations of the other folder artefacts to their addresses: a page that links into
+    one gets a link to that artefact's published copy instead of its own copy of the files."""
+    others = {k: v for k, v in (others or {}).items() if k != location}
+    tracked = repo.tracked()
+    files: dict[str, bytes] = {}
+    used: list[str] = []
+    if art.get("unit") == "folder":
+        for rel in sorted(p for p in tracked if p.startswith(location + "/")):
+            name = rel[len(location) + 1:]
+            if tracked[rel] == "link":
+                real = committed_path(repo, rel, warn)
+                if real is None:
+                    continue
+                if real in repo.tracked_dirs():
+                    for sub in sorted(p for p in tracked if p.startswith(real + "/") and tracked[p] == "file"):
+                        files[f"{name}/{sub[len(real) + 1:]}"] = (repo.root / sub).read_bytes()
+                        used.append(sub)
+                    continue
+                rel = real
+            files[name] = (repo.root / rel).read_bytes()
+            used.append(rel)
+        for n in [n for n in files if n.lower().endswith(".md")]:  # notes, rendered beside themselves
+            page = n[:-3] + ".html"
+            if page not in files:
+                text = files[n].decode("utf-8", "replace")
+                m = re.search(r"^#\s+(.+)$", text, re.M)
+                files[page] = render_md(text, m.group(1).strip() if m else posixpath.basename(n))
+        if "index.html" not in files:
+            files["index.html"] = folder_index(art.get("title") or aid, files)
+    else:
+        page_dir = location.rsplit("/", 1)[0]
+        data = (repo.root / location).read_bytes()
+        files["index.html"] = data
+        used.append(location)
+        linked = set()
+        queue = [(location, "index.html")]
+        while queue:
+            at_rel, name_here = queue.pop()
+            body = files[name_here]
+            base = at_rel.rsplit("/", 1)[0]
+            mapping = {}
+            # paths a script names (fetched when the page runs): a file, or every file in a folder
+            named = [ref for kind, ref in refs_in(name_here, body) if kind == "script"]
+            if name_here.lower().endswith((".js", ".mjs", *HTML)):
+                text = body.decode("utf-8", "replace")
+                scripts = text if name_here.lower().endswith((".js", ".mjs")) else "\n".join(SCRIPT.findall(text))
+                named += [lit for _q, lit in LOOSE.findall(scripts)]
+            is_js = name_here.lower().endswith((".js", ".mjs"))
+            for ref in named:
+                if _external(ref) or ref.startswith("/"):
+                    continue
+                target = posixpath.normpath(posixpath.join(page_dir, _bare(ref)))
+                if is_js:  # an import resolves from the module's own folder
+                    own = posixpath.normpath(posixpath.join(base, _bare(ref)))
+                    if own in tracked or any(q.startswith(own + "/") for q in tracked):
+                        target = own
+                if not target.startswith(page_dir + "/"):
+                    continue
+                for rel in [target] if target in tracked else sorted(
+                        q for q in tracked if q.startswith(target + "/") and tracked[q] == "file"):
+                    name = rel[len(page_dir) + 1:]
+                    if name not in files:
+                        real = committed_path(repo, rel, warn)
+                        if real is not None:
+                            files[name] = (repo.root / real).read_bytes()
+                            used.append(real)
+                            if name.lower().endswith(".css") or (name.lower().endswith((".js", ".mjs"))
+                                                                  and not _bundle(name)):
+                                queue.append((rel, name))  # its own imports come too (a stylesheet's
+                                # url()s always: they are paths even in a vendored copy under _deps/)
+                            elif name.lower().endswith((".js", ".mjs")) and "/npm/" in rel:
+                                queue.append((rel, name))  # a copied-in npm module: follow its imports
+            for ref in page_refs(body):
+                target = os.path.normpath(f"{base}/{ref}")
+                owner = next((loc for loc in others if target == loc or target.startswith(loc + "/")), None)
+                if owner and addr:
+                    inner = target[len(owner) + 1:] if target != owner else ""
+                    here = f"{addr}/{name_here}".rsplit("/", 1)[0]
+                    mapping[ref] = os.path.relpath(f"{others[owner]}/{inner}".rstrip("/"), here) + ("" if inner else "/")
+                    linked.add(owner)
+                    continue
+                if not (target + "/").startswith(page_dir + "/"):
+                    continue  # outside its folder: `check` reports it
+                name = target[len(page_dir) + 1:]
+                if name in files or target == location:
+                    continue
+                real = committed_path(repo, target, warn)
+                if real is None:
+                    continue  # not committed: `check` reports it as missing
+                files[name] = (repo.root / real).read_bytes()
+                used.append(real)
+                if name.endswith((".css", ".html", ".htm", ".js", ".mjs")):
+                    queue.append((target, name))
+            if mapping:
+                files[name_here] = rewrite_refs(body, mapping)
+        if linked:
+            warn.append("links into other artefacts point at their published copies: " + ", ".join(sorted(linked)))
+    return files, used
+
+
+def fetched_too(repo: "Repo", files: dict[str, bytes], used: list[str], location: str, warn: list[str],
+                addr: str) -> None:
+    """A file artefact also takes the committed files beside it that its page fetches when it loads
+    (paths a script builds, which no markup names). Needs Chrome; without it, nothing is added."""
+    page_dir = location.rsplit("/", 1)[0]
+    for _round in range(3):
+        seen = loaded_requests(files, addr)
+        added = False
+        for urls in (seen or {}).values():
+            for u in urls:
+                if _external(u):
+                    continue
+                path = posixpath.normpath(_bare(u))
+                if not path.startswith(f"/{addr}/"):
+                    continue
+                name = path[len(addr) + 2:]
+                if name in files:
+                    continue
+                real = committed_path(repo, f"{page_dir}/{name}", warn)
+                if real is not None:
+                    files[name] = (repo.root / real).read_bytes()
+                    used.append(real)
+                    added = True
+        if not added:
+            return
+
+
+def natural(s: str) -> list:
+    """A sort key that puts v2 before v10."""
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", s)]
+
+
+def folder_index(title: str, files: dict[str, bytes]) -> bytes:
+    """The entry for a folder artefact with no index.html of its own: every page in it, grouped by
+    subfolder (each round of a study), in natural order, each with its title."""
+    pages = sorted((n for n in files if n.lower().endswith(HTML)), key=natural)
+    groups: dict[str, list[str]] = {}
+    for n in pages:
+        groups.setdefault(posixpath.dirname(n), []).append(n)
+    parts = [f"<h1>{_esc(title)}</h1>"]
+    for folder in sorted(groups, key=natural):
+        items = "".join(
+            f'<li><a href="{urllib.parse.quote(n)}">{_esc(page_title(files[n], posixpath.basename(n)))}</a>'
+            f' <small style="color:#888">{_esc(n)}</small></li>' for n in groups[folder])
+        parts.append((f"<h2>{_esc(folder)}</h2>" if folder else "") + f"<ul>{items}</ul>")
+    return PAGE.format(title=_esc(title), body="".join(parts)).encode()
+
+
+def follow_renames(repo: "Repo", old: str) -> str | None:
+    """Where git's history says `old` (a file or a folder) went, following every rename in order."""
+    log = run("git", "-C", str(repo.root), "log", "-M", "--diff-filter=R", "--name-status", "--format=",
+              "--reverse", "--", "changes", check=False).stdout
+    cur, moved = old, False
+    for line in log.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 3 or not parts[0].startswith("R"):
+            continue
+        a, b = parts[1], parts[2]
+        if a == cur:
+            cur, moved = b, True
+        elif a.startswith(cur + "/") and b.endswith(a[len(cur):]):
+            cur, moved = b[:len(b) - len(a) + len(cur)], True
+    return cur if moved else None
+
+
+def locate(repo: "Repo", aid: str, art: dict) -> str:
+    """Where an artefact's files are now, as a repo path."""
+    if "path" not in art:
+        return art.get("source", f"artefacts/{aid}")
+    src = art.get("source")
+    if src and repo.committed(src):
+        return src
+    hits = []
+    for d in feature_dirs(repo):
+        f = feature_of(d + "/x")
+        same = (f["issue"] == art["issue"]) if art.get("issue") else (f["token"] == str(art.get("feature")))
+        if same and repo.committed(f"{d}/{art['path']}"):
+            hits.append(f"{d}/{art['path']}")
+    if len(hits) > 1:
+        raise Fail(f"{aid}: {art['path']} is in more than one feature folder ({', '.join(hits)}) — "
+                   f"say which with `source:` in artefacts.yaml")
+    if hits:
+        return hits[0]
+    moved = follow_renames(repo, src) if src else None
+    if moved and repo.committed(moved):
+        return moved
+    raise Fail(f"{aid}: can't find {art['path']} (last seen at {src}) in any feature folder, or in git's renames")
+
+
+def relocated(art: dict, location: str) -> bool:
+    """Record a new location in the entry (identity kept). True when something changed."""
+    if art.get("source") == location:
+        return False
+    art["source"] = location
+    f = feature_of(location)
+    if f and "path" in art:
+        art["path"] = f["inner"]
+    return True
+
+
+def discover(repo: "Repo") -> list[dict]:
+    """Every committed page in every feature folder, grouped into artefacts: a folder of pages (one
+    holding index.html, or more than one page) is one artefact; any other page is one, with the
+    files it links to beside it."""
+    tracked = repo.tracked()
+    units: dict[str, dict] = {}
+    for rel in sorted(p for p, kind in tracked.items() if kind == "file" and p.endswith(HTML)):
+        f = feature_of(rel)
+        if not f or not f["inner"] or "_deps" in rel.split("/"):
+            continue
+        inner = f["inner"].split("/")
+        unit, kind = rel, "file"
+        for depth in range(1, len(inner)):  # the outermost folder below the feature that holds a set of pages
+            folder = f"{f['dir']}/{'/'.join(inner[:depth])}"
+            pages = [p for p in tracked if p.startswith(folder + "/") and "/" not in p[len(folder) + 1:]
+                     and p.endswith(HTML) and tracked[p] == "file"]
+            if f"{folder}/index.html" in tracked or len(pages) > 1:
+                unit, kind = folder, "folder"
+                break
+        if unit not in units:
+            ff = feature_of(unit)
+            units[unit] = {"location": unit, "unit": kind, "feature": ff["token"], "issue": ff["issue"],
+                           "path": ff["inner"]}
+    return list(units.values())
+
+
+def adopt(repo: Repo, paths: list[str], from_index: str | None, all_features: bool, dry_run: bool,
+          tags: list[str] | None = None) -> dict:
+    """Register pages where they live (no copy, no starter). Safe to repeat: known pages are left
+    alone, moved ones get their new location."""
+    cfg = repo.config()
+    arts = cfg["artefacts"]
+    found = {u["location"]: u for u in discover(repo)}
+    by_page: dict[str, str] = {}
+    for loc, u in found.items():
+        if u["unit"] == "folder":
+            for p in repo.tracked():
+                if p.startswith(loc + "/") and p.endswith(HTML):
+                    by_page[p] = loc
+        else:
+            by_page[loc] = loc
+    wanted: list[str] = []
+    unknown: list[str] = []
+    asked = list(paths)
+    if from_index:
+        text = (repo.root / from_index).read_text(encoding="utf-8")
+        base = os.path.dirname(from_index)
+        for target in re.findall(r"\]\(\s*<?([^)\s>]+\.html?)", text) + re.findall(r"href=[\"']([^\"'#?]+\.html?)", text):
+            asked.append(os.path.normpath(os.path.join(base, urllib.parse.unquote(target))))
+        text = re.sub(r"\[[^\]]*\]\([^)]*\)|<a\b[^>]*>.*?</a>", " ", text, flags=re.S)  # links counted once, by target
+        asked += re.findall(r"[\w.\-/]+\.html?", text)
+    for p in asked:
+        p = p.strip().lstrip("./").rstrip("/")
+        hit = next((c for c in (p, f"changes/{p}") if c in found), None) or \
+            next((c for c in (p, f"changes/{p}") if c in by_page), None)
+        if hit:
+            wanted.append(by_page.get(hit, hit) if hit not in found else hit)
+            continue
+        folder = next((c for c in (p, f"changes/{p}") if c in repo.tracked_dirs()), None)
+        f = feature_of(folder) if folder else None
+        if folder and f and f["inner"] and any(
+                q.startswith(folder + "/") and q.lower().endswith((*HTML, ".md")) for q in repo.tracked()):
+            # a folder named outright is one artefact, its pages in subfolders (the rounds of a study) included
+            found[folder] = {"location": folder, "unit": "folder", "feature": f["token"], "issue": f["issue"],
+                             "path": f["inner"]}
+            wanted.append(folder)
+        else:
+            unknown.append(p)
+    if all_features:
+        wanted += list(found)
+    known: dict[str, str] = {}
+    moved = []
+    for aid, art in arts.items():
+        if "path" not in art:
+            continue
+        try:
+            loc = locate(repo, aid, art)
+        except Fail:
+            continue
+        if relocated(art, loc):
+            moved.append(aid)
+        known[loc] = aid
+    added = []
+    folders = {loc for loc, aid in known.items() if arts[aid].get("unit") == "folder"} | \
+              {loc for loc in wanted if found[loc]["unit"] == "folder"}
+    for loc in dict.fromkeys(wanted):
+        if loc in known or any(loc.startswith(fd + "/") for fd in folders):
+            continue  # registered already, or inside a folder artefact
+        u = found[loc]
+        anchor = f"i{u['issue']}" if u["issue"] else u["feature"].lower()
+        stem = re.sub(r"\.html?$", "", u["path"])
+        if stem.lower().startswith("artefacts/"):
+            stem = stem[len("artefacts/"):]  # changes/NNN-*/artefacts/<name>/: the convention, not part of the name
+        if stem.lower().startswith(u["feature"].lower() + "."):
+            stem = stem[len(u["feature"]) + 1:]  # 782.03-WIZARD-MOCKUP → 03-WIZARD-MOCKUP
+        aid = slug(f"{anchor}-{stem}")[:90].strip("-")
+        base, n = aid, 2
+        while aid in arts:
+            aid, n = f"{base}-{n}", n + 1
+        main = loc if u["unit"] == "file" else (f"{loc}/index.html" if (repo.root / loc / "index.html").exists() else None)
+        title = page_title((repo.root / main).read_bytes(), Path(loc).name) if main else Path(loc).name
+        entry = {"title": title, "kind": "html", "unit": u["unit"], "feature": u["feature"], "path": u["path"],
+                 "source": loc}
+        if u["issue"]:
+            entry["issue"] = u["issue"]
+        if tags:
+            entry["tags"] = norm_tags(tags)
+        when = first_commit_date(repo.root, loc)
+        if when:
+            entry["created"] = when
+        arts[aid] = entry
+        known[loc] = aid
+        added.append({"id": aid, "source": loc, "unit": u["unit"], "title": title})
+    if not dry_run and (added or moved):
+        save_yaml(repo.config_path, cfg)
+    return {"added": added, "moved": moved, "known": len(known) - len(added), "not_found": unknown,
+            **({"dry_run": True} if dry_run else {})}
+
+
+# ----------------------------------------------------------------- tags
+#
+# Tags are words on an artefact (`tags: [wizard, ux]` in artefacts.yaml): the viewer shows them and
+# searches by them (#wizard), and the commands take --tag to pick artefacts. A tag change publishes no
+# new version: the next publish only updates the artefact's record and its folder pages.
+
+TAGWORD = re.compile(r"^[a-z0-9][a-z0-9._-]{0,39}$")
+
+
+def norm_tags(words) -> list[str]:
+    out = []
+    for w in words or []:
+        t = str(w).strip().lower().lstrip("#")
+        if not TAGWORD.match(t):
+            raise Fail(f"tag {w!r}: use lowercase letters, digits, '.', '_' or '-' (up to 40), like 'wizard' or 'v2'")
+        if t not in out:
+            out.append(t)
+    return sorted(out)
+
+
+def tags_of(art: dict) -> list[str]:
+    return sorted(art.get("tags") or [])
+
+
+def has_tags(art: dict, wanted: list[str] | None) -> bool:
+    """Every wanted tag is on the artefact (no wanted tags: every artefact)."""
+    return not wanted or set(norm_tags(wanted)) <= set(tags_of(art))
+
+
+def describe_of(art: dict) -> str:
+    """An artefact's description: commentary on it, kept in artefacts.yaml and shown with it in the viewer."""
+    return " ".join(str(art.get("description") or "").split())
+
+
+def set_description(meta: dict, desc: str) -> None:
+    if desc:
+        meta["description"] = desc
+    else:
+        meta.pop("description", None)
+
+
+def describe(repo: Repo, aid: str, text: str | None = None, clear: bool = False) -> dict:
+    """Show, set or clear (--clear) an artefact's description."""
+    cfg = repo.config()
+    if aid not in cfg["artefacts"]:
+        repo.artefact(aid)  # the "no artefact" error
+    art = cfg["artefacts"][aid]
+    if text is None and not clear:
+        return {"id": aid, "description": describe_of(art)}
+    desc = "" if clear else " ".join(text.split())
+    if desc:
+        art["description"] = desc
+    else:
+        art.pop("description", None)
+    save_yaml(repo.config_path, cfg)
+    return {"id": aid, "description": desc, "next": "commit artefacts.yaml, then publish --changed to show it"}
+
+
+def tag(repo: Repo, aid: str, add: list[str], remove: bool = False) -> dict:
+    """Add tags to an artefact, or remove them (--remove)."""
+    cfg = repo.config()
+    if aid not in cfg["artefacts"]:
+        repo.artefact(aid)  # the "no artefact" error
+    art = cfg["artefacts"][aid]
+    words = norm_tags(add)
+    now_tags = sorted(set(tags_of(art)) - set(words)) if remove else norm_tags(tags_of(art) + words)
+    if now_tags:
+        art["tags"] = now_tags
+    else:
+        art.pop("tags", None)
+    save_yaml(repo.config_path, cfg)
+    return {"id": aid, "tags": now_tags, "next": "commit artefacts.yaml, then publish --changed to show it"}
+
+
+def tag_list(repo: Repo) -> dict:
+    """Every tag in use, with its artefacts."""
+    out: dict[str, list[str]] = {}
+    for aid, art in repo.config()["artefacts"].items():
+        for t in tags_of(art):
+            out.setdefault(t, []).append(aid)
+    return {"tags": dict(sorted(out.items()))}
+
+
 # ----------------------------------------------------------------- operations
+
+
+# ----------------------------------------------------------------- self-contained pages
+#
+# An artefact is self-contained. Anything of ours it depends on (stylesheets, scripts, icons, our own
+# libraries) is a snapshot copied into it, not a reference. It may load a pinned third-party URL (a CDN
+# address with an exact version), with a warning. Anything else it loads from outside itself is an
+# error: `check` finds them (in the markup, and by loading the page in headless Chrome, which catches
+# what scripts fetch), `publish` refuses them, and `vendor` copies our files in from their repo at a
+# pinned commit and rewrites the references.
+
+TAG = re.compile(r"""<([a-zA-Z][\w-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>""")
+ATTR = re.compile(r"""([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+CSSREF = re.compile(r"""url\(\s*["']?([^"')]+?)["']?\s*\)|@import\s+["']([^"']+)["']""", re.I)
+JSLIT = re.compile(r"""(["'`])((?:https?:)?//[^"'`\s]+|\.{0,2}/[^"'`\s]+)\1""")
+SCRIPT = re.compile(r"<script\b(?![^>]*\bsrc\s*=)[^>]*>(.*?)</script>", re.I | re.S)
+SCRIPT_BODY = re.compile(r"(<script\b[^>]*>).*?(</script>)", re.I | re.S)
+STYLE = re.compile(r"<style\b[^>]*>(.*?)</style>", re.I | re.S)
+NAV_RELS = {"canonical", "alternate", "next", "prev", "author", "help", "license", "bookmark",
+            "preconnect", "dns-prefetch"}  # hints and links, not loads
+NAMESPACE = re.compile(r"^(?:https?:)?//www\.w3\.org/", re.I)  # xmlns and createElementNS strings, never fetched
+LOOSE = re.compile(r"""(["'`])([\w@.-]+(?:/[\w@.-]*)+)\1""")  # 'shots/' or 'a/b.png' in a script
+PINNED = re.compile(r"@v?\d+\.\d+\.\d+|/v?\d+\.\d+\.\d+(?:[/-]|$)|[?&]v(?:ersion)?=\d+\.\d+\.\d+")
+SKIP = re.compile(r"^(?:#|data:|blob:|mailto:|tel:|javascript:|about:)|\$\{|\{\{", re.I)
+
+
+def refs_in(name: str, data: bytes) -> list[tuple[str, str]]:
+    """(kind, ref) for each reference in a page, stylesheet or script. kind: "dep" (loaded with the
+    page), "nav" (a link the reader may follow) or "script" (a path a script mentions; it may fetch it)."""
+    text = data.decode("utf-8", "replace")
+    low = name.lower()
+    out: list[tuple[str, str]] = []
+    if low.endswith((*HTML, ".svg")):
+        markup = SCRIPT_BODY.sub(r"\1\2", text)  # script text is code, not markup: removed before any markup scan
+        for m in TAG.finditer(markup):
+            tag = m.group(1).lower()
+            attrs = {k.lower(): (a if a else b) for k, a, b in ATTR.findall(m.group(2))}
+            rels = set(attrs.get("rel", "").lower().split())
+            nav = tag in ("a", "area", "form") or (tag == "link" and bool(rels & NAV_RELS))
+            for k in ("src", "href", "poster", "data", "action", "xlink:href"):
+                if attrs.get(k):
+                    out.append(("nav" if nav else "dep", attrs[k].strip()))
+            for part in (attrs.get("srcset") or "").split(","):
+                if part.strip():
+                    out.append(("dep", part.strip().split()[0]))
+            if attrs.get("style"):
+                out += [("dep", a or b) for a, b in CSSREF.findall(attrs["style"])]
+        for body in STYLE.findall(markup):
+            out += [("dep", a or b) for a, b in CSSREF.findall(body)]
+        for body in SCRIPT.findall(text):
+            out += [("script", lit) for _q, lit in JSLIT.findall(body)]
+    elif low.endswith(".css"):
+        out += [("dep", a or b) for a, b in CSSREF.findall(text)]
+    elif low.endswith((".js", ".mjs")):
+        out += [("script", lit) for _q, lit in JSLIT.findall(text)]
+    seen, refs = set(), []
+    for kind, ref in out:
+        ref = ref.strip()
+        if ref and not SKIP.search(ref) and (kind, ref) not in seen:
+            seen.add((kind, ref))
+            refs.append((kind, ref))
+    return refs
+
+
+def _bare(ref: str) -> str:
+    return urllib.parse.unquote(re.split(r"[?#]", ref, 1)[0])
+
+
+def _external(ref: str) -> bool:
+    return ref.startswith("//") or bool(re.match(r"^[a-z][a-z0-9+.-]*:", ref, re.I))
+
+
+def _has(files: dict[str, bytes], inner: str) -> bool:
+    inner = inner.strip("/")
+    return (inner in files or f"{inner}/index.html" in files or (not inner and "index.html" in files)
+            or any(n.startswith(inner + "/") for n in files))
+
+
+def classify(kind: str, ref: str, where: str, addr: str, files: dict[str, bytes],
+             others: dict[str, str], runtime: bool = False) -> tuple[str, str] | None:
+    """("error" | "warning", why) for one reference, or None when it is fine. `where` is the folder
+    (inside the artefact) the reference is resolved from; `others` maps other artefacts' addresses to ids."""
+    if _external(ref):
+        if kind == "nav" or not ref.lower().startswith(("http:", "https:", "//")) or NAMESPACE.search(ref):
+            return None
+        if kind == "script" and not runtime:
+            return None  # a URL in a script counts only if the page, loaded, really asks for it
+        if PINNED.search(ref):
+            return "warning", "third-party, pinned (it loads from outside the artefact)"
+        return "error", "an outside URL with no exact version: pin it (name@1.2.3) or copy it in"
+    bare = _bare(ref)
+    full = posixpath.normpath(bare if bare.startswith("/") else posixpath.join("/", addr, where, bare))
+    me = "/" + addr
+    if full == me or full.startswith(me + "/"):
+        inner = full[len(me):].strip("/")
+        if _has(files, inner):
+            return None
+        if kind == "nav":
+            return "warning", "links to a file the artefact doesn't have"
+        if kind == "script" and not runtime:
+            return None if bare.endswith("/") else ("warning", "a script mentions a file the artefact doesn't have")
+        return "error", "missing from the artefact" + (" (fetched when the page loads)" if runtime else "")
+    other = next((oid for oaddr, oid in others.items() if full == "/" + oaddr or full.startswith(f"/{oaddr}/")), None)
+    if other:
+        return None if kind == "nav" else ("warning", f"loads from artefact {other}'s published copy")
+    if kind == "nav":
+        return "warning", "a link that leaves the artefact (broken once published)"
+    if kind == "script" and not runtime:
+        return "warning", "a script mentions a path outside the artefact (the page load check decides)"
+    return "error", ("fetched when the page loads, from " if runtime else "") + \
+        "outside the artefact: make it self-contained first (artefacts.py vendor)"
+
+
+def _quiet_server(folder: Path):
+    import http.server
+    import threading
+
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(folder), **k)
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def page_requests(folder: Path, pages: list[str]) -> dict[str, list[str]] | None:
+    """Load each page (a path under `folder`) in headless Chrome, served from `folder` on localhost, and
+    return what each page asked for: its own requests only, from the net log, as absolute URLs (local
+    ones as /paths). Outside hosts don't resolve, so nothing leaves the machine. None without Chrome."""
+    chrome = find_chrome()
+    if not chrome or os.environ.get("SDLC_ARTEFACTS_RUNTIME") == "0":
+        return None
+    srv = _quiet_server(folder)
+    origin = f"http://127.0.0.1:{srv.server_address[1]}"
+    out: dict[str, list[str]] = {}
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            for i, page in enumerate(pages):
+                log = Path(tmp) / f"net{i}.json"
+                url = f"{origin}/{urllib.parse.quote(page)}"
+                try:
+                    subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-first-run",
+                                    "--disable-background-networking", "--disable-component-update",
+                                    "--disable-sync", "--no-default-browser-check",
+                                    "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+                                    f"--user-data-dir={tmp}/profile", f"--log-net-log={log}",
+                                    "--virtual-time-budget=4000", "--dump-dom", url],
+                                   capture_output=True, timeout=90)
+                except (OSError, subprocess.TimeoutExpired):
+                    continue
+                try:
+                    events = json.loads(log.read_text(encoding="utf-8", errors="replace")).get("events", [])
+                except (OSError, ValueError):
+                    continue
+                got = []
+                for e in events:
+                    prm = e.get("params") or {}
+                    u = prm.get("url")
+                    if u and prm.get("initiator") == origin and u != url:
+                        u = u[len(origin):] if u.startswith(origin) else u
+                        if u not in got and u != "/favicon.ico":
+                            got.append(u)
+                out[page] = got
+    finally:
+        srv.shutdown()
+    return out
+
+
+_LOADS: dict[tuple[str, str], dict | None] = {}
+
+
+def loaded_requests(files: dict[str, bytes], addr: str, site: Path | None = None,
+                    pages: list[str] | None = None) -> dict[str, list[str]] | None:
+    """page_requests for an artefact's files served at its address (remembered for this run)."""
+    k = (addr, tree_hash(files))
+    if k not in _LOADS:
+        pages = pages or sorted(n for n in files if n.lower().endswith(HTML))
+        with tempfile.TemporaryDirectory() as tmp:
+            if site is None:
+                site = Path(tmp)
+                for name, data in files.items():
+                    dest = site / addr / name
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(data)
+            _LOADS[k] = page_requests(site, [f"{addr}/{p}" for p in pages[:12]])
+    return _LOADS[k]
+
+
+def check_files(files: dict[str, bytes], addr: str, others: dict[str, str] | None = None,
+                runtime: bool = True) -> dict:
+    """Is this artefact self-contained? {"errors": [...], "warnings": [...], "runtime": bool}:
+    every reference in its pages, stylesheets and scripts, then (with Chrome) every request its pages
+    make when loaded."""
+    others = {k: v for k, v in (others or {}).items() if k != addr}
+    errors, warnings = [], []
+
+    def note(level_why, name, ref):
+        if level_why:
+            level, why = level_why
+            line = f"{name}: {ref} — {why}"
+            target = errors if level == "error" else warnings
+            if line not in target:
+                target.append(line)
+
+    pages = sorted(n for n in files if n.lower().endswith(HTML))
+    for name, data in sorted(files.items()):
+        bytes_say = ext_disagrees(name, data)
+        if bytes_say:
+            warnings.append(f"{name}: its bytes are a {bytes_say} file, so it would be served with the wrong "
+                            f"content type; rename it (re-vendor names fetched files from their bytes)")
+        if not name.lower().endswith((*HTML, ".css", ".svg", ".js", ".mjs")):
+            continue
+        here = posixpath.dirname(name)
+        for kind, ref in refs_in(name, data):
+            # a script's paths resolve against the page that runs it: take the first page in its folder
+            where = here
+            if kind == "script" and name.lower().endswith((".js", ".mjs")):
+                # an import resolves from the module's own folder; a fetch from the page that runs it
+                if classify(kind, ref, here, addr, files, others) is None:
+                    continue
+                where = posixpath.dirname(next((p for p in pages if posixpath.dirname(p) == here), pages[0] if pages else name))
+            note(classify(kind, ref, where, addr, files, others), name, ref)
+    loaded = False
+    if runtime and pages:
+        with tempfile.TemporaryDirectory() as tmp:
+            site = Path(tmp)
+            for name, data in files.items():
+                dest = site / addr / name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(data)
+            seen = loaded_requests(files, addr, site, pages)
+        if seen is not None:
+            loaded = True
+            for page, urls in seen.items():
+                name = page[len(addr) + 1:]
+                for u in urls:
+                    shown = u if _external(u) else posixpath.relpath(_bare(u), posixpath.dirname("/" + page))
+                    note(classify("dep", u, "", addr, files, others, runtime=True), name, shown)
+    return {"errors": errors, "warnings": warnings, "runtime": loaded}
+
+
+def all_addresses(repo: Repo, cfg: dict, tcfg: dict | None) -> dict[str, str]:
+    """Every artefact's address → its id (links into another artefact are allowed)."""
+    out = {}
+    for oid, o in (cfg.get("artefacts") or {}).items():
+        try:
+            out[address_of(repo, cfg, o, oid, tcfg)] = oid
+        except Fail:
+            continue
+    return out
+
+
+def check(repo: Repo, aid: str | None, target: str | None = None, runtime: bool = True,
+          tag_filter: list[str] | None = None) -> dict:
+    """`check ID`, `check PATH` or `check` (every artefact): self-contained or not, without publishing anything.
+    Read-only, and it needs no setup: with no artefacts.yaml only a PATH can be checked, and with no target
+    links to other artefacts aren't resolved (they're reported like any other link out of the page)."""
+    notes = []
+    try:
+        cfg = repo.config()
+    except Fail:
+        cfg = None
+    try:
+        _t, tcfg = target_for(cfg, target)
+    except Fail:
+        if target:
+            raise
+        tcfg = None
+        notes.append("no target set up: links to other artefacts aren't resolved")
+    arts = (cfg or {}).get("artefacts") or {}
+    adhoc = {}
+    if aid and aid not in arts:  # a page or folder that isn't registered: check it where it is
+        rel = aid.rstrip("/")
+        if not (repo.root / rel).exists():
+            raise Fail(f"{aid!r} is neither an artefact in {repo.config_path} nor a path in this repo"
+                       if cfg else f"{aid!r} is not a path in this repo (and there's no {repo.config_path} yet)")
+        p = repo.root / rel
+        adhoc[rel] = ({"path": p.name, "source": rel, "unit": "file"} if p.is_file() and p.suffix in (".html", ".htm")
+                      else {"source": rel})
+    elif not aid and cfg is None:
+        raise Fail(f"no {repo.config_path} yet: name a page or folder to check (`check changes/123-x/page.html`), "
+                   f"or register pages with `adopt` first")
+    known = all_addresses(repo, cfg, tcfg) if cfg and tcfg else {}
+    rows, bad = [], 0
+    ids = [aid] if aid else [k for k, v in arts.items() if has_tags(v, tag_filter)]
+    for oid in ids:
+        o = adhoc.get(oid.rstrip("/")) or repo.artefact(oid)
+        try:
+            src = repo.root / locate(repo, oid, o)
+            files, _c, _k, _m, warn = version_files(repo, oid, o, src, cfg, tcfg)
+            addr = (address_of(repo, cfg, o, oid, tcfg) if cfg and tcfg and oid in arts
+                    else "check/" + re.sub(r"[^a-z0-9]+", "-", oid.lower()).strip("-"))
+            res = check_files(files, addr, known, runtime)
+        except Fail as exc:
+            bad += 1
+            rows.append({"id": oid, "result": "failed", "error": str(exc).splitlines()[0]})
+            continue
+        bad += bool(res["errors"])
+        rows.append({"id": oid, "result": "not self-contained" if res["errors"] else "ok",
+                     **({"errors": res["errors"]} if res["errors"] else {}),
+                     **({"warnings": warn + res["warnings"]} if warn or res["warnings"] else {}),
+                     "page_load_checked": res["runtime"]})
+    return {"artefacts": rows, "not_ok": bad, **({"notes": notes} if notes else {}),
+            **({"ok": False, "failed": bad} if bad else {})}
+
+
+# ----------------------------------------------------------------- vendor: make a page self-contained
+
+
+def _repo_of(root: Path, rel: str) -> Path:
+    """The git repo a workspace path belongs to: the nearest folder above it (that exists) holding .git."""
+    p = root / rel
+    while True:
+        if (p / ".git").exists():
+            return p
+        if p == root or p.parent == p:
+            return root
+        p = p.parent
+
+
+WEB_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+WEB_EXT = {"text/css": ".css", "font/woff2": ".woff2", "font/woff": ".woff", "font/ttf": ".ttf",
+           "image/svg+xml": ".svg", "image/png": ".png", "text/javascript": ".js", "application/javascript": ".js"}
+
+
+def _absurl(ref: str) -> str:
+    import html as _html
+    ref = _html.unescape(ref.strip())
+    return "https:" + ref if ref.startswith("//") else ref
+
+
+def _vendorable(ref: str) -> bool:
+    """An outside URL a page loads that can't be pinned to a version (Google Fonts): copy it in."""
+    return ref.lower().startswith(("http:", "https:", "//")) and not NAMESPACE.search(ref) and not PINNED.search(ref)
+
+
+def _same_url(a: str, b: str) -> bool:
+    ua, ub = urllib.parse.urlsplit(_absurl(a)), urllib.parse.urlsplit(_absurl(b))
+    return (ua.netloc, ua.path) == (ub.netloc, ub.path)
+
+
+def fetch_url(url: str) -> tuple[bytes, str]:
+    """An outside file and its content type (a browser's user agent, so font services send woff2)."""
+    req = urllib.request.Request(url, headers={"User-Agent": WEB_UA})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return resp.read(), resp.headers.get_content_type()
+
+
+MAGIC = ((b"wOF2", ".woff2"), (b"wOFF", ".woff"), (b"OTTO", ".otf"), (b"\x00\x01\x00\x00", ".ttf"),
+         (b"true", ".ttf"), (b"\x89PNG\r\n\x1a\n", ".png"), (b"\xff\xd8\xff", ".jpg"), (b"GIF8", ".gif"),
+         (b"%PDF-", ".pdf"))
+SAME_EXT = {".jpeg": ".jpg", ".htm": ".html", ".mjs": ".js"}
+
+
+def sniff_ext(data: bytes) -> str | None:
+    """The extension a file's bytes say it is (fonts, images, PDF), or None when they don't say."""
+    for magic, ext in MAGIC:
+        if data.startswith(magic):
+            return ext
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+
+def ext_disagrees(name: str, data: bytes) -> str | None:
+    """The extension the bytes say, when the file's own name says something else."""
+    got = sniff_ext(data)
+    have = posixpath.splitext(name)[1].lower()
+    if got and SAME_EXT.get(have, have) != got and not (got in (".ttf", ".otf") and have in (".ttf", ".otf")):
+        return got
+    return None
+
+
+def web_name(url: str, kind: str, data: bytes = b"") -> str:
+    """Where a fetched URL is kept under _deps/: web/<host>/<path>, a hash of its query in the name.
+    The extension comes from the bytes (a font is .woff2 whatever its URL or Content-Type says), then
+    the URL, then the Content-Type."""
+    u = urllib.parse.urlsplit(url)
+    path = "/".join(p for p in posixpath.normpath("/" + u.path).split("/") if p and p != "..") or "index"
+    stem, ext = posixpath.splitext(path)
+    ext = sniff_ext(data) or ext or WEB_EXT.get(kind) or mimetypes.guess_extension(kind) or ""
+    if u.query:
+        stem += "-" + sha256(u.query.encode())[:8]
+    return f"web/{u.netloc.replace(':', '_')}/{stem}{ext}"
+
+
+def vendor(repo: Repo, path, commit: str | None = None, maps: list[str] | None = None,
+           dry_run: bool = False, runtime: bool = True, allow_large: bool = False, npm: list[str] | None = None,
+           refresh: bool = False) -> dict:
+    """`vendor_one` for a page or folder, or for each of a list of them (a failure doesn't stop the rest)."""
+    if isinstance(path, str):
+        return vendor_one(repo, path, commit, maps, dry_run, runtime, allow_large, npm, refresh)
+    rows, failed = [], 0
+    for one in path:
+        try:
+            rows.append(vendor_one(repo, one, commit, maps, dry_run, runtime, allow_large, npm, refresh))
+        except Fail as exc:
+            failed += 1
+            rows.append({"page": one, "error": str(exc)})
+    return {"pages": rows, **({"ok": False, "failed": failed} if failed else {})}
+
+
+SOURCE_EXT = {".swift", ".py", ".go", ".rs", ".java", ".kt", ".m", ".mm", ".h", ".c", ".cc", ".cpp", ".cs",
+              ".rb", ".php", ".ts", ".tsx", ".jsx", ".vue", ".svelte", ".sh", ".xcconfig", ".plist", ".pbxproj"}
+REPO_MARKERS = {"Package.swift", "package.json", "Cargo.toml", "go.mod", "pyproject.toml", ".gitignore"}
+VENDOR_CAP = 5 * 1024 * 1024
+
+
+NPM_SPEC = re.compile(r"^(?P<ref>[^=]+)=(?P<pkg>(?:@[\w.-]+/)?[\w.-]+)@(?P<ver>\d+\.\d+\.\d+(?:-[\w.]+)?)(?:/(?P<file>.+))?$")
+IMPORT = re.compile(r"""(?:\bimport\s*(?:[\w*{}\s,$]+?\s*from\s*)?|\bexport\s*[\w*{}\s,$]*?\s*from\s*|\bimport\s*\(\s*)["']([^"']+)["']""")
+REGISTRY = "https://registry.npmjs.org"
+
+
+def _npm_local(root: Path, pkg: str, ver: str) -> tuple[Path, str] | None:
+    """A node_modules copy of the package at exactly this version, in the workspace (four levels down)."""
+    for depth in range(4):
+        for d in sorted(root.glob("/".join(["*"] * depth + ["node_modules", pkg]))):
+            try:
+                if json.loads((d / "package.json").read_text()).get("version") == ver:
+                    return d, f"{d.relative_to(root).as_posix()} (node_modules)"
+            except (OSError, ValueError):
+                continue
+    return None
+
+
+def _npm_export(pj: dict, ref: str) -> str | None:
+    """The package's own export for the subpath the page names (`./isometric-diagram.js`), if it has one."""
+    exports = pj.get("exports")
+    if not isinstance(exports, dict):
+        return None
+    want = "./" + posixpath.basename(_bare(ref))
+    target = exports.get(want)
+    while isinstance(target, dict):
+        target = next((target[k] for k in ("browser", "import", "module", "default") if k in target), None)
+    return posixpath.normpath(target[2:] if isinstance(target, str) and target.startswith("./") else target) \
+        if isinstance(target, str) else None
+
+
+def _npm_entry(pj: dict) -> str:
+    """The file a browser imports: exports["."] (browser, import, module, default), else module, else main."""
+    def pick(e):
+        if isinstance(e, str):
+            return e
+        if isinstance(e, dict):
+            for k in (".", "browser", "import", "module", "default"):
+                if k in e:
+                    got = pick(e[k])
+                    if got:
+                        return got
+        return None
+    entry = pick(pj.get("exports")) or pj.get("module") or pj.get("main") or "index.js"
+    return posixpath.normpath(entry.lstrip("./") if entry.startswith("./") else entry)
+
+
+def npm_files(root: Path, pkg: str, ver: str, file: str | None, ref: str = "") -> tuple[dict[str, bytes], str, str]:
+    """(files by path in the package, where they came from, the entry): the module and every module it
+    imports by a relative path. A node_modules copy at exactly this version, else the registry (its
+    tarball's integrity checked)."""
+    import base64
+    import io
+    import tarfile
+
+    local = _npm_local(root, pkg, ver)
+    if local:
+        d, source = local
+
+        def read(name: str) -> bytes | None:
+            p = (d / name).resolve()
+            return p.read_bytes() if p.is_file() and p.is_relative_to(d.resolve()) else None
+        pj = json.loads((d / "package.json").read_text())
+    else:
+        try:
+            meta = json.loads(fetch_url(f"{REGISTRY}/{urllib.parse.quote(pkg, safe='@')}/{ver}")[0])
+            tarball, integrity = meta["dist"]["tarball"], meta["dist"].get("integrity", "")
+            blob = fetch_url(tarball)[0]
+        except (urllib.error.URLError, OSError, ValueError, KeyError) as exc:
+            raise Fail(f"{pkg}@{ver}: not in a node_modules here, and the registry didn't give it ({exc})") from None
+        algo, _dash, want = integrity.partition("-")
+        if algo not in ("sha512", "sha384", "sha256") or base64.b64encode(hashlib.new(algo, blob).digest()).decode() != want:
+            raise Fail(f"{pkg}@{ver}: the tarball doesn't match the registry's integrity hash; not used")
+        members = {}
+        with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as tar:
+            for m in tar.getmembers():
+                if m.isfile():
+                    name = posixpath.normpath(m.name.split("/", 1)[-1])
+                    if not name.startswith(".."):
+                        members[name] = tar.extractfile(m).read()
+        source = f"{tarball} ({algo} checked)"
+        read = members.get
+        pj = json.loads(members.get("package.json", b"{}"))
+    entry = posixpath.normpath(file) if file else (_npm_export(pj, ref) or _npm_entry(pj))
+    got: dict[str, bytes] = {}
+    queue = [entry]
+    while queue:
+        name = queue.pop()
+        if name in got:
+            continue
+        data = read(name)
+        if data is None:
+            raise Fail(f"{pkg}@{ver}: no {name} in the package" + (" (its entry)" if name == entry else ""))
+        got[name] = data
+        if name.endswith((".js", ".mjs")):
+            for spec in IMPORT.findall(data.decode("utf-8", "replace")):
+                if spec.startswith(("./", "../")):
+                    sub = posixpath.normpath(posixpath.join(posixpath.dirname(name), spec))
+                    if not sub.startswith(".."):
+                        queue.append(sub)
+                elif not _external(spec):
+                    raise Fail(f"{pkg}@{ver}: {name} imports {spec!r}, another package: "
+                               f"copy that in too (another --npm), or use a bundled file")
+    return got, source, entry
+
+
+def _first_path(root: Path, rel: str) -> str:
+    """Where a committed file was first added (before archive moves and renumbers)."""
+    out = run("git", "-C", str(root), "log", "--follow", "--diff-filter=A", "--format=", "--name-only", "--", rel,
+              check=False).stdout.split()
+    return out[-1] if out else rel
+
+
+def _tree(owner: Path, sha: str, folder: str) -> dict[str, int]:
+    """Every file under `folder` ("" for the whole repo) at `sha`, with its size."""
+    args = ["git", "-C", str(owner), "ls-tree", "-r", "-l", sha] + (["--", folder.rstrip("/") + "/"] if folder else [])
+    out = {}
+    for line in run(*args, check=False).stdout.splitlines():
+        head, _tab, name = line.partition("\t")
+        parts = head.split()
+        if len(parts) == 4 and parts[1] == "blob":
+            out[name] = int(parts[3]) if parts[3].isdigit() else 0
+    return out
+
+
+def _bundle(rel: str) -> bool:
+    """A third-party bundle already inside the artefact: its strings are not our paths."""
+    parts = rel.lower().split("/")
+    return any(p in ("vendor", "_deps", "node_modules", "lib", "libs") for p in parts[:-1]) or ".min." in parts[-1]
+
+
+def vendor_one(repo: Repo, path: str, commit: str | None = None, maps: list[str] | None = None,
+               dry_run: bool = False, runtime: bool = True, allow_large: bool = False,
+               npm: list[str] | None = None, refresh: bool = False) -> dict:
+    """Copy what a page (or a folder of pages) loads from outside itself, from the repo it lives in at
+    a pinned commit, into `_deps/<repo>@<sha>/` beside it, and point the references there. Writes the
+    working tree only: review, commit, then publish."""
+    root = repo.root.resolve()
+    p = Path(path)
+    p = (p if p.is_absolute() else (Path.cwd() / p if (Path.cwd() / p).exists() else root / p)).resolve()
+    try:
+        rel = p.relative_to(root).as_posix()
+    except ValueError:
+        raise Fail(f"{path} is not inside {root}") from None
+    if not p.exists():
+        raise Fail(f"no such page or folder: {rel}")
+    unit = rel if p.is_dir() else posixpath.dirname(rel)
+    deps_dir = posixpath.join(unit, "_deps")
+    if p.is_dir():
+        pages = sorted(q.relative_to(root).as_posix() for q in p.rglob("*")
+                       if q.suffix.lower() in HTML and "_deps" not in q.relative_to(p).parts)
+    else:
+        pages = [rel]
+    if not pages:
+        raise Fail(f"no pages in {rel}")
+    mapping = []
+    for m in maps or []:
+        if "=" not in m:
+            raise Fail(f"--map takes OLD=NEW (workspace paths), not {m!r}")
+        old, new = m.split("=", 1)
+        mapping.append((old.strip("/"), new.strip("/")))
+    # a page moved into the archive (or renumbered) wrote its ../ paths from where it was made
+    sub = posixpath.relpath(pages[0], unit)
+    first = _first_path(root, pages[0])
+    orig_unit = first[: -len(sub)].rstrip("/") if first.endswith(sub) and first != pages[0] else unit
+
+    def from_orig(t: str) -> str:
+        if orig_unit == unit or (root / t).exists():
+            return t
+        t2 = posixpath.normpath(posixpath.join(orig_unit, posixpath.relpath(t, unit)))
+        return t if t2.startswith("..") else t2
+
+    # 1. what the pages, and the stylesheets and scripts of their own, load from outside the unit
+    needs: dict[str, dict] = {}  # workspace path → {"prefix": bool, "uses": [(file, ref, base)]}
+    web: dict[str, list] = {}  # an outside URL with no version to pin (Google Fonts) → its uses
+    problems, warnings = [], []
+    queue, done = [(pg, posixpath.dirname(pg)) for pg in pages], set()
+    while queue:
+        f, doc = queue.pop()
+        if f in done:
+            continue
+        done.add(f)
+        data = (root / f).read_bytes()
+        bundle = f not in pages and _bundle(posixpath.relpath(f, unit))
+        for kind, ref in refs_in(f, data):
+            if bundle and kind == "script":
+                continue
+            if kind == "dep" and _vendorable(ref):
+                web.setdefault(_absurl(ref), []).append((f, ref, posixpath.dirname(f)))
+                continue
+            if kind == "nav" or _external(ref):
+                continue
+            bare = _bare(ref)
+            base = doc if kind == "script" else posixpath.dirname(f)
+            target = posixpath.normpath(bare.lstrip("/") if bare.startswith("/") else posixpath.join(base, bare))
+            if target.startswith(".."):
+                problems.append(f"{f}: {ref} — outside the workspace")
+                continue
+            if target == unit or target.startswith(unit + "/"):
+                if target.lower().endswith((".css", ".js", ".mjs", *HTML)) and (root / target).is_file():
+                    queue.append((target, doc))
+                continue
+            if kind == "script" and not bare.endswith("/") and "." not in posixpath.basename(bare):
+                continue  # a script path that is neither a file nor a folder prefix: leave it to `check`
+            if not bare.startswith("/"):
+                target = from_orig(target)
+            n = needs.setdefault(target, {"prefix": bare.endswith("/"), "uses": [], "kinds": set()})
+            n["uses"].append((f, ref, base))
+            n["kinds"].add(kind)
+
+    # 2. what the pages fetch when they load (served from the working tree), to catch computed paths
+    loaded = None
+    fetched: set[str] = set()
+    if runtime:
+        loaded = page_requests(root, pages)
+        for page, urls in (loaded or {}).items():
+            for u in urls:
+                if _external(u):
+                    if _vendorable(u) and not any(_same_url(u, w) for w in web):
+                        problems.append(f"{page}: fetches {u} when it loads, but no markup names it: "
+                                        "pin it (name@1.2.3) or copy it in by hand")
+                    continue
+                t = posixpath.normpath(_bare(u).lstrip("/"))
+                if t == unit or t.startswith(unit + "/"):
+                    continue
+                t = from_orig(t)
+                fetched.add(t)
+                if t in needs:
+                    continue
+                if any(n["prefix"] and t.startswith(k + "/") for k, n in needs.items()):
+                    continue
+                problems.append(f"{page}: fetches /{t} when it loads, but no path in its code names it "
+                                "(built at runtime): copy it in and change that code by hand")
+
+    # 3. where each comes from: its repo, at the pinned commit
+    when = run("git", "-C", str(root), "log", "-1", "--format=%cI", "--", *pages, check=False).stdout.strip()
+    pins: dict[Path, str] = {}
+    skipped: list[str] = []  # paths only a script mentions, that exist nowhere: not ours to copy
+    copies: dict[str, tuple[Path, str, str]] = {}  # dest → (repo, sha, path in repo)
+    dest_of: dict[str, str] = {}
+    for target, n in sorted(needs.items()):
+        src = target
+        for old, new in mapping:
+            if src == old or src.startswith(old + "/"):
+                src = new + src[len(old):]
+                break
+        owner = _repo_of(root, src)
+        inner = (root / src).relative_to(owner).as_posix()
+        if owner not in pins:
+            if commit:
+                sha = run("git", "-C", str(owner), "rev-parse", "--verify", f"{commit}^{{commit}}", check=False).stdout.strip()
+            else:
+                args = ["git", "-C", str(owner), "log", "-1", "--format=%H"] + ([f"--before={when}"] if when else []) + ["HEAD"]
+                sha = run(*args, check=False).stdout.strip()
+            if not sha:
+                raise Fail(f"no commit to snapshot in {owner.relative_to(root) or '.'}"
+                           + (f" (none on or before {when}; pass --commit)" if when and not commit else f" ({commit}?)"))
+            pins[owner] = sha
+        sha = pins[owner]
+        label = f"{(owner.name if owner != root else root.name)}@{sha[:7]}"
+        script_only = n["kinds"] == {"script"}
+        base_inner = "" if inner.rstrip("/") in ("", ".") else inner.rstrip("/")
+        if n["prefix"]:
+            tree = _tree(owner, sha, base_inner)
+            here = [t for t in fetched if t.startswith(target.rstrip("/") + "/")]
+            if not tree:
+                if script_only and not here:
+                    skipped.append(target + "/")
+                    continue
+                problems.append(f"{target}/ — no files there in {label} (wrong commit? pass --commit, or --map an old path)")
+                continue
+            got = {posixpath.join(base_inner, t[len(target.rstrip('/')) + 1:]) for t in here}
+            # the folders below it that its scripts name (VENDOR = ROOT + 'Sources/…/icons/'), not the root
+            subs = set()
+            for f, _ref, _b in n["uses"]:
+                for _q, lit in LOOSE.findall((root / f).read_text(encoding="utf-8", errors="replace")):
+                    cand = posixpath.normpath(posixpath.join(base_inner, lit.strip("/")))
+                    if cand in tree or any(x.startswith(cand + "/") for x in tree):
+                        subs.add(cand)
+            chosen = {x for x in tree if x in got or any(x == sd or x.startswith(sd + "/") for sd in subs)}
+            whole = not chosen
+            if whole:
+                chosen = set(tree)
+                top = {posixpath.basename(x) for x in tree if posixpath.dirname(x) == base_inner}
+                if not base_inner or top & REPO_MARKERS or any(x.startswith(".github/") for x in tree):
+                    problems.append(f"{target}/ — that's a whole repo ({label}), and the page names nothing below "
+                                    "it: name the folder it needs (a path in its code), or copy by hand")
+                    continue
+            chosen = {x for x in chosen if x in got or posixpath.splitext(x)[1].lower() not in SOURCE_EXT}
+            size = sum(tree[x] for x in chosen)
+            if size > VENDOR_CAP and not allow_large:
+                problems.append(f"{target}/ — {len(chosen)} files, {size / 1e6:.1f} MB from {label}: too big to copy "
+                                "without --allow-large (or name a smaller folder)")
+                continue
+            for x in sorted(chosen):
+                copies[f"{deps_dir}/{label}/{x}"] = (owner, sha, x)
+        else:
+            ok = run("git", "-C", str(owner), "cat-file", "-e", f"{sha}:{inner}", check=False).returncode == 0
+            if not ok:
+                if script_only:
+                    skipped.append(target)
+                    continue
+                problems.append(f"{target} — not in {label} (wrong commit? pass --commit, or --map an old path)")
+                continue
+            copies[f"{deps_dir}/{label}/{inner}"] = (owner, sha, inner)
+        dest_of[target] = f"{deps_dir}/{label}/{inner.rstrip('/')}"
+
+    # 4. a copied stylesheet's own relative references come along (same repo, same commit)
+    blobs: dict[str, bytes] = {}
+    pending = list(copies)
+    while pending:
+        dest = pending.pop()
+        owner, sha, inner = copies[dest]
+        if dest in blobs:
+            continue
+        blob = subprocess.run(["git", "-C", str(owner), "show", f"{sha}:{inner}"], capture_output=True).stdout
+        blobs[dest] = blob
+        if inner.lower().endswith(".css"):
+            for _kind, ref in refs_in(inner, blob):
+                if _external(ref):
+                    continue
+                bare = _bare(ref)
+                if bare.startswith("/"):
+                    warnings.append(f"{inner} (in {owner.name}): {ref} — root-absolute inside a copied stylesheet; check it")
+                    continue
+                sub = posixpath.normpath(posixpath.join(posixpath.dirname(inner), bare))
+                d = posixpath.normpath(posixpath.join(posixpath.dirname(dest), bare))
+                if d not in copies and not sub.startswith(".."):
+                    if run("git", "-C", str(owner), "cat-file", "-e", f"{sha}:{sub}", check=False).returncode == 0:
+                        copies[d] = (owner, sha, sub)
+                        pending.append(d)
+                    else:
+                        warnings.append(f"{inner} (in {owner.name}): {ref} — not in that commit")
+
+    # 5. outside URLs with no version (Google Fonts): fetched once, with what their CSS names
+    web_files: dict[str, bytes] = {}
+    web_dest: dict[str, str] = {}
+    web_record: dict[str, dict] = {}
+    snap = root / deps_dir / "snapshot.json"
+    known = (json.loads(snap.read_text()).get("web") or {}) if snap.is_file() else {}
+
+    def reuse(url: str) -> str | None:
+        """A URL fetched before whose copy is still here (and named for what it is): keep it, so a
+        re-vendor gives the same files. Its CSS's own URLs are already rewritten to their copies."""
+        rec = known.get(url) or {}
+        have = root / deps_dir / rec.get("file", "\0")
+        if refresh or not rec.get("file") or not have.is_file():
+            return None
+        data = have.read_bytes()
+        if ext_disagrees(rec["file"], data):
+            return None  # an earlier vendor named it wrongly (a font saved as .html): fetch it again
+        if rec["file"].endswith(".css"):
+            for _k, ref in refs_in("x.css", data):
+                if not ref.startswith("data:") and not (have.parent / _bare(ref)).is_file():
+                    return None
+        return f"{deps_dir}/{rec['file']}"
+
+    def grab(url: str) -> str:
+        if url in web_dest:
+            return web_dest[url]
+        kept = reuse(url)
+        if kept:
+            web_dest[url] = kept
+            return kept
+        data, kind = fetch_url(url)
+        dest = f"{deps_dir}/{web_name(url, kind, data)}"
+        web_dest[url] = dest
+        if dest.endswith(".css"):
+            text = data.decode("utf-8", "replace")
+            for _k, ref in refs_in("x.css", data):
+                if ref.startswith("data:"):
+                    continue
+                child = grab(urllib.parse.urljoin(url, _absurl(ref)))
+                text = re.sub(r"(?<=[\"'(])" + re.escape(ref) + r"(?=[\"')])",
+                              lambda _m, n=posixpath.relpath(child, posixpath.dirname(dest)): n, text)
+            data = text.encode("utf-8")
+        web_files[dest] = data
+        web_record[url] = {"file": dest[len(deps_dir) + 1:], "sha256": sha256(data), "fetched": now()}
+        old = known.get(url)
+        if old and old.get("sha256") and old["sha256"] != web_record[url]["sha256"]:
+            warnings.append(f"{url} — fetched again and it differs from the copy recorded on "
+                            f"{str(old.get('fetched', '?'))[:10]} ({old.get('file')}); the new copy is used")
+        return dest
+
+    if web and not dry_run and not problems:
+        for url in sorted(web):
+            try:
+                grab(url)
+            except (urllib.error.URLError, OSError, ValueError) as exc:
+                problems.append(f"{url} — couldn't fetch it ({exc})")
+
+    # 6. npm packages at an exact version (--npm REF=PKG@X.Y.Z[/file]): the module and its own imports
+    npm_record: dict[str, dict] = {}
+    npm_edits: list[tuple[str, str, str]] = []  # (file, ref, dest of the entry)
+    npm_plan = []
+    for spec in npm or []:
+        m = NPM_SPEC.match(spec.strip())
+        if not m:
+            raise Fail(f"--npm takes REF=PACKAGE@X.Y.Z[/file in the package], e.g. "
+                       f"./isometric-diagram.js=@scope/engine@0.25.0, not {spec!r}")
+        ref, pkg, ver, file = m.group("ref"), m.group("pkg"), m.group("ver"), m.group("file")
+        pat = re.compile(r"""(["'`])""" + re.escape(ref) + r"\1")
+        uses = [f for f in sorted(done) if pat.search((root / f).read_text(encoding="utf-8", errors="replace"))]
+        if not uses:
+            problems.append(f"--npm {ref}: no page or script here names {ref!r}")
+            continue
+        npm_plan.append((ref, pkg, ver, file, uses))
+    for ref, pkg, ver, file, uses in npm_plan:
+        if dry_run:
+            local = _npm_local(root, pkg, ver)
+            npm_record[f"{pkg}@{ver}"] = {"for": ref, "from": local[1] if local else "the npm registry (fetched on the real run)"}
+            continue
+        try:
+            got, source, entry = npm_files(root, pkg, ver, file, ref)
+        except Fail as exc:
+            problems.append(str(exc))
+            continue
+        base_dest = f"{deps_dir}/npm/{pkg}@{ver}"
+        for name, data in got.items():
+            web_files[f"{base_dest}/{name}"] = data
+        npm_record[f"{pkg}@{ver}"] = {"from": source, "entry": entry, "files": sorted(got), "for": ref,
+                                      "sha256": tree_hash(got), "made": now()}
+        for f in uses:
+            npm_edits.append((f, ref, f"{base_dest}/{entry}"))
+
+    # 7. the rewrites: each reference → its copy, relative to where it is resolved from
+    edits: dict[str, list[tuple[str, str]]] = {}
+    for f, ref, dest in npm_edits:
+        new = posixpath.relpath(dest, posixpath.dirname(f))
+        edits.setdefault(f, []).append((ref, new if new.startswith(".") else "./" + new))
+    for url, uses in web.items():
+        if url in web_dest:
+            for f, ref, base in uses:
+                edits.setdefault(f, []).append((ref, posixpath.relpath(web_dest[url], base)))
+    for target, n in needs.items():
+        if target not in dest_of:
+            continue
+        for f, ref, base in n["uses"]:
+            new = posixpath.relpath(dest_of[target], base) + ("/" if n["prefix"] else "")
+            if f.lower().endswith((".js", ".mjs")) or ref.startswith("./") or n["prefix"]:
+                new = new if new.startswith(".") else "./" + new  # a script's paths stay recognisable as paths
+            m = re.search(r"[?#].*$", ref)
+            tail = m.group(0) if m else ""
+            edits.setdefault(f, []).append((ref, new + tail))
+    if skipped:
+        warnings.append(f"left alone, a script mentions them but they exist nowhere: {', '.join(sorted(skipped)[:12])}"
+                        + (f" and {len(skipped) - 12} more" if len(skipped) > 12 else ""))
+    size = sum(len(b) for b in blobs.values()) + sum(len(b) for b in web_files.values())
+    out = {"page": rel, "into": deps_dir, "files": len(blobs) + len(web_files), "bytes": size,
+           **({"web": sorted(web) if dry_run else {u: d[len(deps_dir) + 1:] for u, d in web_dest.items()}} if web else {}),
+           **({"reused": sorted(u for u in web_dest if u not in web_record)}
+              if any(u not in web_record for u in web_dest) else {}),
+           **({"npm": npm_record} if npm_record else {}),
+           "snapshots": {f"{(o.name if o != root else root.name)}@{s[:7]}": {"repo": o.relative_to(root).as_posix() or ".", "commit": s}
+                         for o, s in pins.items()},
+           "rewrites": {f: [f"{a} → {b}" for a, b in e] for f, e in edits.items()},
+           "page_load_checked": loaded is not None,
+           **({"warnings": warnings} if warnings else {}), **({"problems": problems} if problems else {})}
+    if dry_run:
+        return {**out, "dry_run": True}
+    if problems:
+        raise Fail("can't make it self-contained yet:\n  " + "\n  ".join(problems))
+    for dest, blob in {**blobs, **web_files}.items():
+        (root / dest).parent.mkdir(parents=True, exist_ok=True)
+        (root / dest).write_bytes(blob)
+    for f, pairs in edits.items():
+        text = (root / f).read_text(encoding="utf-8")
+        for old, new in sorted(set(pairs), key=lambda x: -len(x[0])):
+            text = re.sub(r"(?<=[\"'`(=])" + re.escape(old) + r"(?=[\"'`)\s>])", lambda _m, n=new: n, text)
+        (root / f).write_text(text, encoding="utf-8")
+    if not blobs and not web_files:
+        return {**out, "next": "nothing to copy"}
+    record = root / deps_dir / "snapshot.json"
+    prior = json.loads(record.read_text()) if record.is_file() else {}
+    for label, info in out["snapshots"].items():
+        prior[label] = {**info, "made": now(), "for": pages}
+    if web_record:
+        prior["web"] = {**prior.get("web", {}), **web_record}
+    if npm_record:
+        prior["npm"] = {**prior.get("npm", {}), **npm_record}
+    record.write_text(json.dumps(prior, indent=1, sort_keys=True) + "\n")
+    return {**out, "next": "look at the page, commit it with _deps/, then publish (--dry-run --preview first)"}
 
 
 # ----------------------------------------------------------------- thumbnails and types
@@ -442,9 +1920,24 @@ def find_chrome() -> str | None:
     return None
 
 
+POSTER = re.compile(r"""<meta\s+[^>]*name=["']artefact:thumbnail["'][^>]*>""", re.I)
+
+
+def thumbnail_poster(files: dict[str, bytes]) -> str | None:
+    """The image a page names for its thumbnail (<meta name="artefact:thumbnail" content="poster.png">),
+    when the artefact has it."""
+    m = POSTER.search(files.get("index.html", b"")[:65536].decode("utf-8", "replace"))
+    c = re.search(r"""content=["']([^"']+)["']""", m.group(0)) if m else None
+    ref = urllib.parse.unquote(_bare(c.group(1).strip())).removeprefix("./") if c else None
+    return ref if ref and ref in files else None
+
+
 def make_thumbnail(files: dict[str, bytes], kind: str) -> bytes | None:
-    """A 600x400 PNG of the page (headless Chrome), or of a PDF's first page (macOS Quick Look).
-    None when neither is available: the viewer shows a document-type icon instead."""
+    """The thumbnail protocol: the page is loaded as index.html?thumbnail with reduced motion, so it can
+    show the state to remember it by (house.js sets data-thumbnail and window.ARTEFACT_THUMBNAIL); a
+    page naming an image in <meta name="artefact:thumbnail" content="…"> is shown by that image.
+    A 600x400 PNG (headless Chrome), or of a PDF's first page (macOS Quick Look). None when neither
+    is available: the viewer shows a document-type icon instead."""
     if os.environ.get("SDLC_ARTEFACTS_THUMBS") == "0":
         return None
     with tempfile.TemporaryDirectory() as tmp:
@@ -463,10 +1956,18 @@ def make_thumbnail(files: dict[str, bytes], kind: str) -> bytes | None:
             chrome = find_chrome()
             if not chrome:
                 return None
+            page = (site / "index.html").as_uri() + "?thumbnail"
+            poster = thumbnail_poster(files)
+            if poster:  # the page names an image of itself: show that, cropped to the thumbnail's shape
+                (site / "_poster.html").write_text(
+                    '<!doctype html><style>html,body{margin:0;height:100%}img{width:100%;height:100%;'
+                    f'object-fit:cover;object-position:top}}</style><img src="{poster}">', encoding="utf-8")
+                page = (site / "_poster.html").as_uri()
             subprocess.run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
                             f"--user-data-dir={tmp}/profile", "--window-size=1200,800",
                             "--force-device-scale-factor=0.5", "--virtual-time-budget=3000",
-                            f"--screenshot={out}", (site / "index.html").as_uri()],
+                            "--force-prefers-reduced-motion", "--blink-settings=preferredColorScheme=1",
+                            f"--screenshot={out}", page],  # light, whatever the publishing machine's appearance
                            capture_output=True, timeout=90)
         except (OSError, subprocess.TimeoutExpired):
             return None
@@ -488,34 +1989,136 @@ def thumb_key(addr: str, commit: str) -> str:
     return key(addr, "_", "thumbs", f"{commit}.png")
 
 
-def resolve(repo: Repo, aid: str, target: str | None = None):
-    cfg = repo.config()
-    art = repo.artefact(aid)
-    tname, tcfg = target_for(cfg, target)
-    src = repo.root / art.get("source", f"artefacts/{aid}")
+def address_of(repo: Repo, cfg: dict, art: dict, aid: str, tcfg: dict) -> str:
+    """An artefact's address on a target: from fixed things only, never from where its files are now."""
     first = next((e for e in repo.log() if e.get("id") == aid and e.get("action") == "publish"), None)
     year = (first or {}).get("at", now())[:4]
     values = {"project": cfg.get("project"), "group": cfg.get("group"), "id": aid,
               "feature": art.get("feature"), "year": year}
-    addr = address(tcfg.get("layout") or DEFAULT_LAYOUT, values)
-    return cfg, art, tname, tcfg, src, addr
+    return address(tcfg.get("layout") or DEFAULT_LAYOUT, values)
+
+
+def resolve(repo: Repo, aid: str, target: str | None = None):
+    cfg = repo.config()
+    if aid not in cfg["artefacts"]:
+        raise Fail(f"no artefact {aid!r} in {repo.config_path} (known: {', '.join(cfg['artefacts']) or 'none'})")
+    art = cfg["artefacts"][aid]
+    tname, tcfg = target_for(cfg, target)
+    src = repo.root / locate(repo, aid, art)
+    return cfg, art, tname, tcfg, src, address_of(repo, cfg, art, aid, tcfg)
+
+
+def commit_date(root: Path, commit: str) -> str | None:
+    """When a commit was made (its author date, kept through rebases), as ISO 8601."""
+    out = run("git", "-C", str(root), "show", "-s", "--format=%aI", commit, check=False).stdout.strip()
+    return out or None
+
+
+def commit_of(root: Path, rels: list[str]) -> str:
+    """The commit the newest of these committed, clean paths was last changed in; refuses anything else."""
+    dirty = run("git", "-C", str(root), "status", "--porcelain", "--untracked-files=all", "--", *rels).stdout
+    if dirty.strip():
+        raise Fail(f"uncommitted changes — commit them, then publish:\n{dirty.rstrip()}")
+    return run("git", "-C", str(root), "log", "-1", "--format=%H", "--", *rels).stdout.strip()[:12]
+
+
+def folder_addresses(repo: Repo, cfg: dict, tcfg: dict | None) -> dict[str, str]:
+    """Each adopted artefact's location → its address, for pages that link into one: a folder artefact,
+    or a page that is its own (`unit: file`) artefact, so a link to a sibling page goes to its copy."""
+    if not tcfg:
+        return {}
+    out = {}
+    for oid, o in cfg["artefacts"].items():
+        if "path" in o:
+            try:
+                out[locate(repo, oid, o)] = address_of(repo, cfg, o, oid, tcfg)
+            except Fail:
+                continue
+    return out
+
+
+def version_files(repo: Repo, aid: str, art: dict, src: Path, cfg: dict | None = None,
+                  tcfg: dict | None = None) -> tuple[dict[str, bytes], str, str, str, list[str]]:
+    """(files, commit, kind, main file, warnings) for the artefact's current source."""
+    warn: list[str] = []
+    location = src.relative_to(repo.root).as_posix()
+    if "path" in art:
+        others = folder_addresses(repo, cfg, tcfg) if cfg and art.get("unit") != "folder" else {}
+        addr = address_of(repo, cfg, art, aid, tcfg) if others else None
+        files, used = unit_files(repo, aid, art, location, warn, others, addr)
+        if art.get("unit") != "folder":
+            fetched_too(repo, files, used, location, warn,
+                        addr or (address_of(repo, cfg, art, aid, tcfg) if cfg and tcfg else f"check/{aid}"))
+        commit = commit_of(repo.root, sorted(set(used)))
+        main = location if art.get("unit") != "folder" else (
+            f"{location}/index.html" if f"{location}/index.html" in repo.tracked() else location)
+        return files, commit, "html", main, warn
+    commit = require_committed(repo.root, src)
+    kind = art.get("kind") or detect_kind(src)
+    files = build_tree(repo.root, src, kind, art.get("title") or aid)
+    return files, commit, kind, main_file(src, kind, repo.root), warn
 
 
 def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = False, by: str = "") -> dict:
     cfg, art, tname, tcfg, src, addr = resolve(repo, aid, target)
-    commit = require_committed(repo.root, src)
-    kind = art.get("kind") or detect_kind(src)
+    location = src.relative_to(repo.root).as_posix()
+    files, commit, kind, source, warn = version_files(repo, aid, art, src, cfg, tcfg)
     title = art.get("title") or aid
-    files = build_tree(repo.root, src, kind, title)
     digest = tree_hash(files)
     b = backend(tcfg)
     meta = read_json(b, node_key(addr)) or {"schema": 1, "kind": "artefact", "path": addr, "id": aid,
                                             "versions": [], "files": []}
     result = {"id": aid, "target": tname, "address": addr, "commit": commit, "sha256": digest,
-              "url": url_for(tcfg, addr)}
-    source = main_file(src, kind, repo.root)
+              "url": url_for(tcfg, addr), "source": location, **({"warnings": warn} if warn else {})}
+    was = meta.get("location")
+    moved = bool(meta.get("current") and was and was != location)
+    feat = (feature_of(location) or {}).get("token") or art.get("feature")
+    tags = tags_of(art)
+    retag = sorted(meta.get("tags") or []) != tags
+    desc = describe_of(art)  # its commentary, shown with it in the viewer
+    redesc = (meta.get("description") or "") != desc
+    made = commit_date(repo.root, commit)  # when the current version was made
+    born = created_of(repo, art, location)  # when the artefact was created: the timeline's date
+    if born and not art.get("created") and not dry_run and not repo.readonly:
+        art["created"] = born  # kept from now on, so later moves and history rewrites don't change it
+        save_yaml(repo.config_path, cfg)
+    summary = lambda at, cur, thumb: {  # noqa: E731 — the parent folders' line for this artefact
+        "kind": "artefact", "title": title, "updated": at, "current": cur, "unpublished": False, "feature": feat,
+        "type": kind, "source": source, "location": location, "unit": art.get("unit"), "thumb": thumb, "tags": tags,
+        "made": made, "created": born, **({"description": desc} if desc else {})}
+    if not dry_run and relocated(art, location) and not repo.readonly:
+        save_yaml(repo.config_path, cfg)
     if meta.get("current") and meta.get("sha256") == digest and not meta.get("unpublished"):
-        if dry_run or (meta.get("thumb") and meta.get("source")):
+        if dry_run:
+            redate = meta.get("made") != made or meta.get("created") != born
+            return {**result, "action": "would-move" if moved else ("would-retag" if retag else (
+                "would-describe" if redesc else ("would-redate" if redate else "unchanged")))}
+        if moved or retag or redesc or not meta.get("location") or meta.get("made") != made or meta.get("created") != born:
+            # the same content, somewhere new: no new version; the record and the folder pages follow it
+            at = now()
+            if moved:
+                meta.setdefault("moves", []).append({"from": was, "to": location, "at": at, "commit": commit})
+            meta.update({"location": location, "source": source, "feature": feat, "tags": tags, "made": made,
+                         "created": born})
+            set_description(meta, desc)
+            if not meta.get("thumb"):
+                png = make_thumbnail(files, kind)
+                if png:
+                    meta["thumb"] = thumb_key(addr, meta["current"])
+                    b.put(meta["thumb"], png, "image/png")
+            write_node(b, addr, meta)
+            update_parents(b, addr, {**summary(meta["updated"], meta["current"], meta.get("thumb"))})
+            ensure_viewer(b)
+            if moved or retag:
+                repo.append_log({"id": aid, "action": "move" if moved else "retag", "target": tname, "address": addr,
+                                 **({"from": was} if moved else {}), "source": location, "commit": commit,
+                                 "content_sha256": digest, "at": at, "tags": tags,
+                                 "by": by or os.environ.get("SDLC_AGENT", "cli")})
+                return {**result, "action": "moved" if moved else "retagged", **({"from": was} if moved else {})}
+            if redesc:
+                return {**result, "action": "described"}
+            return {**result, "action": "unchanged", "added": "record"}
+        if meta.get("thumb") and meta.get("source"):
             ensure_viewer(b)
             return {**result, "action": "unchanged"}
         # same content, published before thumbnails and types existed: add them, change nothing else
@@ -529,13 +2132,19 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
                     v["thumb"] = meta["thumb"]
         meta["source"] = source
         write_node(b, addr, meta)
-        update_parents(b, addr, {"kind": "artefact", "title": meta.get("title", title), "updated": meta["updated"],
-                                 "current": cur, "unpublished": False, "feature": art.get("feature"),
-                                 "type": kind, "source": source, "thumb": meta.get("thumb")})
+        update_parents(b, addr, summary(meta["updated"], cur, meta.get("thumb")))
         ensure_viewer(b)
         return {**result, "action": "unchanged", "added": "thumbnail" if thumb else "type"}
+    sc = check_files(files, addr, all_addresses(repo, cfg, tcfg))
+    if sc["warnings"]:
+        result["warnings"] = result.get("warnings", []) + sc["warnings"]
     if dry_run:
-        return {**result, "action": "would-publish", "files": sorted(files)}
+        return {**result, "action": "blocked" if sc["errors"] else "would-publish", "files": sorted(files),
+                "size": sum(len(v) for v in files.values()), **({"errors": sc["errors"]} if sc["errors"] else {}),
+                **({"from": was} if moved else {})}
+    if sc["errors"]:
+        raise Fail(f"{aid} is not self-contained, so it isn't published:\n  " + "\n  ".join(sc["errors"])
+                   + "\nmake it self-contained first (artefacts.py vendor <page>), commit, and publish again")
 
     known = {v["commit"]: v for v in meta["versions"]}
     if commit not in known:
@@ -552,22 +2161,173 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
         if png:
             thumb = thumb_key(addr, commit)
             b.put(thumb, png, "image/png")
-    version = {"commit": commit, "subject": subject, "sha256": digest, "at": at, "by": by or os.environ.get("SDLC_AGENT", "cli"),
+    version = {"commit": commit, "subject": subject, "sha256": digest, "at": at, "made": made, "by": by or os.environ.get("SDLC_AGENT", "cli"),
                "files": sorted(files), "size": sum(len(v) for v in files.values()), "thumb": thumb}
     if commit not in known:
         meta["versions"].append(version)
-    meta.update({"title": title, "artefact_kind": kind, "feature": art.get("feature"), "project": cfg.get("project"),
+    if moved:
+        meta.setdefault("moves", []).append({"from": was, "to": location, "at": at, "commit": commit})
+    meta.update({"title": title, "artefact_kind": kind, "feature": feat, "project": cfg.get("project"),
                  "current": commit, "sha256": digest, "files": sorted(files), "updated": at, "unpublished": False,
-                 "source": source, "thumb": thumb})
+                 "source": source, "location": location, "unit": art.get("unit"), "thumb": thumb, "tags": tags,
+                 "made": made, "created": born})
+    set_description(meta, desc)
     write_node(b, addr, meta)
-    update_parents(b, addr, {"kind": "artefact", "title": title, "updated": at, "current": commit,
-                             "unpublished": False, "feature": art.get("feature"), "type": kind, "source": source,
-                             "thumb": thumb})
+    update_parents(b, addr, summary(at, commit, thumb))
     ensure_viewer(b)
     entry = {"id": aid, "action": "publish", "target": tname, "address": addr, "commit": commit,
-             "content_sha256": digest, "at": at, "by": version["by"], "url": result["url"]}
+             "content_sha256": digest, "at": at, "by": version["by"], "url": result["url"], "source": location,
+             "tags": tags}
     repo.append_log(entry)
-    return {**result, "action": "published"}
+    return {**result, "action": "published", **({"from": was} if moved else {})}
+
+
+def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_run: bool = False,
+                 tag_filter: list[str] | None = None) -> dict:
+    """Publish every artefact (or only those whose content or place changed since their last publish),
+    one at a time. A failure is reported and the rest carry on; unpublished artefacts are left alone."""
+    cfg = repo.config()
+    _tname, tcfg = target_for(cfg, target)
+    last: dict[str, dict] = {}
+    for e in repo.log():
+        if e.get("action") in ("publish", "move", "retag", "rollback", "unpublish"):
+            last[e["id"]] = e
+    rows, failed = [], 0
+    known: dict[str, str] | None = None
+    for aid, art in cfg["artefacts"].items():
+        if not has_tags(art, tag_filter):
+            continue
+        e = last.get(aid)
+        if e and e.get("action") == "unpublish":
+            rows.append({"id": aid, "action": "skipped (unpublished)"})
+            continue
+        try:
+            src = repo.root / locate(repo, aid, art)
+            files, _commit, _kind, _main, warn = version_files(repo, aid, art, src, cfg, tcfg)
+            location = src.relative_to(repo.root).as_posix()
+            digest = tree_hash(files)
+            size = sum(len(v) for v in files.values())
+            same = bool(e) and e.get("content_sha256") == digest
+            here = bool(e) and e.get("source", location) == location
+            if same and here and sorted(e.get("tags") or []) != tags_of(art) and ("tags" in e or tags_of(art)):
+                here = False  # only its tags changed: the record is updated, no new version
+            if (changed_only or dry_run) and same and here:
+                # the content is the same: only the record's dates (when made, when created) may be out of step
+                b = backend(tcfg)
+                meta = read_json(b, node_key(address_of(repo, cfg, art, aid, tcfg))) or {}
+                redesc = (meta.get("description") or "") != describe_of(art)
+                stale = redesc or meta.get("made") != commit_date(repo.root, _commit) or meta.get("created") != created_of(repo, art, location)
+                if not stale:
+                    rows.append({"id": aid, "action": "unchanged", "source": location})
+                    continue
+                if dry_run:
+                    rows.append({"id": aid, "action": "would-describe" if redesc else "would-redate", "source": location,
+                                 "files": 0, "size": 0})
+                    continue
+            if dry_run:
+                errs = []
+                if not same:
+                    if known is None:
+                        known = all_addresses(repo, cfg, tcfg)
+                    sc = check_files(files, address_of(repo, cfg, art, aid, tcfg), known)
+                    errs, warn = sc["errors"], warn + sc["warnings"]
+                moved_too = (e or {}).get("source", location) != location
+                rows.append({"id": aid, "action": "blocked" if errs else (
+                                 ("would-move" if moved_too else "would-retag") if same else "would-publish"),
+                             "source": location, "files": len(files), "size": size,
+                             **({"errors": errs} if errs else {}), **({"warnings": warn} if warn else {})})
+                continue
+            r = publish(repo, aid, target, by=os.environ.get("SDLC_AGENT", ""))
+            rows.append({k: r[k] for k in ("id", "action", "source", "url", "warnings", "from") if k in r})
+        except Fail as exc:
+            failed += 1
+            rows.append({"id": aid, "action": "failed", "error": str(exc).splitlines()[0]})
+    todo = [r for r in rows if r["action"] in ("would-publish", "would-move", "would-retag", "would-describe", "would-redate")]
+    out = {"artefacts": rows, "failed": failed,
+           "counts": {a: sum(1 for r in rows if r["action"] == a) for a in dict.fromkeys(r["action"] for r in rows)}}
+    if dry_run and any(r["action"] == "blocked" for r in rows):
+        out["blocked"] = "not self-contained: run vendor on those pages (or fix them), commit, and dry-run again"
+    if dry_run:
+        out["to_publish"] = {"artefacts": len(todo), "files": sum(r.get("files", 0) for r in todo),
+                             "bytes": sum(r.get("size", 0) for r in todo)}
+    if failed:
+        out["ok"] = False
+    return out
+
+
+def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, serve_it: bool = True) -> dict:
+    """Publish into a fresh temporary folder and serve it on localhost, so the owner sees the pages and
+    the nested index before anything goes to the real target. The registry, the log and the target are
+    not touched; links between artefacts use the real target's layout, so they resolve as they will."""
+    global PREVIEW
+    cfg = repo.config()
+    try:
+        _tname, real = target_for(cfg, target)
+    except Fail:
+        real = {}
+    port = port or free_port()
+    folder = Path(tempfile.mkdtemp(prefix="artefacts-preview-"))
+    PREVIEW = {"backend": "dir", "path": str(folder), "layout": real.get("layout") or DEFAULT_LAYOUT,
+               "base_url": f"http://localhost:{port}"}
+    repo.readonly = True
+    try:
+        if aid:
+            r = publish(repo, aid)
+            rows, failed = [{k: r[k] for k in ("id", "action", "source", "warnings") if k in r}], 0
+        else:
+            out = publish_many(repo, changed_only=False)
+            rows, failed = out["artefacts"], out["failed"]
+        top = address((PREVIEW["layout"]).split("{id}")[0].rstrip("/") or "",
+                      {"project": cfg.get("project"), "group": cfg.get("group")})
+        url = url_for(PREVIEW, top, viewer=True)
+    finally:
+        PREVIEW, repo.readonly = None, False
+    for row in rows:  # in a preview nothing is published: say what the real publish would do
+        if row.get("action") == "published":
+            row["action"] = "previewed"
+        row.pop("url", None)
+    result = {"preview": url, "artefacts": rows, "failed": failed, **({"ok": False} if failed else {})}
+    if not serve_it:
+        return {**result, "folder": str(folder)}
+    print(f"preview at {url}  (nothing published; Ctrl-C or kill to stop; the copy is deleted then)",
+          file=sys.stderr, flush=True)
+    try:
+        subprocess.run([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1",
+                        "-d", str(folder)], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    return result
+
+
+def free_port() -> int:
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def urls(repo: Repo, target: str | None = None, tag_filter: list[str] | None = None) -> dict:
+    """Every artefact's URL and viewer, by id and by repo path (each page of a folder artefact too)."""
+    cfg = repo.config()
+    _tname, tcfg = target_for(cfg, target)
+    published = {e["id"] for e in repo.log() if e.get("action") in ("publish", "move", "retag", "rollback")}
+    by_id, by_source = {}, {}
+    for aid, art in cfg["artefacts"].items():
+        if not has_tags(art, tag_filter):
+            continue
+        addr = address_of(repo, cfg, art, aid, tcfg)
+        loc = art.get("source", f"artefacts/{aid}")
+        url = url_for(tcfg, addr)
+        by_id[aid] = {"url": url, "viewer": url_for(tcfg, addr, viewer=True), "address": addr, "source": loc,
+                      "published": aid in published, **({"tags": tags_of(art)} if art.get("tags") else {})}
+        by_source[loc] = {"id": aid, "url": url}
+        if art.get("unit") == "folder":
+            for p in repo.tracked():
+                if p.startswith(loc + "/") and p.endswith(HTML):
+                    by_source[p] = {"id": aid, "url": url.rstrip("/") + "/" + urllib.parse.quote(p[len(loc) + 1:])}
+    return {"by_id": by_id, "by_source": by_source}
 
 
 def versions(repo: Repo, aid: str, target: str | None = None) -> dict:
@@ -607,9 +2367,11 @@ def rollback(repo: Repo, aid: str, commit: str, target: str | None = None) -> di
     write_node(b, addr, meta)
     update_parents(b, addr, {"kind": "artefact", "title": meta.get("title", aid), "updated": at,
                              "current": v["commit"], "unpublished": False, "thumb": v.get("thumb"),
-                             "type": meta.get("artefact_kind"), "source": meta.get("source")})
+                             "type": meta.get("artefact_kind"), "source": meta.get("source"),
+                             "location": meta.get("location"), "unit": meta.get("unit"), "feature": meta.get("feature"),
+                             "tags": meta.get("tags") or [], "made": v.get("made"), "created": meta.get("created")})
     repo.append_log({"id": aid, "action": "rollback", "target": tname, "address": addr, "commit": v["commit"],
-                     "content_sha256": v["sha256"], "at": at, "by": os.environ.get("SDLC_AGENT", "cli")})
+                     "content_sha256": v["sha256"], "at": at, "tags": meta.get("tags") or [], "by": os.environ.get("SDLC_AGENT", "cli")})
     return {"id": aid, "action": "rolled-back", "commit": v["commit"], "url": url_for(tcfg, addr)}
 
 
@@ -680,12 +2442,144 @@ STARTERS = {
 }
 
 
+# ----------------------------------------------------------------- created
+#
+# Each artefact keeps when it was created (`created:` in artefacts.yaml): the author date of the commit that
+# first added its files (following renames and archive moves), set when it is registered and filled in on its
+# next publish if missing. It can be set by hand (`created <id> <date>`) for work older than its repo. The
+# records carry it beside `made` (when the current version was made), and the viewer's timeline places by it.
+
+
+def parse_when(text: str) -> str:
+    """A date or date-time (ISO 8601) as stored: a date stays a date; a time without a zone is taken as UTC."""
+    t = str(text).strip()
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", t):
+            return dt.date.fromisoformat(t).isoformat()
+        d = dt.datetime.fromisoformat(t.replace("Z", "+00:00"))
+    except ValueError:
+        raise Fail(f"{text!r} isn't a date: use 2026-11-03 or 2026-11-03T14:00:00+00:00") from None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=dt.timezone.utc)
+    return d.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def first_commit_date(root: Path, rel: str) -> str | None:
+    """When a committed path first appeared: the earliest commit that added it (a file, followed through renames)
+    or anything in it (a folder)."""
+    if (root / rel).is_dir():
+        # each file followed through renames, so a folder moved since (an archived feature) keeps the date
+        # its pages were first added, not the move's; its pages when it has any, else every file
+        files = run("git", "-C", str(root), "ls-files", "-z", "--", rel, check=False).stdout.split("\0")
+        files = [f for f in files if f]
+        pages = [f for f in files if f.lower().endswith((*HTML, ".md", ".pdf"))]
+        dates = [d for f in (pages or files)[:200] if (d := first_commit_date(root, f))]
+        if dates:
+            return min(dates, key=lambda d: dt.datetime.fromisoformat(d.replace("Z", "+00:00")))
+        out = run("git", "-C", str(root), "log", "--format=%aI", "--", rel, check=False).stdout.split()
+    else:
+        out = run("git", "-C", str(root), "log", "--follow", "--diff-filter=A", "--format=%aI", "--", rel,
+                  check=False).stdout.split()
+    return out[-1] if out else None
+
+
+def created_of(repo: Repo, art: dict, location: str) -> str | None:
+    """The artefact's creation date: as stored, else from git."""
+    if art.get("created"):
+        return parse_when(art["created"])
+    return first_commit_date(repo.root, location)
+
+
+def created(repo: Repo, aid: str, when: str | None = None, auto: bool = False) -> dict:
+    """Show, set (a date) or recompute from git (--auto) when an artefact was created."""
+    cfg = repo.config()
+    if aid not in cfg["artefacts"]:
+        repo.artefact(aid)  # the "no artefact" error
+    art = cfg["artefacts"][aid]
+    if not when and not auto:
+        loc = locate(repo, aid, art)
+        return {"id": aid, "created": created_of(repo, art, loc), "stored": bool(art.get("created")),
+                "from_git": first_commit_date(repo.root, loc)}
+    if auto:
+        art.pop("created", None)
+        value = first_commit_date(repo.root, locate(repo, aid, art))
+        if not value:
+            raise Fail(f"{aid} has no commits yet: commit it, or give a date")
+    else:
+        value = parse_when(when)
+    art["created"] = value
+    save_yaml(repo.config_path, cfg)
+    return {"id": aid, "created": value, "next": "commit artefacts.yaml, then publish --changed to show it"}
+
+
 def feature_dir(root: Path, feature: str) -> Path | None:
     hits = sorted((root / "changes").glob(f"{feature}-*")) if (root / "changes").is_dir() else []
     return hits[0] if hits else None
 
 
-def new(repo: Repo, aid: str, feature: str | None, kind: str, title: str | None) -> dict:
+def templates() -> list[str]:
+    """The page templates `new --template` offers: each a folder in artefacts_templates/."""
+    return sorted(p.name for p in TEMPLATES_SRC.iterdir() if p.is_dir()) if TEMPLATES_SRC.is_dir() else []
+
+
+def house(repo: Repo) -> tuple[dict[str, Path], list[str]]:
+    """The project's house style (artefacts/house.css and house.js), written from the pack's default the
+    first time a template needs it, so the project owns its look from then on."""
+    made = []
+    for name in HOUSE_FILES:
+        mine = repo.dir / name
+        if not mine.is_file():
+            shutil.copyfile(TEMPLATES_SRC / name, mine)
+            made.append(str(mine.relative_to(repo.root)))
+    return {name: repo.dir / name for name in HOUSE_FILES}, made
+
+
+def from_template(repo: Repo, name: str, folder: Path, values: dict[str, str]) -> list[str]:
+    """Copy a template into a new artefact's folder, with the house style copied in beside it (a
+    snapshot, so the page keeps its look); {{title}}, {{project}}, {{date}} and {{id}} filled in."""
+    import html
+    src = TEMPLATES_SRC / name
+    if not src.is_dir():
+        raise Fail(f"no template {name!r}: there are {', '.join(templates())}")
+    files, made = house(repo)
+    for f in sorted(src.rglob("*")):
+        if f.is_file():
+            dest = folder / f.relative_to(src)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if f.suffix in (".html", ".md", ".css", ".js", ".svg"):
+                text = f.read_text(encoding="utf-8")
+                for k, v in values.items():
+                    text = text.replace("{{" + k + "}}", html.escape(v) if f.suffix in (".html", ".svg") else v)
+                dest.write_text(text, encoding="utf-8")
+            else:
+                shutil.copyfile(f, dest)
+    for name_, path in files.items():
+        shutil.copyfile(path, folder / name_)
+    return made
+
+
+def restyle(repo: Repo, aid: str) -> dict:
+    """Take the project's current house style into an artefact made from a template."""
+    cfg = repo.config()
+    art = cfg["artefacts"].get(aid)
+    if not art:
+        raise Fail(f"no artefact {aid!r}")
+    folder = repo.root / art.get("source", f"artefacts/{aid}")
+    if not folder.is_dir() or not any((folder / n).is_file() for n in HOUSE_FILES):
+        raise Fail(f"{aid} has no house.css or house.js: it wasn't made from a template")
+    files, made = house(repo)
+    changed = []
+    for name, path in files.items():
+        dest = folder / name
+        if dest.is_file() and dest.read_bytes() != path.read_bytes():
+            shutil.copyfile(path, dest)
+            changed.append(str(dest.relative_to(repo.root)))
+    return {"id": aid, "changed": changed, **({"house_made": made} if made else {}),
+            "next": "look at it, commit, then publish" if changed else "already in the current house style"}
+
+
+def new(repo: Repo, aid: str, feature: str | None, kind: str, title: str | None,
+        template: str | None = None) -> dict:
     cfg = repo.config()
     if feature:
         feature = str(feature).zfill(3)
@@ -699,8 +2593,20 @@ def new(repo: Repo, aid: str, feature: str | None, kind: str, title: str | None)
     if folder.exists():
         raise Fail(f"{folder} already exists")
     folder.mkdir(parents=True)
-    entry = {"title": title or aid.replace("-", " ").capitalize(), "source": f"artefacts/{aid}", "kind": kind}
-    if kind in STARTERS:
+    entry = {"title": title or aid.replace("-", " ").capitalize(), "source": f"artefacts/{aid}", "kind": kind,
+             "created": now()}
+    made = []
+    if template:
+        entry["kind"] = "html"
+        entry["template"] = template
+        try:
+            made = from_template(repo, template, folder, {"title": entry["title"], "id": aid,
+                                                          "project": str(cfg.get("project") or ""),
+                                                          "date": dt.date.today().isoformat()})
+        except Fail:
+            shutil.rmtree(folder)
+            raise
+    elif kind in STARTERS:
         name, text = STARTERS[kind]
         (folder / name).write_text(text.format(title=entry["title"], id=aid), encoding="utf-8")
     if feature:
@@ -708,7 +2614,11 @@ def new(repo: Repo, aid: str, feature: str | None, kind: str, title: str | None)
     cfg["artefacts"][aid] = entry
     save_yaml(repo.config_path, cfg)
     linked = link(repo).get(aid)
-    return {"id": aid, "folder": str(folder), "link": linked}
+    return {"id": aid, "folder": str(folder), "link": linked,
+            **({"template": template, "files": sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*")
+                                                      if p.is_file())} if template else {}),
+            **({"house_made": made, "house_note": "the project's house style: edit its tokens to the project's look"}
+               if made else {})}
 
 
 def link(repo: Repo) -> dict:
@@ -716,6 +2626,8 @@ def link(repo: Repo) -> dict:
     made = {}
     for aid, art in repo.config()["artefacts"].items():
         feature = art.get("feature")
+        if "path" in art:
+            continue  # adopted: it already lives in its feature folder
         fdir = feature_dir(repo.root, str(feature)) if feature else None
         if not fdir:
             continue
@@ -736,20 +2648,28 @@ def link(repo: Repo) -> dict:
     return made
 
 
-def status(repo: Repo) -> list[dict]:
+def status(repo: Repo, tag_filter: list[str] | None = None) -> list[dict]:
     cfg = repo.config()
+    try:
+        tcfg = target_for(cfg, None)[1]
+    except Fail:
+        tcfg = None
     last: dict[str, dict] = {}
     for e in repo.log():
         last[e["id"]] = e
     rows = []
     for aid, art in cfg["artefacts"].items():
-        src = repo.root / art.get("source", f"artefacts/{aid}")
-        row = {"id": aid, "title": art.get("title", aid), "feature": art.get("feature")}
+        if not has_tags(art, tag_filter):
+            continue
+        row = {"id": aid, "title": art.get("title", aid), "feature": art.get("feature"),
+               **({"tags": tags_of(art)} if art.get("tags") else {})}
         try:
-            commit = require_committed(repo.root, src)
-            files = build_tree(repo.root, src, art.get("kind") or detect_kind(src), art.get("title") or aid)
+            src = repo.root / locate(repo, aid, art)
+            files, commit, *_ = version_files(repo, aid, art, src, cfg, tcfg)
             digest = tree_hash(files)
             row["state"] = "committed"
+            if src.relative_to(repo.root).as_posix() != art.get("source", f"artefacts/{aid}"):
+                row["moved_to"] = src.relative_to(repo.root).as_posix()
         except Fail as exc:
             row["state"], commit, digest = "uncommitted", None, None
             row["problem"] = str(exc).splitlines()[0]
@@ -973,13 +2893,23 @@ def signed_link(tname: str, tcfg: dict, scope: str, ttl: str, nxt: str | None = 
     if not key:
         raise Fail(f"no signing key for {tname} on this machine — run `setup access` (it makes one)")
     seconds = parse_ttl(ttl)
-    q = urllib.parse.urlencode({"t": mint(key, scope, seconds), **({"next": nxt} if nxt else {})})
     expires = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=seconds)).strftime("%Y-%m-%d %H:%M UTC")
-    return {"url": f"{tcfg['base_url'].rstrip('/')}/_auth?{q}", "scope": scope or "(everything)", "expires": expires}
+    base = tcfg["base_url"].rstrip("/")
+    if tcfg.get("sso") and nxt is None:
+        # behind Cloudflare Access: a share link goes through /_share (Access lets it through; the Worker checks it)
+        q = urllib.parse.urlencode({"t": mint(key, scope, seconds)})
+        return {"url": f"{base}/_share/{scope + '/' if scope else ''}?{q}", "scope": scope or "(everything)", "expires": expires}
+    q = urllib.parse.urlencode({"t": mint(key, scope, seconds), **({"next": nxt} if nxt else {})})
+    return {"url": f"{base}/_auth?{q}", "scope": scope or "(everything)", "expires": expires}
 
 
 def signin(target: str | None, ttl: str, show: bool) -> dict:
     name, t, _ = _target_cfg(target)
+    if t.get("sso"):  # Cloudflare Access: the site itself asks you to sign in; there's no link to make
+        if sys.platform == "darwin" and not show:
+            subprocess.run(["open", t["base_url"]], check=False)
+            return {"opened": t["base_url"], "sign_in": "Cloudflare Access (an emailed one-time code)"}
+        return {"url": t["base_url"], "sign_in": "Cloudflare Access: open it and sign in"}
     link = signed_link(name, t, "", ttl, "/")
     if sys.platform == "darwin" and not show:
         subprocess.run(["open", link["url"]], check=False)
@@ -999,8 +2929,9 @@ def worker_name(bucket: str) -> str:
     return "sdlc-artefacts-" + re.sub(r"[^a-z0-9-]", "-", bucket.lower())
 
 
-def deploy_index_worker(bucket: str, host: str, zone_name: str) -> str:
-    """Deploy the Worker that serves the bucket on its hostname (folder URLs → index.html)."""
+def deploy_index_worker(bucket: str, host: str, zone_name: str, sso: dict | None = None) -> str:
+    """Deploy the Worker that serves the bucket on its hostname (folder URLs → index.html). With `sso`
+    (Cloudflare Access's team domain and the application's AUD), it also accepts Access's sign-in."""
     with tempfile.TemporaryDirectory() as tmp:
         shutil.copy(WORKER_SRC, Path(tmp) / "index.js")
         (Path(tmp) / "wrangler.json").write_text(json.dumps({
@@ -1008,6 +2939,7 @@ def deploy_index_worker(bucket: str, host: str, zone_name: str) -> str:
             "workers_dev": False, "preview_urls": False,
             "routes": [{"pattern": f"{host}/*", "zone_name": zone_name}],
             "r2_buckets": [{"binding": "BUCKET", "bucket_name": bucket}],
+            **({"vars": {"ACCESS_TEAM": sso["team"], "ACCESS_AUD": sso["aud"]}} if sso else {}),
         }, indent=1))
         run("wrangler", "deploy", "--config", str(Path(tmp) / "wrangler.json"), cwd=Path(tmp))
     return worker_name(bucket)
@@ -1030,7 +2962,8 @@ def index_check(base_url: str) -> tuple[bool | None, str]:
 
 
 def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None,
-               confirmed: bool = False) -> dict:
+               confirmed: bool = False, team: str | None = None, aud: str | None = None, email: str | None = None,
+               account: str | None = None, how: bool = False) -> dict:
     if step == "status":
         return setup_status(target)
     name, t, ucfg = _target_cfg(target)
@@ -1091,7 +3024,7 @@ def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None
         b = backend(t)
         if b.get(INDEX_PROBE) is None:
             b.put(INDEX_PROBE, b"<!doctype html><p>" + INDEX_MARK + b"</p>\n", "text/html; charset=utf-8")
-        deploy_index_worker(bucket, host, zone_name)
+        deploy_index_worker(bucket, host, zone_name, t.get("sso"))
         for _ in range(10):  # a new route takes a few seconds to reach the edge
             ok, detail = index_check(t["base_url"])
             if ok is not False:
@@ -1121,7 +3054,7 @@ def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None
         if not key:
             key = secrets.token_urlsafe(32)
             where = store_key(name, key)
-        deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]))
+        deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), t.get("sso"))
         proc = subprocess.run(["wrangler", "secret", "put", "SIGNING_KEY", "--name", worker_name(bucket)],
                               input=key, text=True, capture_output=True, cwd=user_config_path().parent)
         if proc.returncode != 0:
@@ -1136,6 +3069,10 @@ def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None
         _mark(ucfg, name, step, ok)
         return {"step": step, "ok": ok, "detail": detail + (f"; signing key kept in {where}" if where else ""),
                 "next": "sign in with `signin` (opens a link in your browser)" if ok else None}
+    if step == "sso":
+        if how:
+            return {"step": "sso", "how": SSO_STEPS.format(host=t["host"])}
+        return setup_sso(name, t, ucfg, team, aud, yes, zone, email, account)
     if step == "retention":
         locks = r2_locks(bucket)
         if "_v/" in locks and "ndefinite" in locks:
@@ -1169,6 +3106,214 @@ def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None
 
 
 SETUP_ORDER = ("login", "bucket", "domain", "index", "access", "retention", "smoke")
+
+# Cloudflare Access (optional, after `access`): the owner signs in with Cloudflare's own sign-in (an emailed
+# one-time code) on any device, instead of a signed link. The Access application is made by the owner in the
+# Cloudflare dashboard (it holds their email, so we never send it); this step wires the Worker to it and checks.
+SSO_STEPS = """In the Cloudflare dashboard (dash.cloudflare.com), Zero Trust:
+  1. Zero Trust → Overview: Account details → Team name. Your team domain is <team name>.cloudflareaccess.com.
+     (The email one-time PIN login is on by default; choose the Free plan if asked.)
+  2. Zero Trust → Access controls → Applications → Add an application → Self-hosted:
+       name: artefacts; session duration: 1 month
+       public hostname: {host}  (path empty: the whole site)
+       policy "owner": Action Allow, Include → Emails → your email address
+     Save, then open the application and copy its Application Audience (AUD) tag.
+  3. Add a second Self-hosted application:
+       name: artefacts share links; public hostname: {host}, path: _share
+       policy "share links": Action Bypass, Include → Everyone
+     (share links are still checked by the Worker: a signed, expiring token for one artefact)
+Then: artefacts.py setup sso --team <team>.cloudflareaccess.com --aud <AUD tag> --yes"""
+
+
+# Done for the owner (the default): they only authorise. Wrangler's own login can't manage Access, so we open
+# Cloudflare's token page with exactly two permissions ticked (Access apps and policies: edit; Access
+# organizations: read), scoped to this account. The owner clicks Create token, then Copy. We take the token from
+# the clipboard (checked with Cloudflare, kept in the keychain, the clipboard cleared, never printed), then
+# create both Access applications, wire the Worker and check.
+CF_API = "https://api.cloudflare.com/client/v4"
+SSO_PERMS = [{"key": "access", "type": "edit"}, {"key": "access_acct", "type": "read"}]
+
+
+def cf_whoami(account: str | None = None) -> tuple[str, str]:
+    """(account id, the signed-in user's email) from wrangler's login."""
+    proc = run("wrangler", "whoami", "--json", check=False)
+    try:
+        d = json.loads(proc.stdout)
+    except ValueError:
+        raise Fail("wrangler isn't signed in: run `setup login` first") from None
+    accts = d.get("accounts") or []
+    if account:
+        accts = [a for a in accts if account in (a.get("id"), a.get("name"))]
+    if len(accts) != 1:
+        raise Fail("pick the Cloudflare account with --account <id or name>: "
+                   + ", ".join(a.get("name", "?") for a in d.get("accounts") or []))
+    return accts[0]["id"], d.get("email") or ""
+
+
+def cf_api(token: str, method: str, path: str, body: dict | None = None):
+    req = urllib.request.Request(CF_API + path, method=method, data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json", "User-Agent": UA})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            d = json.loads(resp.read())
+    except urllib.error.HTTPError as exc:
+        try:
+            d = json.loads(exc.read())
+        except ValueError:
+            raise Fail(f"Cloudflare API {method} {path}: HTTP {exc.code}") from None
+    if not d.get("success"):
+        errs = "; ".join(f"{e.get('code')}: {e.get('message')}" for e in d.get("errors") or []) or "failed"
+        raise Fail(f"Cloudflare API {method} {path}: {errs}")
+    return d.get("result")
+
+
+def token_page(account_id: str) -> str:
+    q = urllib.parse.urlencode({"permissionGroupKeys": json.dumps(SSO_PERMS, separators=(",", ":")),
+                                "name": "sdlc artefacts sign-in"})
+    return f"https://dash.cloudflare.com/?to=/{account_id}/api-tokens&{q}"
+
+
+def _clipboard() -> str:
+    return run("pbpaste", check=False).stdout.strip() if sys.platform == "darwin" else ""
+
+
+def obtain_api_token(name: str, account_id: str, wait: int = 300) -> str:
+    """The stored token if it still works; else open the token page and take the new token from the clipboard."""
+    kname = f"{name}-cfapi"
+    tok = load_key(kname)
+    ok = lambda x: (cf_api(x, "GET", f"/accounts/{account_id}/tokens/verify") or {}).get("status") == "active"  # noqa: E731
+    if tok:
+        try:
+            if ok(tok):
+                return tok
+        except Fail:
+            pass
+    env_tok = os.environ.get("SDLC_CF_API_TOKEN", "").strip()
+    if env_tok:
+        if not ok(env_tok):
+            raise Fail("SDLC_CF_API_TOKEN isn't an active token for this account")
+        store_key(kname, env_tok)
+        return env_tok
+    if sys.platform != "darwin":
+        raise Fail(f"open {token_page(account_id)}, create the token, then re-run with SDLC_CF_API_TOKEN set to it")
+    before = _clipboard()
+    subprocess.run(["open", token_page(account_id)], check=False)
+    print("Opened Cloudflare's token page with two permissions ticked (Access apps and policies: edit;\n"
+          "Access organizations: read). Click Create token, then Copy. Waiting for it on the clipboard…",
+          file=sys.stderr, flush=True)
+    deadline = time.time() + wait
+    seen = {before}
+    while time.time() < deadline:
+        time.sleep(1.5)
+        c = _clipboard()
+        if c in seen or not re.fullmatch(r"[A-Za-z0-9_\-]{30,120}", c):
+            continue
+        seen.add(c)
+        try:
+            if ok(c):
+                store_key(kname, c)
+                subprocess.run(["pbcopy"], input="", text=True, check=False)  # don't leave it on the clipboard
+                return c
+        except Fail:
+            continue
+    raise Fail("no token arrived on the clipboard within 5 minutes: run `setup sso --yes` again when ready")
+
+
+def provision_access(token: str, account_id: str, host: str, email: str) -> dict:
+    """Both Access applications (the site for the owner; /_share let through), made or brought up to date."""
+    org = cf_api(token, "GET", f"/accounts/{account_id}/access/organizations")
+    team = (org or {}).get("auth_domain")
+    if not team:
+        raise Fail("Zero Trust isn't set up on this account yet: open dash.cloudflare.com → Zero Trust once and "
+                   "choose the Free plan, then run this again")
+    pols = {p.get("name"): p for p in cf_api(token, "GET", f"/accounts/{account_id}/access/policies") or []}
+
+    def policy(pname: str, body: dict) -> str:
+        if pname in pols:
+            return cf_api(token, "PUT", f"/accounts/{account_id}/access/policies/{pols[pname]['id']}", {"name": pname, **body})["id"]
+        return cf_api(token, "POST", f"/accounts/{account_id}/access/policies", {"name": pname, **body})["id"]
+
+    owner = policy("artefacts owner", {"decision": "allow", "include": [{"email": {"email": email}}]})
+    bypass = policy("artefacts share links", {"decision": "bypass", "include": [{"everyone": {}}]})
+    apps = {a.get("domain"): a for a in cf_api(token, "GET", f"/accounts/{account_id}/access/apps") or []}
+
+    def app(domain: str, aname: str, pid: str) -> dict:
+        body = {"name": aname, "domain": domain, "type": "self_hosted", "session_duration": "730h",
+                "app_launcher_visible": False, "policies": [{"id": pid, "precedence": 1}]}
+        if domain in apps:
+            return cf_api(token, "PUT", f"/accounts/{account_id}/access/apps/{apps[domain]['id']}", body)
+        return cf_api(token, "POST", f"/accounts/{account_id}/access/apps", body)
+
+    site = app(host, "artefacts", owner)
+    app(f"{host}/_share", "artefacts share links", bypass)
+    return {"team": team, "aud": site["aud"]}
+
+
+def setup_sso(name: str, t: dict, ucfg: dict, team: str | None, aud: str | None, yes: bool, zone: str | None,
+              email: str | None = None, account: str | None = None) -> dict:
+    host, bucket = t["host"], t["bucket"]
+    if not (team and aud) and not yes:
+        return {"step": "sso", "ok": bool(t.get("sso")), "detail": (f"wired to {t['sso']['team']}" if t.get("sso") else "not set up"),
+                "would_run": (f"open Cloudflare's token page (two Access permissions pre-ticked); you click Create token "
+                              f"and Copy; read the token from the clipboard, keep it in the keychain, clear the clipboard; "
+                              f"create Access applications for {host} (allow: your Cloudflare email{' ' + email if email else ''}; "
+                              f"one-month sign-in) and {host}/_share (bypass, for share links); redeploy Worker "
+                              f"{worker_name(bucket)} to accept Access's sign-in; check"),
+                "next": "confirm, then re-run with --yes",
+                "by_hand": "or make the applications yourself (`setup sso --how`) and pass --team and --aud"}
+    if not (team and aud):
+        account_id, who = cf_whoami(account)
+        token = obtain_api_token(name, account_id)
+        made = provision_access(token, account_id, host, email or who)
+        team, aud = made["team"], made["aud"]
+    if not (team and aud):
+        current = t.get("sso")
+        return {"step": "sso", "ok": bool(current), "detail": (f"wired to {current['team']}" if current else "not set up"),
+                "how": SSO_STEPS.format(host=host), "next": "do the dashboard steps, then re-run with --team, --aud and --yes"}
+    team = team.strip().lower().removeprefix("https://").rstrip("/")
+    if "." not in team:
+        team += ".cloudflareaccess.com"
+    if not re.fullmatch(r"[a-z0-9-]+\.cloudflareaccess\.com", team):
+        raise Fail(f"--team {team!r}: use your team domain, like myteam.cloudflareaccess.com")
+    aud = aud.strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", aud):
+        raise Fail("--aud: the application's Audience (AUD) tag, 64 hex characters, from its Overview page")
+    if not yes:
+        return {"step": "sso", "ok": False, "would_run": f"wrangler deploy Worker {worker_name(bucket)} with "
+                f"ACCESS_TEAM={team} and ACCESS_AUD set (it then accepts Access's sign-in; share links move to /_share/)",
+                "next": "confirm, then re-run with --yes"}
+    sso = {"team": team, "aud": aud}
+    deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), sso)
+    t["sso"] = sso
+    save_yaml(user_config_path(), ucfg)
+    ok, detail = sso_check(t["base_url"], team)
+    _mark(ucfg, name, "sso", ok)
+    return {"step": "sso", "ok": ok, "detail": detail,
+            "next": "open the site and sign in (`signin` opens it)" if ok else "check the dashboard steps (`setup sso`)"}
+
+
+def sso_check(base_url: str, team: str) -> tuple[bool, str]:
+    """Access in front of the site (a redirect to the team's sign-in), and /_share let through to the Worker."""
+    base = base_url.rstrip("/")
+    msgs, ok = [], True
+    for _ in range(10):
+        status, headers, _body = http_probe(base + "/_/")
+        loc = {k.lower(): v for k, v in headers.items()}.get("location", "")
+        if status in (301, 302, 303, 307, 308) and team in loc:
+            break
+        time.sleep(3)
+    else:
+        ok = False
+        msgs.append(f"{base}/ answered {status} without sending you to {team}: is the Access application saved?")
+    status, headers, _body = http_probe(base + "/_share/")
+    if status == 401 and {k.lower(): v for k, v in headers.items()}.get("x-sdlc-auth") == "required":
+        msgs.append("share links reach the Worker")
+    else:
+        ok = False
+        msgs.append(f"{base}/_share/ answered {status}: add the Bypass application for path _share")
+    if ok:
+        msgs.insert(0, f"{base} asks for Cloudflare Access sign-in")
+    return ok, "; ".join(msgs)
 
 
 def serve(target: str | None, port: int | None) -> dict:
@@ -1217,7 +3362,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("setup")
-    s.add_argument("step", choices=["status", "target", *SETUP_ORDER])
+    s.add_argument("step", choices=["status", "target", *SETUP_ORDER, "sso"])
     s.add_argument("--target")
     s.add_argument("--yes", action="store_true", help="carry out the outward-facing action the step proposed")
     s.add_argument("--confirmed", action="store_true", help="index: the user saw the probe page in a browser")
@@ -1229,6 +3374,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--layout")
     s.add_argument("--zone-id")
     s.add_argument("--default", action="store_true")
+    s.add_argument("--team", help="sso: your Cloudflare Access team domain (<team>.cloudflareaccess.com)")
+    s.add_argument("--aud", help="sso: the Access application's Audience (AUD) tag")
+    s.add_argument("--email", help="sso: who may sign in (default: your Cloudflare login's email)")
+    s.add_argument("--account", help="sso: the Cloudflare account (id or name), if you have several")
+    s.add_argument("--how", action="store_true", help="sso: the dashboard steps, to do it by hand")
 
     s = sub.add_parser("init")
     s.add_argument("--project")
@@ -1240,9 +3390,27 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--feature")
     s.add_argument("--kind", choices=KINDS, default="md")
     s.add_argument("--title")
+    s.add_argument("--template", help="start from a page template: " + ", ".join(templates()))
+    s = sub.add_parser("templates", help="the page templates new --template offers")
+    s = sub.add_parser("restyle", help="take the project's current house style into a template artefact")
+    s.add_argument("id")
 
-    sub.add_parser("status")
+    s = sub.add_parser("status")
+    s.add_argument("--tag", action="append", help="only artefacts with this tag (repeat: all of them)")
     sub.add_parser("link")
+    s = sub.add_parser("tag", help="add tags to an artefact (or --remove them)")
+    s.add_argument("id")
+    s.add_argument("tags", nargs="+")
+    s.add_argument("--remove", action="store_true")
+    sub.add_parser("tags", help="every tag in use, with its artefacts")
+    s = sub.add_parser("describe", help="show, set or clear an artefact's description (shown with it in the viewer)")
+    s.add_argument("id")
+    s.add_argument("text", nargs="?")
+    s.add_argument("--clear", action="store_true")
+    s = sub.add_parser("created", help="show or set when an artefact was created (the timeline places it there)")
+    s.add_argument("id")
+    s.add_argument("date", nargs="?", help="2026-11-03 or 2026-11-03T14:00:00+00:00; omit to show")
+    s.add_argument("--auto", action="store_true", help="from git again: the commit that first added its files")
     s = sub.add_parser("signin", help="open a sign-in link for the private target in your browser")
     s.add_argument("--target")
     s.add_argument("--ttl", default="30d")
@@ -1256,10 +3424,46 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--port", type=int)
     for name in ("publish", "versions", "unpublish", "open"):
         s = sub.add_parser(name)
-        s.add_argument("id", nargs="?" if name == "open" else None)
+        s.add_argument("id", nargs="?" if name in ("open", "publish") else None)
         s.add_argument("--target")
         if name == "publish":
             s.add_argument("--dry-run", action="store_true")
+            s.add_argument("--all", action="store_true", help="every artefact, one at a time")
+            s.add_argument("--changed", action="store_true", help="only those changed or moved since their last publish")
+            s.add_argument("--tag", action="append", help="with --all/--changed: only artefacts with this tag")
+            s.add_argument("--preview", action="store_true",
+                           help="with --dry-run: build into a temp folder and serve it on localhost (nothing published)")
+            s.add_argument("--port", type=int, help="the preview's port (default: a free one)")
+    s = sub.add_parser("adopt", help="register pages where they live in feature folders (no copy); safe to repeat")
+    s.add_argument("paths", nargs="*", help="pages or folders (repo paths, or paths under changes/)")
+    s.add_argument("--from-index", help="a file listing page paths, e.g. changes/000-INDEX/ARTEFACTS.md")
+    s.add_argument("--all-features", action="store_true", help="every page in every feature folder")
+    s.add_argument("--tag", action="append", help="tag what it adds")
+    s.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("check", help="is each artefact self-contained? (markup, then the page loaded in Chrome)")
+    s.add_argument("id", nargs="?", help="an artefact, or a page or folder in the repo (registered or not)")
+    s.add_argument("--target")
+    s.add_argument("--no-load", action="store_true", help="skip loading the pages in headless Chrome")
+    s.add_argument("--tag", action="append", help="only artefacts with this tag")
+    s = sub.add_parser("vendor", help="copy what a page loads from outside itself into _deps/ beside it, pinned")
+    s.add_argument("path", nargs="+", help="pages, or folders of pages")
+    s.add_argument("--allow-large", action="store_true", help=f"copy a folder over {VENDOR_CAP // 2**20} MB")
+    s.add_argument("--npm", action="append", default=[], metavar="REF=PKG@X.Y.Z[/FILE]",
+                   help="copy an npm package's module in for the reference REF (node_modules, else the registry)")
+    s.add_argument("--commit", help="the commit to snapshot (default: the source repo's last commit on or "
+                                    "before the page's own)")
+    s.add_argument("--map", action="append", default=[], metavar="OLD=NEW",
+                   help="read a path the page names from another place (a moved or renamed repo or folder)")
+    s.add_argument("--no-load", action="store_true", help="skip loading the pages to find what they fetch")
+    s.add_argument("--refresh", action="store_true",
+                   help="fetch outside URLs again even when snapshot.json already has their copies")
+    s.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("viewer", help="update a target's viewer pages only (after a viewer-only change)")
+    s.add_argument("--target")
+    s.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("urls", help="every artefact's URL, by id and by repo path")
+    s.add_argument("--target")
+    s.add_argument("--tag", action="append", help="only artefacts with this tag")
     s = sub.add_parser("rollback")
     s.add_argument("id")
     s.add_argument("commit")
@@ -1279,7 +3483,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         show(out)
     if isinstance(out, dict) and out.get("ok") is False:
-        return 2  # a setup step that needs the user (a confirmation, or a dashboard step)
+        return 1 if "failed" in out else 2  # a batch with failures; or a setup step that needs the user
     return 0
 
 
@@ -1289,22 +3493,60 @@ def dispatch(a):
             if not (a.name and a.backend):
                 raise Fail("setup target needs --name and --backend")
             return setup_target(a.name, a.backend, a.bucket, a.host, a.path, a.layout, a.default)
-        return setup_step(a.step, a.target, a.yes, a.zone_id, a.confirmed)
+        return setup_step(a.step, a.target, a.yes, a.zone_id, a.confirmed, a.team, a.aud, a.email, a.account, a.how)
     if a.cmd == "signin":
         return signin(a.target, a.ttl, a.show)
+    if a.cmd == "viewer":
+        return viewer(a.target, a.dry_run)
     repo = Repo(ledger_root(a.repo))
     if a.cmd == "share":
         return share(repo, a.id, a.ttl, a.target)
     if a.cmd == "init":
         return init(repo, a.project, a.group, a.target)
     if a.cmd == "new":
-        return new(repo, a.id, a.feature, a.kind, a.title)
+        return new(repo, a.id, a.feature, a.kind, a.title, a.template)
+    if a.cmd == "templates":
+        return {"templates": templates(), "house": [str((repo.dir / n).relative_to(repo.root)) for n in HOUSE_FILES],
+                "next": "new <id> --template <name>"}
+    if a.cmd == "restyle":
+        return restyle(repo, a.id)
     if a.cmd == "status":
-        return status(repo)
+        return status(repo, a.tag)
+    if a.cmd == "tag":
+        return tag(repo, a.id, a.tags, a.remove)
+    if a.cmd == "tags":
+        return tag_list(repo)
+    if a.cmd == "describe":
+        return describe(repo, a.id, a.text, a.clear)
+    if a.cmd == "created":
+        return created(repo, a.id, a.date, a.auto)
     if a.cmd == "link":
         return link(repo)
     if a.cmd == "publish":
+        if a.preview:
+            if not a.dry_run:
+                raise Fail("--preview goes with --dry-run: publish --all --dry-run --preview")
+            if a.changed:
+                raise Fail("--preview shows every artefact: use --all or an id, not --changed")
+            return preview(repo, a.id, a.target, a.port)
+        if a.all or a.changed:
+            if a.id:
+                raise Fail("give an id, or --all / --changed, not both")
+            return publish_many(repo, a.changed, a.target, a.dry_run, a.tag)
+        if not a.id:
+            raise Fail("publish which? give an id, or --all / --changed")
         return publish(repo, a.id, a.target, a.dry_run)
+    if a.cmd == "adopt":
+        if not (a.paths or a.from_index or a.all_features):
+            raise Fail("adopt what? give paths, --from-index FILE or --all-features")
+        return adopt(repo, a.paths, a.from_index, a.all_features, a.dry_run, a.tag)
+    if a.cmd == "urls":
+        return urls(repo, a.target, a.tag)
+    if a.cmd == "check":
+        return check(repo, a.id, a.target, not a.no_load, a.tag)
+    if a.cmd == "vendor":
+        return vendor(repo, a.path[0] if len(a.path) == 1 else a.path, a.commit, a.map, a.dry_run, not a.no_load,
+                      a.allow_large, a.npm, a.refresh)
     if a.cmd == "versions":
         return versions(repo, a.id, a.target)
     if a.cmd == "rollback":
