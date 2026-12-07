@@ -158,7 +158,7 @@ details.dir { margin-top: 14px; }
 details.dir > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 6px 4px; border-bottom: 1px solid var(--line);
   font-weight: 600; list-style: none; }
 details.dir > summary::-webkit-details-marker { display: none; }
-details.dir > summary::before { content: "▸"; color: var(--muted); font-size: .8rem; width: .8em; transition: transform .15s; }
+details.dir > summary::before { content: ""; width: 14px; height: 14px; flex: none; background: var(--muted); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / contain no-repeat; transition: transform .15s; }
 details.dir[open] > summary::before { transform: rotate(90deg); }
 details.dir > summary .dname { font: 600 .92rem ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
 details.dir > summary a.dname { text-decoration: none; }
@@ -452,10 +452,11 @@ body.index main { max-width: none; margin: 0; padding: 0; }
 .sidenav { grid-row: 2; grid-column: 1; min-height: 0; overflow: auto; overflow-x: hidden; overscroll-behavior: contain; background: var(--side);
   border-right: 1px solid var(--line); display: flex; flex-direction: column; }
 /* the title bar (VS Code's, with its command centre): ☰ and the name on the left, the search in the middle */
-.titlebar { grid-row: 1; grid-column: 1 / -1; display: grid; grid-template-areas: "left views search";
-  /* the left cell is exactly the side bar's width, so the view tabs start at the content's left edge */
-  grid-template-columns: var(--side-w, 280px) max-content minmax(0, 1fr);
-  align-items: center; gap: 0; padding-right: 12px; background: var(--side); border-bottom: 1px solid var(--line); z-index: 50; }
+.titlebar { grid-row: 1; grid-column: 1 / -1; display: grid; grid-template-areas: "left views search .";
+  /* the left cell is exactly the side bar's width, so the view tabs start at the content's left edge; the last
+     cell is as wide as the tabs reach into the content (--tb-lead, measured), so the search is centred on the content */
+  grid-template-columns: var(--side-w, 280px) max-content minmax(0, 1fr) var(--tb-lead, 0px);
+  align-items: center; gap: 0; background: var(--side); border-bottom: 1px solid var(--line); z-index: 50; }
 .tb-left { grid-area: left; display: flex; align-items: center; gap: 6px; min-width: 0; align-self: stretch; border-right: 1px solid var(--line); }
 .titlebar .brand { flex: none; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; text-decoration: none; color: var(--fg); }
 .titlebar .searchbox { grid-area: search; justify-self: center; width: min(600px, calc(100% - 24px)); position: relative; display: flex; align-items: center; min-width: 0; height: 28px; border-radius: 6px;
@@ -499,7 +500,7 @@ details.sec { border-top: 1px solid var(--line); }
 details.sec > summary { display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px 0 2px; cursor: pointer; list-style: none;
   font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .02em; user-select: none; }
 details.sec > summary::-webkit-details-marker { display: none; }
-details.sec > summary::before { content: "›"; width: 16px; text-align: center; font-size: 14px; font-weight: 400; transition: transform .1s; }
+details.sec > summary::before { content: ""; width: 16px; height: 14px; flex: none; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / 14px no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m9 18 6-6-6-6'/%3E%3C/svg%3E") center / 14px no-repeat; transition: transform .1s; }
 details.sec[open] > summary::before { transform: rotate(90deg); }
 details.sec > summary .st { flex: 1; }
 details.sec > summary .n { font-weight: 400; color: var(--muted); }
@@ -562,7 +563,7 @@ details.sec > summary:focus-visible { outline: 1px solid var(--focus); outline-o
   background: var(--status); color: #fff; font-size: 12px; overflow: hidden; white-space: nowrap; }
 .sb-left, .sb-right { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .sb-where { overflow: hidden; text-overflow: ellipsis; }
-.sb-where::before { content: "⌂ "; }
+.sb-where::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 5px; vertical-align: -1px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8'/%3E%3Cpath d='M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8'/%3E%3Cpath d='M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'/%3E%3C/svg%3E") center / contain no-repeat; }
 .statusbar .theme { position: static; width: auto; height: 22px; padding: 0 6px; border: 0; border-radius: 0; background: none; color: #fff; }
 .statusbar .theme:hover { background: rgb(255 255 255 / .15); color: #fff; }
 .statusbar .theme svg { width: 14px; height: 14px; }
@@ -675,7 +676,7 @@ button.tile:focus-visible { outline: 1px solid var(--focus); }
 @media (min-width: 901px) {
   body.nav-closed .sidenav { display: none; }
   body.nav-closed .content { grid-column: 1 / -1; }
-  body.nav-closed .titlebar { grid-template-columns: max-content max-content minmax(0, 1fr); }
+  body.nav-closed .titlebar { grid-template-columns: max-content max-content minmax(0, 1fr) var(--tb-lead, 0px); }
   body.nav-closed .tb-left { padding-right: 12px; }
 }
 @media (max-width: 1100px) { .home-cols { grid-template-columns: minmax(0, 1fr); } .hero { grid-template-columns: minmax(0, 1fr); } }
@@ -885,5 +886,14 @@ body.index .thumb:has(> .qlbtn) { container-type: inline-size; position: relativ
 .snip mark { background: rgb(255 210 87 / .45); color: var(--fg); border-radius: 2px; padding: 0 1px; }
 body.cd-thumb .card .snip, body.cd-name .card .snip { display: none; }
 
-/* the views share the title bar with the search: below 1280px they show their icons only (the name is the tooltip) */
-@media (min-width: 901px) and (max-width: 1280px) { .titlebar .tab .vl { display: none; } .titlebar .tab .tg { font-size: 16px; } }
+/* the views share the title bar with the search: when their names would squeeze it, icons only (the name is the tooltip) */
+@media (min-width: 901px) { .tabs-compact .titlebar .tab .vl { display: none; } .tabs-compact .titlebar .tab .tg { font-size: 16px; } }
+
+/* icons (Lucide, inline SVG) */
+.ic { flex: none; display: inline-block; vertical-align: -0.18em; }
+.ic.fill, .star.on .ic { fill: currentColor; }
+.tab .tg, .s-ic, .sd-ic, .sicon, .navbtn, .sopt { display: inline-grid; place-items: center; }
+.tab .tg .ic { vertical-align: 0; }
+.s-ic .ic, .sd-ic .ic { vertical-align: 0; }
+#sbStars .ic, .statusbar .ic { vertical-align: -1px; }
+body.index .btn, .modal-bar .btn, .hero .btn { gap: 6px; }

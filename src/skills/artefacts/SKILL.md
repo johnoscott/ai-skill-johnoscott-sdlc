@@ -279,9 +279,10 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
 - Each viewer page lists **everything below it, nested by the repo's folders** (where each artefact's files
   live now), with search over the whole subtree. It looks and works like VS Code (its Light+ and Dark+
   themes): a title bar, a side bar, a breadcrumb bar over the view, and a status bar. The title bar, always shown:
-  ☰ (shows and hides the side bar) and the name over the side bar; the views (Home, Cards, List, Carousel, Timeline)
+  the side-bar button (shows and hides the side bar) and the name over the side bar; the views (Home, Cards, List, Carousel, Timeline)
   as tabs from the content's left edge (icons only below 1280px; a second row on a phone); the search, wide, in the
-  space to their right. Focusing the
+  space to their right. Icons are Lucide's (ISC licence), inlined in `app.js` (`LUCIDE`, `ico()`): add any new one
+  there rather than a text glyph. Focusing the
   search lists recent searches (kept in the browser; ↑/↓ and Enter, ✕ forgets one). Its ▾ opens a **Search by** form
   (name, words, content, tag, folder, kind, description, file, feature, created after/before, starred) that writes
   the query, as Gmail does. The query syntax: a word matches anywhere (details or content); `name:`, `tag:` (or
@@ -317,7 +318,7 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     what is inside it, in every view (in the address as `?in=`). A folder with its own page (a feature or
     project) also links there (↗). A folder's chevron opens and closes it; its name chooses and opens it, and closes it only when it is
     already the chosen folder. On
-    hover a folder row has expand-all and collapse-all buttons for everything in it. Remembered. ☰ hides the sidebar,
+    hover a folder row has expand-all and collapse-all buttons for everything in it. Remembered. The side-bar button hides the sidebar,
     remembered; on a narrow screen it slides over the page. The file icon in the Folders header (always shown) shows the
     **artefacts in the tree** too, as files with their type's icon (`</>`, `M↓`, `PDF`) after each folder's
     sub-folders. Clicking one selects it in the view that's open (the carousel moves to it; the others highlight it
@@ -404,7 +405,7 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     them. A click outside the grid closes it too. Esc then leaves full screen. Quick Look is one too (`?look=<path>`):
     Back closes it, Forward reopens it, and closing puts the focus on the item last shown.
   - **Layout.** It uses the whole page: the heading shrinks to one line, and the timeline fills the
-    window's width and the rest of its height. The controls' help is in the ⓘ tooltip. Horizontal, vertical or
+    window's width and the rest of its height. The controls' help is in the info (i) tooltip. Horizontal, vertical or
     **isometric** (the toggle; remembered; `?dir=h|v|iso`), and a full-screen button.
   - **Isometric.** The horizontal timeline is laid on the ground and seen from above at an angle, as in
     the town's avenue of weeks. The calendar is painted on the ground, and time runs away down to the
@@ -419,7 +420,7 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   - **Touch and small screens.** On a phone or tablet, pinching zooms the timeline, not the page.
     Two fingers also pan as they move. One finger pans, and a flick keeps it moving as it slows down.
     Below 900px wide, the view buttons show only their icons. The orientation, placing, tracks, card
-    layout and size settings fold behind a ⚙ button, which closes when you touch the timeline. Zoom
+    layout and size settings fold behind a settings button, which closes when you touch the timeline. Zoom
     and Today / Day / Week / Month stay on one row, and the tags and track pills each scroll in a
     single row. The timeline gets the rest of the height.
   - **Installable.** The site can be installed as an app (Install app in Chrome or Edge; Add to Home
@@ -429,7 +430,7 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     addresses. The worker serves `_viewer/` as `no-cache`, so every load checks with the server, and a
     `viewer` update shows on the next reload in the browser and in the installed app alike. The
     manifest is fetched with the sign-in's cookie, so installing works behind Cloudflare Access.
-  - **Tracks (swimlanes).** The ☰ Tracks toggle splits the timeline into a band per value of a
+  - **Tracks (swimlanes).** The Tracks toggle splits the timeline into a band per value of a
     dimension: **Tags**, **Group**, **Group / project** or **Kind**. An artefact with several tags is in
     each of their tracks, and an untagged one is in "(untagged)". Each track has its own name, colour and
     axis. With few tracks each gets several rows; with many, one row each, and the view scrolls across.
