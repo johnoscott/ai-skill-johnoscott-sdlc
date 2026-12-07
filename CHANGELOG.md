@@ -2,6 +2,11 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 018 A child repo's own artefacts ledger — 2026-12-07
+
+- In a workspace, a child repo whose `sdlc.yaml` says `artefacts: {ledger: here}` keeps its own artefacts: its registry and publish log live in the child, "committed" means committed in the child's git, and it publishes under its own project name (`<group>/<child>/<id>`), never colliding with the workspace's. The group page lists both.
+- `sdlc doctor` accepts the `artefacts` key in `sdlc.yaml`.
+
 ## 017 Thumbnail controls: hover to enlarge, and Quick Look — 2026-12-07
 
 - Small thumbnails (List, Home, the Carousel strip, Timeline cards) show a larger copy with their title after a short hover.
