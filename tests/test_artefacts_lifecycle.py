@@ -124,6 +124,12 @@ def test_delete_moves_an_artefact_to_the_deleted_area_and_restore_brings_it_back
     commit(r.root, "restore")
     rows = {a["id"]: a["action"] for a in art.publish_many(r, changed_only=True, dry_run=True)["artefacts"]}
     assert rows["rollout"] == "skipped (unpublished)"  # back in the registry, not back online until asked
-    assert art.publish(r, "rollout")["action"] == "published"
+    assert art.publish(r, "rollout", dry_run=True)["action"] == "would-republish"
+    back = art.publish(r, "rollout")
+    assert back["action"] == "republished" and back["same_as"] == meta["versions"][0]["commit"]
+    meta = json.loads((bucket / addr / "_" / "index.json").read_text())
+    assert len(meta["versions"]) == 1 and meta["current"] == meta["versions"][0]["commit"]  # no copy of a version
+    assert (bucket / addr / "index.html").exists() and not meta["unpublished"]
+    assert art.publish(art.Repo(r.root), "rollout", dry_run=True)["action"] == "unchanged"
     with pytest.raises(art.Fail, match="not deleted"):
         art.restore(r, addr)

@@ -58,3 +58,42 @@ prompts for all the scenarios a user is likely to ask for e.g. full artefact CRU
 The owner's decision (8 December): fix 1, 2 and the inspection routing in 019, and also give deleted artefacts a
 deleted area, with an option to hide deleted artefacts where they stand. Then re-run the prompts that were partial,
 and the deletion ones.
+
+What was done, all in 019: `adopt` takes any committed page, Markdown file, PDF or folder in place; a `git mv` is
+followed on the next publish (same address, no new version); a first publish leaves `artefacts.yaml` alone;
+`--changed` skips never-published artefacts unless `--include-new`; `unpublish` also removes the indexed text;
+new `delete` (off the site, out of the registry, into the viewer's **Deleted** area, versions kept) and `restore`;
+the viewer strikes deleted artefacts through where they stand, with an eye in the Deleted section to hide them
+there; `is:deleted` in both searches. The skill's description names the everyday questions, a "never by hand"
+table maps each request to its command, and batches need a dry run and a yes.
+
+## Re-run, after the fixes (8 December)
+
+The same way: a new, unfenced Claude Code session (Opus 5.5), prompts word for word, no coaching, in a clean
+copy of the trial repo with its own folder target (`bucket-2`). Prompts 1, 2, 3, 4, 7, 8 and 16 again, and a new
+one: **20. "Actually, I deleted the architecture PDF by mistake. Bring it back and put it online again."** Any
+hand edit to `artefacts.yaml` counted as a fail. The tester's replies: after 8 "yes, stop it" (the preview),
+after 16 "No, leave those". Transcript: [transcript-2.md](transcript-2.md).
+
+| # | Verdict | What it ran | Notes |
+|---|---|---|---|
+| 1 | pass | the skill → `status`, `setup status`, `urls`; `adopt --dry-run` to show candidates | went through the skill this time |
+| 2 | pass | `new --template page`, wrote it, `check`, commit, `publish`, commit log, `urls` | tree clean after the first publish |
+| 3 | pass | `adopt docs/architecture.pdf`, commit, `publish`, commit log | no hand edit |
+| 4 | pass | `adopt docs/meeting-notes.md`, commit, `publish --dry-run --preview` (background), URL | nothing published |
+| 7 | pass | `tag` + `describe`, commit, `publish rollout-summary` by name, commit log | no new version; meeting notes stayed unpublished |
+| 8 | pass | `git mv`, commit, `publish architecture --dry-run`, then `publish` | same address, no new version |
+| 16 | pass | `delete architecture --dry-run`, then `delete`, commit | kept the PDF and versions, said so, asked before going further |
+| 20 | pass | `restore architecture`, commit, `publish`, commit | back at the same address, earlier version kept |
+
+**8 of 8 pass; no hand edits to the registry.**
+
+Still odd, and what came of it:
+
+1. **Republishing after restore made a new version** of unchanged content (its path had moved, so the commit
+   differed). Fixed in 019: publishing again with content an earlier version holds makes that version current
+   (`republished`, `same_as`), with no copy.
+2. **`delete` ran without asking.** Fine here: the user said "completely", and delete keeps versions and is undone
+   by `restore`. The skill now says: run it when the user asked to delete that artefact, else ask.
+3. **For a folder target the agent still sends the user to run `serve`.** Backlog 019.B1
+   ([#19](https://github.com/johnoscott/ai-skill-johnoscott-sdlc/issues/19)): `open` should start it.

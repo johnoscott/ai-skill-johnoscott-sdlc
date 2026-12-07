@@ -47,7 +47,7 @@ pages or `artefacts/publish-log.jsonl` any other way.
 | a tag or a description | `SCRIPT tag` / `SCRIPT describe`, commit, `publish <id>` (no new version) |
 | it moved | `git mv` and commit: the next publish follows it (same address, no new version) |
 | it off the site, kept registered | `SCRIPT unpublish <id>` |
-| it gone | `SCRIPT delete <id>` (`--dry-run` first): off the site and out of the registry, into the viewer's Deleted area, versions kept; its files in git stay (ask before `git rm`). `SCRIPT restore <id>` undoes it |
+| it gone | `SCRIPT delete <id>` (`--dry-run` first; run it when the user asked to delete that artefact, else ask): off the site and out of the registry, into the viewer's Deleted area, versions kept; its files in git stay (ask before `git rm`). `SCRIPT restore <id>` undoes it |
 | to find one | `SCRIPT search '<words or fields>'` (below) |
 
 **Batches need a dry run and a yes.** Before `publish --all` or `publish --changed`, run it with `--dry-run`,
@@ -292,6 +292,8 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   published it, and the URL of each. It reads the bucket, not git, so it shows exactly what readers
   can reach.
 - `SCRIPT rollback <id> <commit>` makes an older version current again. Nothing is deleted.
+- Publishing again after `unpublish` or `restore`, with content an earlier version already holds, makes that
+  version current again (`republished`, `same_as` its commit; dry run `would-republish`): no copy of it.
 - `SCRIPT unpublish <id>` removes the current copy (and its indexed text) only. **Every version stays in the
   bucket** (locked, when retention is on). It stays registered, shown as unpublished.
 - `SCRIPT delete <id>` (try `--dry-run` first) unpublishes it, takes it out of `artefacts.yaml` and marks its

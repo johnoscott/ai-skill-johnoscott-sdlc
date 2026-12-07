@@ -2369,6 +2369,12 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
     sc = check_files(files, addr, all_addresses(repo, cfg, tcfg))
     if sc["warnings"]:
         result["warnings"] = result.get("warnings", []) + sc["warnings"]
+    # back online (after unpublish, or delete and restore) with content an earlier version already has: that
+    # version becomes current again, as a rollback would, rather than a copy of it under a new commit
+    reuse = next((v for v in reversed(meta.get("versions") or []) if v.get("sha256") == digest), None) \
+        if not meta.get("current") else None
+    if dry_run and reuse and not sc["errors"]:
+        return {**result, "action": "would-republish", "same_as": reuse["commit"], **({"from": was} if was and was != location else {})}
     if dry_run:
         return {**result, "action": "blocked" if sc["errors"] else "would-publish", "files": sorted(files),
                 "size": sum(len(v) for v in files.values()), **({"errors": sc["errors"]} if sc["errors"] else {}),
@@ -2378,6 +2384,9 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
                    + "\nmake it self-contained first (artefacts.py vendor <page>), commit, and publish again")
 
     known = {v["commit"]: v for v in meta["versions"]}
+    if reuse:
+        commit = reuse["commit"]  # the version that already holds this content
+        made = reuse.get("made") or made
     if commit not in known:
         put_tree(b, key("_v", addr, commit), files)  # versions are written once (the bucket lock keeps them)
     for stale in set(meta.get("files", [])) - set(files):
@@ -2409,8 +2418,11 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
     ensure_viewer(b)
     entry = {"id": aid, "action": "publish", "target": tname, "address": addr, "commit": commit,
              "content_sha256": digest, "at": at, "by": version["by"], "url": result["url"], "source": location,
-             "tags": tags}
+             "tags": tags, **({"republished": True} if reuse else {})}
     repo.append_log(entry)
+    if reuse:
+        return {**result, "commit": commit, "action": "republished", "same_as": commit,
+                **({"from": was} if was and was != location else {})}
     return {**result, "action": "published", **({"from": was} if moved else {})}
 
 
@@ -2658,7 +2670,7 @@ def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_
         except Fail as exc:
             failed += 1
             rows.append({"id": aid, "action": "failed", "error": str(exc).splitlines()[0]})
-    todo = [r for r in rows if r["action"] in ("would-publish", "would-move", "would-retag", "would-describe", "would-redate", "would-index")]
+    todo = [r for r in rows if r["action"] in ("would-publish", "would-move", "would-retag", "would-describe", "would-redate", "would-index", "would-republish")]
     out = {"artefacts": rows, "failed": failed,
            "counts": {a: sum(1 for r in rows if r["action"] == a) for a in dict.fromkeys(r["action"] for r in rows)}}
     if dry_run and any(r["action"] == "blocked" for r in rows):

@@ -130,7 +130,7 @@ def test_unpublish_removes_current_and_keeps_versions(env):
     node = json.loads((bucket / "acme/widget-app/_/index.json").read_text())
     assert node["children"]["gone"]["unpublished"] is True
     assert art.status(r)[0]["published"] == "unpublished"
-    assert art.publish(r, "gone")["action"] == "published"  # publishing again brings it back
+    assert art.publish(r, "gone")["action"] == "republished"  # back, as the version it was (019: no copy)
 
 
 def test_feature_artefacts_are_prefixed_and_symlinked_from_the_feature_dir(env):
