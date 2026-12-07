@@ -2307,10 +2307,28 @@ def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_
     return out
 
 
-def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, serve_it: bool = True) -> dict:
+def link_viewer(folder: Path) -> list[str]:
+    """Point a local copy's `_viewer/` files at the viewer's source, so an edit shows on the next reload with
+    nothing republished (a dev preview). Returns the files linked."""
+    d = folder / "_viewer"
+    d.mkdir(parents=True, exist_ok=True)
+    done = []
+    for name in viewer_files():
+        dest = d / name
+        if dest.exists() or dest.is_symlink():
+            dest.unlink()
+        dest.symlink_to((VIEWER_SRC / name).resolve())
+        done.append(name)
+    return done
+
+
+def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, serve_it: bool = True,
+            into: str | None = None, dev: bool = False) -> dict:
     """Publish into a fresh temporary folder and serve it on localhost, so the owner sees the pages and
     the nested index before anything goes to the real target. The registry, the log and the target are
-    not touched; links between artefacts use the real target's layout, so they resolve as they will."""
+    not touched; links between artefacts use the real target's layout, so they resolve as they will.
+    `into` keeps the copy in that folder (emptied first, kept afterwards); `dev` also links its viewer to the
+    viewer's source, so viewer changes show on a reload (`make dev`)."""
     global PREVIEW
     cfg = repo.config()
     try:
@@ -2318,7 +2336,16 @@ def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, s
     except Fail:
         real = {}
     port = port or free_port()
-    folder = Path(tempfile.mkdtemp(prefix="artefacts-preview-"))
+    if into:
+        folder = Path(into).expanduser().resolve()
+        if folder.exists() and any(folder.iterdir()):
+            if not (folder / ".artefacts-preview").is_file():  # only ever empty a folder a preview made
+                raise Fail(f"{folder} isn't empty and isn't a preview's folder: give a new or empty one")
+            shutil.rmtree(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / ".artefacts-preview").write_text("a local preview copy (publish --preview --into); emptied on each run\n")
+    else:
+        folder = Path(tempfile.mkdtemp(prefix="artefacts-preview-"))
     PREVIEW = {"backend": "dir", "path": str(folder), "layout": real.get("layout") or DEFAULT_LAYOUT,
                "base_url": f"http://localhost:{port}"}
     repo.readonly = True
@@ -2338,18 +2365,22 @@ def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, s
         if row.get("action") == "published":
             row["action"] = "previewed"
         row.pop("url", None)
+    if dev:
+        link_viewer(folder)
     result = {"preview": url, "artefacts": rows, "failed": failed, **({"ok": False} if failed else {})}
     if not serve_it:
         return {**result, "folder": str(folder)}
-    print(f"preview at {url}  (nothing published; Ctrl-C or kill to stop; the copy is deleted then)",
-          file=sys.stderr, flush=True)
+    print(f"preview at {url}  (nothing published; Ctrl-C or kill to stop; "
+          + (f"the copy stays in {folder}" if into else "the copy is deleted then") + ")"
+          + ("; the viewer is linked to its source: edit, then reload" if dev else ""), file=sys.stderr, flush=True)
     try:
         subprocess.run([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1",
                         "-d", str(folder)], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except KeyboardInterrupt:
         pass
     finally:
-        shutil.rmtree(folder, ignore_errors=True)
+        if not into:
+            shutil.rmtree(folder, ignore_errors=True)
     return result
 
 
@@ -3486,6 +3517,9 @@ def main(argv: list[str] | None = None) -> int:
             s.add_argument("--preview", action="store_true",
                            help="with --dry-run: build into a temp folder and serve it on localhost (nothing published)")
             s.add_argument("--port", type=int, help="the preview's port (default: a free one)")
+            s.add_argument("--into", help="with --preview: keep the copy in this folder (emptied first)")
+            s.add_argument("--dev", action="store_true",
+                           help="with --preview: link the copy's viewer to its source, so viewer edits show on a reload")
     s = sub.add_parser("adopt", help="register pages where they live in feature folders (no copy); safe to repeat")
     s.add_argument("paths", nargs="*", help="pages or folders (repo paths, or paths under changes/)")
     s.add_argument("--from-index", help="a file listing page paths, e.g. changes/000-INDEX/ARTEFACTS.md")
@@ -3581,7 +3615,7 @@ def dispatch(a):
                 raise Fail("--preview goes with --dry-run: publish --all --dry-run --preview")
             if a.changed:
                 raise Fail("--preview shows every artefact: use --all or an id, not --changed")
-            return preview(repo, a.id, a.target, a.port)
+            return preview(repo, a.id, a.target, a.port, into=a.into, dev=a.dev)
         if a.all or a.changed:
             if a.id:
                 raise Fail("give an id, or --all / --changed, not both")

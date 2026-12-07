@@ -11,9 +11,15 @@ uv run pytest -q                    # render + install + end-to-end hook tests (
 uv run ruff check .
 uv run sdlc build -v all            # → dist/<vendor>/
 uv run sdlc install -v <vendor> --scope user|project [--project-dir DIR] [-n]
+make dev                            # local preview: this repo's artefacts at http://localhost:8790/, viewer linked to src/
 ```
 
 ## Rules
+
+- **Preview new features and changes locally first** (the owner's standing wish, 2026-12-07): run `make dev`
+  in the background and give the owner its `preview at …` URL. The viewer there is linked to
+  `src/scripts/artefacts_viewer/`, so an edit shows on a reload. Update the live site (`artefacts.py viewer`)
+  only when the owner asks.
 
 - **Edit `src/`, never `dist/`** — `dist/` is regenerated on every build/install and is gitignored.
 - **Vendor facts live only in `sdlc/vendors.py`.** A skill body never hard-codes `/x` or `$x`: use
