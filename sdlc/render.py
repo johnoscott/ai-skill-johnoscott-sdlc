@@ -187,9 +187,29 @@ def skill_scripts(skill: SkillSource, name: str, src: Path = SRC) -> dict[str, b
         elif path.is_dir():
             for f in sorted(p for p in path.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
                 files[f"skills/{name}/scripts/{f.relative_to(src / 'scripts').as_posix()}"] = f.read_bytes()
+            # when the folder's sources last changed, so a copy can tell whether it is older than another
+            # (the artefacts viewer: a publish never replaces a newer live viewer with an older one)
+            files[f"skills/{name}/scripts/{entry}/.built.json"] = (json.dumps({"at": source_time(path)}) + "\n").encode()
         else:
             raise TemplateError(f"{skill.path}: script not found: {path}")
     return files
+
+
+def source_time(path: Path) -> str:
+    """When a source folder last changed: its last commit's time (UTC), or now when it has uncommitted changes
+    or isn't in git."""
+    import datetime as dt
+
+    def utc(t: dt.datetime) -> str:
+        return t.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def git(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", *args], cwd=path, capture_output=True, text=True)
+
+    dirty, last = git("status", "--porcelain", "--", "."), git("log", "-1", "--format=%cI", "--", ".")
+    if dirty.returncode == 0 and not dirty.stdout.strip() and last.returncode == 0 and last.stdout.strip():
+        return utc(dt.datetime.fromisoformat(last.stdout.strip()))
+    return utc(dt.datetime.now(dt.timezone.utc))
 
 
 def is_executable(rel: str) -> bool:

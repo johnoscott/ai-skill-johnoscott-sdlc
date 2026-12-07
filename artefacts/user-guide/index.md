@@ -80,6 +80,10 @@ an account.
 Then, once per repo: `artefacts.py init` names the project (from the git remote) and its group (the
 remote's owner). Every published address is `<group>/<project>/<id>`, so check the names first.
 
+In a workspace the artefacts live at the workspace's root. A child repo can keep its own instead: put
+`artefacts: {ledger: here}` in the child's `sdlc.yaml` and run `init` there. It then publishes what's committed
+in the child, under its own project name.
+
 ### Make and publish
 
 | Command | What it does |
@@ -113,15 +117,17 @@ hidden. A page can name an image instead with `<meta name="artefact:thumbnail" c
 ### The viewer
 
 Every folder of the site has the same viewer, laid out like VS Code (in its Light+ and Dark+ themes):
-an activity bar, a **side bar** with the search, starred artefacts, a **folder tree** and the tags, the
-views as tabs, and a status bar. Choosing a folder narrows every view to what's in it; on a phone the
+a **side bar** with starred artefacts, a **folder tree** and the tags, under a head that is always shown:
+☰ (shows and hides the side bar, or ⌘\), the name and the search (⌘F or `/`); the views as tabs (⌘1–⌘5; hold ⌘ to see the keys on the page), and a status bar. Drag the side bar's edge to make it wider or narrower (double-click to reset). Choosing a folder narrows every view to what's in it; on a phone the
 side bar slides over the page. The file icon in the Folders header lists the artefacts in the tree too,
-as files with their type's icon.
+as files with their type's icon. Clicking one selects it in the view you're in; hover its row for ↗ (its own
+page) and a button that copies its link.
 
-- **Home** (the default): the latest change as a hero, a few figures, recent changes by day, and your
-  starred artefacts. Star (☆) anything to pin it there and in the side bar; stars are kept in your
-  browser.
-- A **size slider** sets the thumbnail size in Home, Thumbnails, List and the Carousel, each remembered.
+- **Home** (the default): the last ten changes as a hero that moves on by itself (thumbnails under it, a thin line timing the next
+  slide, a play / pause button, and hovering a thumbnail shows its slide), a few figures, recent changes by day, and your
+  starred artefacts. Star (☆) anything to pin it there and in the side bar. Signed in, your stars
+  follow you to every browser and device; on a local preview they stay in the browser.
+- A **size slider** sets the thumbnail size in Home, Cards, List and the Carousel, each remembered.
 
 - **Timeline** (the default). Artefacts placed in time over a calendar of months, weeks and days,
   opening on the last month with today near the right edge. The weeks around today are named (This
@@ -136,9 +142,11 @@ as files with their type's icon.
   - **Tracks** split it into swimlanes by tag, group, group / project or kind. The pills above filter
     them.
   - Card layouts (title below, title beside, pictures only) and a size slider trade detail for room.
-- **Thumbnails**: a grid of cards across the full width, in the repo's folders, newest first.
-- **List**: sortable columns (name, file, current version, created, published), each folder a heading
-  over its rows.
+- **Cards**: a grid of cards across the full width. **Details** shows the thumbnail only, with its name, or
+  with all its details; **Group by** Folder (the repo's folders, nested), None,
+  Tag or Day (the day each was created, newest first), and **Sort by** any of the List's columns (the two views share it); newest first to start with.
+- **List**: sortable columns (name, file, current version, created, published). **Group by** Folder
+  (each folder a heading over its rows), None, Tag (a heading per tag) or Day (the day each was created, newest first).
 - **Carousel**: one artefact at a time, live and filling the window: its title and description above,
   previous / next and a strip of the rest below.
 
@@ -149,7 +157,14 @@ Clicking a card opens a full-page **preview**, with ← → to step through time
 address and in the browser's history, so **Back** or **Esc** closes only the top one, and a link
 can open one.
 
-Search finds words anywhere, including descriptions; `#tag` filters by tag. The theme button
+Small thumbnails show a larger copy when you rest the mouse on them. Larger ones have a **Quick Look** button
+(the eye): the artefact live over most of the window, with the view still behind it. ← → step through the
+artefacts in the order the view shows them, and **Space** opens and closes it, as in Finder. Unlike the
+preview, which steps through time, Quick Look follows the list in front of you. On a touch screen the button
+is always shown and a tap opens it.
+
+Search finds words anywhere, including descriptions; `#tag` filters by tag. In the side bar's Tags, a click
+chooses one tag, Shift-click adds more, and ✕ clears them. The theme button
 switches light and dark, and previews follow it.
 
 ### On a phone or tablet
