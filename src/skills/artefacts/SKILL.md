@@ -268,28 +268,38 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   of a folder artefact included), so a repo's own index can link to the published pages.
 - Each viewer page lists **everything below it, nested by the repo's folders** (where each artefact's files
   live now), with search over the whole subtree. It looks and works like VS Code (its Light+ and Dark+
-  themes): a side bar, the views as editor tabs over a breadcrumb bar, and a status bar; ☰ in the tab bar shows
-  and hides the side bar.
-  The views are **Home**, Thumbnails, List, Carousel and **Timeline**; Home is the default.
-  - **Home** is a dashboard: the latest change as a hero (Preview, its page, Open), figures (artefacts,
+  themes): a side bar, the views as editor tabs over a breadcrumb bar, and a status bar. Above the side bar, always
+  shown: ☰ (shows and hides the side bar), the name and the search. Keys: ⌘1–⌘5 (Ctrl elsewhere) the views, ⌘F or `/` the
+  search, ⌘\ the side bar; holding ⌘ for 300 ms shows each key on its control. Drag the side bar's right edge to
+  resize it (remembered; double-click resets).
+  The views are **Home**, Cards, List, Carousel and **Timeline**; Home is the default.
+  - **Cards** has a bar above it: **Details** (Thumbnail only, with its Name, or all the Details; the title is
+    in each card's tooltip), **Group by** Folder (nested, the default), None, Tag (an artefact shows under
+    each of its tags; Untagged last) or Day (the day each was created, newest first), and **Sort by** with ▲/▼, the same sort as the List's. Both remembered.
+  - **Home** is a dashboard: the last ten changes as a hero that moves on by itself (every 7 s, with their
+    thumbnails under it, a thin timer line under the current one, a play / pause button, always in view and remembered;
+    hovering a thumbnail shows its slide until the pointer leaves; it waits while the pointer is over it, and starts paused for reduced motion; Preview, its page, Open), figures (artefacts,
     folders, changed this week, starred), recent changes by day, starred ones, and the kinds.
   - **Stars** (☆ on cards, list rows, the carousel, the hero and an artefact's own page) pin artefacts to
     Home and the side bar's Starred section. They're kept in the browser (localStorage), not the bucket.
-  - A **size slider** in the breadcrumb bar sets the thumbnail size of Home, Thumbnails, List and the
+  - A **size slider** in the breadcrumb bar sets the thumbnail size of Home, Cards, List and the
     Carousel's strip, each remembered separately; the Timeline has its own.
   - The side bar has the search, Starred, a **folder tree** with counts, and the tags. Choosing a folder shows only
     what is inside it, in every view (in the address as `?in=`). A folder with its own page (a feature or
-    project) also links there (↗). A folder's chevron or its name opens and closes it (the name also chooses it); on
+    project) also links there (↗). A folder's chevron opens and closes it; its name chooses and opens it, and closes it only when it is
+    already the chosen folder. On
     hover a folder row has expand-all and collapse-all buttons for everything in it. Remembered. ☰ hides the sidebar,
     remembered; on a narrow screen it slides over the page. The file icon in the Folders header (always shown) shows the
     **artefacts in the tree** too, as files with their type's icon (`</>`, `M↓`, `PDF`) after each folder's
-    sub-folders; clicking one opens it. Remembered.
+    sub-folders. Clicking one selects it in the view that's open (the carousel moves to it; the others highlight it
+    and scroll to it); on hover its row has ↗ for its own page and a button that copies its link. Remembered.
   - The breadcrumb bar says where you are (the pages up the address, then the chosen folder); the
     status bar the count, the stars, when it was published, and the theme button.
   - The grid and List show each artefact's **created** date (else when it was first made) and sort by
     it, newest first; the publish time follows as "published …" (its own column in the List).
   - In the List each folder is a **heading over its rows** (its path from the chosen folder, each part a
-    link into it), with no folder column. Dates are one line each, the full date in their tooltip.
+    link into it), with no folder column. Its **Group by** (Folder, None, Tag: a heading per tag, an artefact
+    under each of its tags, Untagged last; or Day: the day each was created, newest first) is its own setting, remembered. Dates are one line each, the full date in their tooltip.
   - The Carousel's title, description and date sit above its live page, which fills the height left; the
     previous / next controls and the strip of thumbnails sit below it. The timeline is the default view. The view you choose is remembered per browser, and a link can pick one: `…/_/?view=timeline&dir=v`.
 - **An artefact's own page** keeps its one-column layout (title, description, the live preview, files,
@@ -300,6 +310,11 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   After a change to the viewer alone, `SCRIPT viewer [--target T] [--dry-run]` updates just those pages:
   no artefact, record or log is touched. It writes to the live site, so check with `--dry-run` first, and
   run it only when the owner has asked for the site to be updated.
+  - **A newer viewer is never replaced by an older one.** Every publish uploads its pack's viewer too, so an
+    older install publishing would undo a newer one. Each viewer copy carries when it was built (`.built.json`
+    from the build; git in a source checkout), `_viewer/version.json` records it, and a publish or `viewer`
+    leaves a later-built viewer alone (`kept-newer`). `viewer --force` replaces it anyway. `viewer` reads the
+    target back after uploading and fails if the new version isn't there.
 - **Created dates.** Each artefact keeps when it was created as `created:` in `artefacts.yaml`.
   - `adopt` sets it from git: the author date of the commit that first added its files, followed through
     renames and archive moves. `new` sets it to now. `publish` fills it in if it's missing.
@@ -389,8 +404,9 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   `adopt --tag <tag>` tags what it adds. `SCRIPT --json tags` lists the tags in use. `status`, `urls`,
   `check` and `publish --all|--changed` take `--tag <tag>` (repeat it to need all of them). A tag change
   is in `artefacts.yaml`: commit it, then `publish --changed` updates the record (`retagged`) with no new
-  version. In the viewer, tags show on each artefact. A folder page has a bar of the tags below it, and
-  clicking one filters to it. Search takes `#tag` (that exact tag), and the search is kept in the
+  version. In the viewer, tags show on each artefact. The side bar's Tags section lists them: clicking one
+  filters to that tag alone (clicking it again clears it), Shift-click adds or removes it from the chosen ones, and
+  ✕ in the section's header clears them. Search takes `#tag` (that exact tag), and the search is kept in the
   address (`…/_/?q=%23wizard`) so a filtered view can be shared as a link.
 - `SCRIPT open [id]` opens the viewer for this project (or one artefact). Every level of the layout has
   its own viewer at `<level>/_/`, from the target's root down to each artefact.
