@@ -228,7 +228,9 @@ third-party URL (a CDN address with an exact version, `name@1.2.3`), and that is
 the user *see* the result first, add `--preview` (`publish --all --dry-run --preview`, or one id). That
 builds everything, thumbnails and nested index pages included, into a temporary folder and serves it at
 `http://localhost:<port>/…/_/` until stopped (`--port N` picks the port, else a free one); the copy is
-deleted then. Nothing goes to the target, and
+deleted then. `--into DIR` keeps the copy in that folder instead (emptied on each run; it refuses a folder a
+preview didn't make), and `--dev` links the copy's `_viewer/` files to the viewer's source, so a change to the
+viewer shows on a reload with nothing republished. Nothing goes to the target, and
 the registry and the log are untouched. It serves until stopped, so start it in the background{%if claude%}
 (Bash with `run_in_background`){%endif%}, give the user the `preview at …` URL it prints on stderr, and
 stop it when they are done.
