@@ -150,6 +150,32 @@ img.th.dim { filter:grayscale(1); opacity:.45; }
 .ncard .x { position:absolute; top:6px; right:6px; color:var(--muted); }
 .ncard .life { position:absolute; left:0; right:0; bottom:0; height:3px; background:var(--accent); transform-origin:left; }
 
+/* Quick Look on feed thumbnails, as 017 has it everywhere else */
+.tw { position:relative; display:block; container-type:inline-size; }
+.ev .tw { width:var(--tw); }
+.qlbtn { position:absolute; right:6px; bottom:6px; display:inline-flex; align-items:center; gap:5px; padding:3px 6px; border-radius:4px;
+  background:rgba(0,0,0,.65); color:#fff; font-size:12px; opacity:0; transition:opacity .12s; }
+.qlbtn:hover { background:var(--accent); }
+.qlbtn .ql-l { display:none; }
+.ev:hover .qlbtn, .post:hover .qlbtn { opacity:1; }
+@container (max-width:111px) { .qlbtn { display:none; } }
+@container (min-width:240px) { .qlbtn .ql-l { display:inline; } }
+.zoom { position:absolute; z-index:6; width:300px; border-radius:6px; border:1px solid var(--line); box-shadow:0 10px 30px rgba(0,0,0,.45);
+  pointer-events:none; background:var(--card); }
+.look-bg { position:absolute; inset:38px 0 22px 0; background:rgba(0,0,0,.45); z-index:7; display:grid; place-items:center; }
+.look { width:75%; height:88%; background:var(--card); border:1px solid var(--line); border-radius:8px; display:flex; flex-direction:column;
+  box-shadow:0 16px 50px rgba(0,0,0,.5); overflow:hidden; }
+.look .lh { display:flex; align-items:center; gap:10px; padding:8px 10px 8px 12px; border-bottom:1px solid var(--line); }
+.look .lh .tt { min-width:0; }
+.look .lh .tt div:first-child { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.look .lh .tt div + div { color:var(--muted); font-size:12px; display:flex; gap:8px; align-items:center; }
+.look .lh .sp { margin-left:auto; display:flex; gap:4px; align-items:center; color:var(--muted); font-size:12px; }
+.look .lb { flex:1; min-height:0; overflow:auto; background:#fff; position:relative; }
+.look .lb img { width:100%; display:block; }
+.look .lb .live { position:absolute; top:8px; right:10px; background:rgba(0,0,0,.6); color:#fff; font-size:11px; padding:2px 8px; border-radius:4px; }
+.look .lf { display:flex; gap:10px; align-items:center; padding:6px 12px; border-top:1px solid var(--line); color:var(--muted); font-size:12px; }
+.look .lf kbd { font:11px ui-monospace, Menlo, monospace; border:1px solid var(--line); border-radius:3px; padding:0 4px; }
+
 /* the design notes */
 .notes { max-width:1240px; margin:0 auto; padding:8px 24px 60px; display:grid; grid-template-columns:1fr 1fr; gap:18px 28px; }
 .notes section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 18px; }
@@ -170,7 +196,7 @@ img.th.dim { filter:grayscale(1); opacity:.45; }
   <h1>020 design: the Feed and notifications</h1>
   <p>Second round, with your answers in. The window below is a working mock in the viewer's own look, with sample events and real
   thumbnails from this site. Switch between <b>List</b> and <b>Posts</b>, drag the size slider, try the filters, hover a row,
-  click the bell, or make an event arrive. The notes and the decisions are under it.</p>
+  use Quick Look on a thumbnail (hover a small one, or its eye; Space, ← →), click the bell, or make an event arrive. The notes and the decisions are under it.</p>
   <div class="bar">
     <button class="pill primary" id="sim">Simulate a publish arriving</button>
     <button class="pill" id="simdel">Simulate a delete arriving</button>
@@ -259,6 +285,7 @@ img.th.dim { filter:grayscale(1); opacity:.45; }
       <tr><td>4. Your own publishes</td><td>"shown"</td><td>shown like any other</td></tr>
       <tr><td>5. Home</td><td>"no; keep recent in Home scoped to the selected path"</td><td>Home is unchanged</td></tr>
       <tr><td>6. Who made it</td><td>"yes"</td><td>"Johno Scott via claude-code" (the git author, then the agent)</td></tr>
+      <tr><td>Round 3</td><td>"add quicklook to the thumbails in the feed"</td><td>hover to enlarge (small), the eye (larger), the event's version, ← → through the feed</td></tr>
       <tr><td>Also asked</td><td>"add the thumbnail size slider; add a list and "posts" view …; notifications should show the thumbnail (and be bigger)"; "add the path to the lists view in the feed (3rd line)"</td><td>the List / Posts switch, the slider, the third line, the cards</td></tr>
     </table>
   </section>
@@ -307,6 +334,10 @@ img.th.dim { filter:grayscale(1); opacity:.45; }
       <li>Filters <b>All · Published · Changed · Removed</b> and <b>Starred only</b>; it also follows the side bar's folder, the
         search box and the hide-deleted switch.</li>
       <li>Repeated publishes of one artefact fold into one row or post, "and 2 more".</li>
+      <li><b>Quick Look</b>, as 017 has it in the other views: a thumbnail under 112 px wide shows a larger copy on hover;
+        wider ones carry the eye (labelled from 240 px, so always in Posts). It opens the artefact live over three quarters
+        of the window, at <b>the version that event made</b> (a move, tag or delete shows the version current then).
+        ← → step through the feed's rows in order; Space opens and closes it, as in Finder.</li>
     </ul>
   </section>
 
@@ -324,7 +355,7 @@ img.th.dim { filter:grayscale(1); opacity:.45; }
 </div>
 
 <script>
-const IC = {"house": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/>", "layout-grid": "<rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\"/>", "list": "<path d=\"M3 12h.01\"/><path d=\"M3 18h.01\"/><path d=\"M3 6h.01\"/><path d=\"M8 12h13\"/><path d=\"M8 18h13\"/><path d=\"M8 6h13\"/>", "gallery-horizontal": "<path d=\"M2 3v18\"/><rect width=\"12\" height=\"18\" x=\"6\" y=\"3\" rx=\"2\"/><path d=\"M22 3v18\"/>", "chart-gantt": "<path d=\"M10 6h8\"/><path d=\"M12 16h6\"/><path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/><path d=\"M8 11h7\"/>", "panel-left": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/>", "trash-2": "<path d=\"M3 6h18\"/><path d=\"M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6\"/><path d=\"M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2\"/><line x1=\"10\" x2=\"10\" y1=\"11\" y2=\"17\"/><line x1=\"14\" x2=\"14\" y1=\"11\" y2=\"17\"/>", "eye-off": "<path d=\"M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49\"/><path d=\"M14.084 14.158a3 3 0 0 1-4.242-4.242\"/><path d=\"M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143\"/><path d=\"m2 2 20 20\"/>", "git-commit-horizontal": "<circle cx=\"12\" cy=\"12\" r=\"3\"/><line x1=\"3\" x2=\"9\" y1=\"12\" y2=\"12\"/><line x1=\"15\" x2=\"21\" y1=\"12\" y2=\"12\"/>", "external-link": "<path d=\"M15 3h6v6\"/><path d=\"M10 14 21 3\"/><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"/>", "file-text": "<path d=\"M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z\"/><path d=\"M14 2v4a2 2 0 0 0 2 2h4\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>", "sliders-horizontal": "<path d=\"M21 4h-7\"/><path d=\"M10 4H3\"/><path d=\"M21 12h-9\"/><path d=\"M8 12H3\"/><path d=\"M21 20h-5\"/><path d=\"M12 20H3\"/><path d=\"M14 2v4\"/><path d=\"M8 10v4\"/><path d=\"M16 18v4\"/>", "bell": "<path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/>", "rss": "<path d=\"M4 11a9 9 0 0 1 9 9\"/><path d=\"M4 4a16 16 0 0 1 16 16\"/><circle cx=\"5\" cy=\"19\" r=\"1\"/>", "upload": "<path d=\"M12 3v12\"/><path d=\"m17 8-5-5-5 5\"/><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/>", "folder-input": "<path d=\"M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1\"/><path d=\"M2 13h10\"/><path d=\"m9 16 3-3-3-3\"/>", "tag": "<path d=\"M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z\"/><circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>", "pencil": "<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/><path d=\"m15 5 4 4\"/>", "rotate-ccw": "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/>", "history": "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M12 7v5l4 2\"/>", "star": "<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"/>", "search": "<circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/>", "x": "<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>", "sun": "<circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2\"/><path d=\"M12 20v2\"/><path d=\"m4.93 4.93 1.41 1.41\"/><path d=\"m17.66 17.66 1.41 1.41\"/><path d=\"M2 12h2\"/><path d=\"M20 12h2\"/><path d=\"m6.34 17.66-1.41 1.41\"/><path d=\"m19.07 4.93-1.41 1.41\"/>", "check-check": "<path d=\"M18 6 7 17l-5-5\"/><path d=\"m22 10-7.5 7.5L13 16\"/>", "image": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\"/><circle cx=\"9\" cy=\"9\" r=\"2\"/><path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\"/>", "square-image": "<path d=\"M7 2h10\"/><path d=\"M5 6h14\"/><rect width=\"18\" height=\"12\" x=\"3\" y=\"10\" rx=\"2\"/>", "folder": "<path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\"/>", "link": "<path d=\"M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71\"/><path d=\"M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71\"/>"};
+const IC = {"house": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/>", "layout-grid": "<rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\"/>", "list": "<path d=\"M3 12h.01\"/><path d=\"M3 18h.01\"/><path d=\"M3 6h.01\"/><path d=\"M8 12h13\"/><path d=\"M8 18h13\"/><path d=\"M8 6h13\"/>", "gallery-horizontal": "<path d=\"M2 3v18\"/><rect width=\"12\" height=\"18\" x=\"6\" y=\"3\" rx=\"2\"/><path d=\"M22 3v18\"/>", "chart-gantt": "<path d=\"M10 6h8\"/><path d=\"M12 16h6\"/><path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/><path d=\"M8 11h7\"/>", "panel-left": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/>", "trash-2": "<path d=\"M3 6h18\"/><path d=\"M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6\"/><path d=\"M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2\"/><line x1=\"10\" x2=\"10\" y1=\"11\" y2=\"17\"/><line x1=\"14\" x2=\"14\" y1=\"11\" y2=\"17\"/>", "eye-off": "<path d=\"M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49\"/><path d=\"M14.084 14.158a3 3 0 0 1-4.242-4.242\"/><path d=\"M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143\"/><path d=\"m2 2 20 20\"/>", "git-commit-horizontal": "<circle cx=\"12\" cy=\"12\" r=\"3\"/><line x1=\"3\" x2=\"9\" y1=\"12\" y2=\"12\"/><line x1=\"15\" x2=\"21\" y1=\"12\" y2=\"12\"/>", "external-link": "<path d=\"M15 3h6v6\"/><path d=\"M10 14 21 3\"/><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"/>", "file-text": "<path d=\"M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z\"/><path d=\"M14 2v4a2 2 0 0 0 2 2h4\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>", "sliders-horizontal": "<path d=\"M21 4h-7\"/><path d=\"M10 4H3\"/><path d=\"M21 12h-9\"/><path d=\"M8 12H3\"/><path d=\"M21 20h-5\"/><path d=\"M12 20H3\"/><path d=\"M14 2v4\"/><path d=\"M8 10v4\"/><path d=\"M16 18v4\"/>", "bell": "<path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/>", "rss": "<path d=\"M4 11a9 9 0 0 1 9 9\"/><path d=\"M4 4a16 16 0 0 1 16 16\"/><circle cx=\"5\" cy=\"19\" r=\"1\"/>", "upload": "<path d=\"M12 3v12\"/><path d=\"m17 8-5-5-5 5\"/><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/>", "folder-input": "<path d=\"M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1\"/><path d=\"M2 13h10\"/><path d=\"m9 16 3-3-3-3\"/>", "tag": "<path d=\"M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z\"/><circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>", "pencil": "<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/><path d=\"m15 5 4 4\"/>", "rotate-ccw": "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/>", "history": "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M12 7v5l4 2\"/>", "star": "<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"/>", "search": "<circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/>", "x": "<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>", "sun": "<circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2\"/><path d=\"M12 20v2\"/><path d=\"m4.93 4.93 1.41 1.41\"/><path d=\"m17.66 17.66 1.41 1.41\"/><path d=\"M2 12h2\"/><path d=\"M20 12h2\"/><path d=\"m6.34 17.66-1.41 1.41\"/><path d=\"m19.07 4.93-1.41 1.41\"/>", "check-check": "<path d=\"M18 6 7 17l-5-5\"/><path d=\"m22 10-7.5 7.5L13 16\"/>", "image": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\"/><circle cx=\"9\" cy=\"9\" r=\"2\"/><path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\"/>", "square-image": "<path d=\"M7 2h10\"/><path d=\"M5 6h14\"/><rect width=\"18\" height=\"12\" x=\"3\" y=\"10\" rx=\"2\"/>", "folder": "<path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\"/>", "link": "<path d=\"M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71\"/><path d=\"M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71\"/>", "eye": "<path d=\"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>", "chevron-left": "<path d=\"m15 18-6-6 6-6\"/>", "chevron-right": "<path d=\"m9 18 6-6-6-6\"/>"};
 const ico = (n, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
 const ACT = {
   published: ["pub", "upload", "Published", (e) => `published <b>v${e.v}</b>`], republished: ["pub", "upload", "Back online", (e) => `back online as <b>v${e.v}</b>`],
@@ -356,12 +387,13 @@ const ago = (t) => { const m = Math.max(0, Math.round((now - t) / 60e3)); return
 const dayOf = (t) => { const d = new Date(t), today = new Date(now); const diff = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / 864e5);
   return diff <= 0 ? "Today" : diff === 1 ? "Yesterday" : d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" }); };
 const img = (e, cls = "") => `<img class="th ${ACT[e.a][0] === "gone" ? "dim" : ""} ${cls}" src="thumbs/${e.th}.png" alt="">`;
+const qimg = (e) => `<span class="tw" data-i="${EV.indexOf(e)}">${img(e)}<button class="qlbtn" title="Quick Look (Space)">${ico("eye", "s14")}<span class="ql-l">Quick Look</span></button></span>`;
 const commit = (e) => e.c ? `${ico("git-commit-horizontal", "s12")}<code>${e.c}</code> <span>${e.s}</span>` : "";
 const path = (e) => `<span class="path">${ico("folder", "s12")}<span>${e.p}</span></span>`;
 function rows() { return EV.filter((e) => (filter === "All" || GROUP[e.a] === filter) && (!starOnly || e.star)).sort((a, b) => b.t - a.t); }
 function listRow(e) {
   const [cls, icon, , verb] = ACT[e.a];
-  return `<div class="ev ${e.t > seen ? "" : "read"}"><span class="dot"></span><span class="chip ${cls}">${ico(icon, "s14")}</span>${img(e)}
+  return `<div class="ev ${e.t > seen ? "" : "read"}"><span class="dot"></span><span class="chip ${cls}">${ico(icon, "s14")}</span>${qimg(e)}
     <div class="what"><div class="l1"><b class="${cls === "gone" ? "gone-t" : ""}">${e.title}</b> <span class="verb">${verb(e)}</span>${e.fold ? ` <span class="verb">· and ${e.fold - 1} more</span>` : ""}</div>
     <div class="l2">${commit(e) || `<span>${ACT[e.a][2]}: no new version</span>`}</div>
     <div class="l3">${path(e)}<span>· ${who(e)}</span></div></div>
@@ -373,7 +405,7 @@ function post(e) {
   return `<article class="post ${e.t > seen ? "" : "read"}">
     <div class="ph"><span class="chip ${cls}">${ico(icon, "s14")}</span><div class="who"><div>${who(e)}</div><div>${ACT[e.a][2]}</div></div>
       <span class="when">${ago(e.t)}</span><span class="dot"></span></div>
-    ${img(e)}${cls === "gone" ? `<span class="flag">${ACT[e.a][2]}</span>` : ""}
+    ${qimg(e)}${cls === "gone" ? `<span class="flag">${ACT[e.a][2]}</span>` : ""}
     <div class="pb"><div class="t"><span class="${cls === "gone" ? "gone-t" : ""}">${e.title}</span> <span class="verb">${verb(e)}</span></div>
       ${e.c ? `<div class="m">${commit(e)}</div>` : ""}<div class="path">${ico("folder", "s12")}<span>${e.p}</span></div></div>
     ${e.fold ? `<div class="stack-n">Show all ${e.fold} publishes</div>` : ""}
@@ -414,6 +446,38 @@ document.getElementById("filters").onclick = (ev) => { const f = ev.target.close
 document.getElementById("staronly").onclick = (ev) => { starOnly = !starOnly; ev.currentTarget.classList.toggle("on", starOnly); paint(); };
 document.getElementById("markread").onclick = () => { seen = Date.now() + 1; paint(); };
 document.getElementById("theme").onclick = () => { const r = document.documentElement; r.dataset.theme = r.dataset.theme === "dark" ? "light" : "dark"; };
+
+// Quick Look: small thumbnails (under 112 px) enlarge on hover; wider ones carry the eye. It opens the version the
+// event made, over three quarters of the window; ← → follow the feed's rows, Space opens and closes, Esc closes.
+const win = document.getElementById("win");
+let zoom = null, look = null, at = -1;
+document.getElementById("feed").addEventListener("mouseover", (ev) => {
+  const tw = ev.target.closest(".tw"); if (!tw || tw.offsetWidth >= 112) return;
+  if (!zoom) { zoom = document.createElement("img"); zoom.className = "zoom th"; win.append(zoom); }
+  const r = tw.getBoundingClientRect(), w = win.getBoundingClientRect();
+  zoom.src = tw.querySelector("img").src; zoom.style.left = `${r.right - w.left + 10}px`; zoom.style.top = `${Math.max(40, r.top - w.top - 60)}px`; zoom.hidden = false;
+});
+document.getElementById("feed").addEventListener("mouseout", (ev) => { if (zoom && ev.target.closest(".tw")) zoom.hidden = true; });
+document.getElementById("feed").addEventListener("click", (ev) => { const b = ev.target.closest(".qlbtn"); if (b) openLook(rows().indexOf(EV[+b.parentNode.dataset.i])); });
+function openLook(i) {
+  const list = rows(); if (i < 0 || i >= list.length) return; at = i; const e = list[i], [cls, icon, label, verb] = ACT[e.a];
+  if (zoom) zoom.hidden = true;
+  if (!look) { look = document.createElement("div"); look.className = "look-bg"; look.onclick = (x) => { if (x.target === look) closeLook(); }; win.append(look); }
+  look.innerHTML = `<div class="look" role="dialog" aria-label="Quick Look: ${e.title}">
+    <div class="lh"><span class="chip ${cls}">${ico(icon, "s14")}</span><div class="tt"><div class="${cls === "gone" ? "gone-t" : ""}">${e.title} <span class="verb">${verb(e)}</span></div>
+      <div>${e.c ? `${ico("git-commit-horizontal", "s12")}<code>${e.c}</code> ${e.s}` : `${label}: showing the version current then`}</div></div>
+      <span class="sp">${i + 1} of ${list.length}<button class="iconbtn" id="lp" title="Previous (←)">${ico("chevron-left")}</button><button class="iconbtn" id="ln" title="Next (→)">${ico("chevron-right")}</button>
+      <button class="iconbtn" title="Open">${ico("external-link", "s14")}</button><button class="iconbtn" title="Versions">${ico("history", "s14")}</button><button class="iconbtn" id="lx" title="Close (Esc)">${ico("x")}</button></span></div>
+    <div class="lb"><img src="thumbs/${e.th}.png" alt=""><span class="live">the live page${e.v ? `, v${e.v}` : ""}, here</span></div>
+    <div class="lf">${ico("folder", "s12")} ${e.p} · ${who(e)}<span style="margin-left:auto"><kbd>←</kbd> <kbd>→</kbd> the feed's rows · <kbd>Space</kbd> close</span></div></div>`;
+  look.querySelector("#lp").onclick = () => openLook(at - 1); look.querySelector("#ln").onclick = () => openLook(at + 1); look.querySelector("#lx").onclick = closeLook;
+}
+function closeLook() { if (look) { look.remove(); look = null; } }
+document.addEventListener("keydown", (ev) => {
+  if (look && ev.key === "ArrowLeft") openLook(at - 1); else if (look && ev.key === "ArrowRight") openLook(at + 1);
+  else if (look && (ev.key === "Escape" || ev.key === " ")) { ev.preventDefault(); closeLook(); }
+  else if (!look && ev.key === " " && ev.target === document.body) { ev.preventDefault(); openLook(Math.max(0, at)); }
+});
 
 // notification cards: one style, thumbnail on the left
 const stack = document.getElementById("stack");
