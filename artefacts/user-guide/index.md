@@ -153,6 +153,12 @@ Clicking a card opens a full-page **preview**, with ← → to step through time
 address and in the browser's history, so **Back** or **Esc** closes only the top one, and a link
 can open one.
 
+Small thumbnails show a larger copy when you rest the mouse on them. Larger ones have a **Quick Look** button
+(the eye): the artefact live over most of the window, with the view still behind it. ← → step through the
+artefacts in the order the view shows them, and **Space** opens and closes it, as in Finder. Unlike the
+preview, which steps through time, Quick Look follows the list in front of you. On a touch screen the button
+is always shown and a tap opens it.
+
 Search finds words anywhere, including descriptions; `#tag` filters by tag. In the side bar's Tags, a click
 chooses one tag, Shift-click adds more, and ✕ clears them. The theme button
 switches light and dark, and previews follow it.

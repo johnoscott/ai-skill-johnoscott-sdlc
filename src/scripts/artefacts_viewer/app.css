@@ -805,3 +805,27 @@ details.sec > summary .secact .x { font-size: 11px; line-height: 1; }
 body.cd-thumb .vbody .card .meta { display: none; }
 body.cd-name .vbody .card .meta > :not(strong) { display: none; }
 body.cd-name .vbody .card .meta strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* thumbnail controls (017): Quick Look button on medium and large thumbnails, a larger copy on hover of small ones.
+   The 112px and 240px limits match QL_SMALL in app.js: keep them in step. */
+body.index .thumb:has(> .qlbtn) { container-type: inline-size; position: relative; }
+.qlbtn { all: unset; position: absolute; right: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px;
+  border-radius: 3px; background: rgb(0 0 0 / .55); color: #fff; font-size: 11px; line-height: 14px; cursor: pointer; opacity: 0; transition: opacity .12s; }
+.qlbtn svg { width: 14px; height: 14px; }
+.qlbtn .ql-l { display: none; }
+.qlbtn:hover { background: var(--focus); }
+.qlbtn:focus-visible { outline: 1px solid var(--focus); outline-offset: 1px; }
+[data-ql]:hover .qlbtn, [data-ql]:focus-visible .qlbtn, [data-ql]:focus-within .qlbtn, .qlbtn:focus-visible { opacity: 1; }
+@container (max-width: 111px) { .qlbtn { display: none; } }
+@container (min-width: 240px) { .qlbtn .ql-l { display: inline; } }
+@media (hover: none) { .qlbtn { opacity: .85; } }
+.popup.look .modal-body { flex: 1; min-height: 0; }
+.popup.look .modal-title .star { vertical-align: middle; }
+.popup.look .navs .btn { white-space: nowrap; }
+.thumbpop { position: fixed; z-index: 80; pointer-events: none; display: none; width: min(320px, 40vw); background: var(--bg); color: var(--fg);
+  border: 1px solid var(--line); border-radius: 4px; overflow: hidden; box-shadow: 0 8px 24px rgb(0 0 0 / .35); }
+.thumbpop.on { display: block; animation: pop-fade .12s ease-out; }
+.thumbpop img { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; object-position: top; border-bottom: 1px solid var(--line); }
+.thumbpop .tp-t { padding: 6px 8px 0; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thumbpop .tp-s { padding: 2px 8px 6px; font-size: 11px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .qlbtn { transition: none; } .thumbpop.on { animation: none; } }

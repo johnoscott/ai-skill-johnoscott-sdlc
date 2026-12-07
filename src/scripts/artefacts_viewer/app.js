@@ -88,12 +88,12 @@
   function picture(c, cls) {
     const t = typeOf(c);
     const box = el("div", { class: `thumb ${cls || ""}` });
-    const fallback = () => box.replaceChildren(el("div", { class: "icon" }, icon(t)));
-    if (c.thumb) {
+    const mark = () => el("div", { class: "icon" }, icon(t));
+    if (c.thumb) {  // a failed image swaps only itself for the icon, so a button in the box survives
       const img = el("img", { src: at(c.thumb), alt: "", loading: "lazy" });
-      img.addEventListener("error", fallback);
+      img.addEventListener("error", () => img.replaceWith(mark()));
       box.append(img);
-    } else fallback();
+    } else box.append(mark());
     return box;
   }
   // Stars: pinned artefacts, kept in this browser (the site has no server to keep them). Every star button
@@ -247,8 +247,17 @@
     const descOf = (c, cls = "desc") => c.description ? el("div", { class: cls, title: c.description }, c.description) : null;
     const tag = (c) => [c.feature ? el("span", { class: "tag" }, `feature ${c.feature}`) : null, ...tagsOf(c).map(tagChip)];
 
-    const card = (r) => el("a", { class: `card${r.c.unpublished ? " gone" : ""}`, href: href(r), "data-p": r.bpath, title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name },
-      el("div", { class: "pic" }, picture(r.c), starBtn(r.bpath)),
+    // Thumbnail controls (017). Under QL_SMALL px wide a thumbnail is "small": hovering it shows a larger copy.
+    // Wider, it carries a Quick Look button (labelled when large). The sizes are judged by the width drawn, so one
+    // rule covers every view; app.css's @container queries on .thumb use the same numbers: keep them in step.
+    const QL_SMALL = 112;
+    const EYE = '<path d="M1.5 12S5.5 4.5 12 4.5 22.5 12 22.5 12 18.5 19.5 12 19.5 1.5 12 1.5 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/>';
+    const qlBtn = (r) => el("button", { type: "button", class: "qlbtn", title: "Quick Look (Space)", "aria-label": `Quick Look: ${r.c.title || r.name}`,
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); openLook(r.bpath, e.currentTarget); } },
+      svgIcon(EYE), el("span", { class: "ql-l" }, "Quick Look"));
+    const lookPic = (r, cls) => { const p = picture(r.c, cls); p.append(qlBtn(r)); return p; };
+    const card = (r) => el("a", { class: `card${r.c.unpublished ? " gone" : ""}`, href: href(r), "data-p": r.bpath, "data-ql": "", title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name },
+      el("div", { class: "pic" }, lookPic(r), starBtn(r.bpath)),
       el("div", { class: "meta" },
         el("strong", {}, r.c.title || r.name),
         el("div", { class: "line" }, suffix(r.c), tag(r.c)),
@@ -406,9 +415,9 @@
         el("thead", {}, el("tr", {}, el("th", { class: "st" }, ""), el("th", { class: "ico" }, ""), ...["name", "file", "current", "created", "updated"].map(heading))),
         ...gs.map(({ head, items }) => el("tbody", {},
           head,
-          sorted(items).map((r) => el("tr", { class: r.c.unpublished ? "gone" : "", "data-p": r.bpath },
+          sorted(items).map((r) => el("tr", { class: r.c.unpublished ? "gone" : "", "data-p": r.bpath, "data-ql": "" },
             el("td", { class: "st" }, starBtn(r.bpath)),
-            el("td", { class: "ico" }, picture(r.c, "tiny")),
+            el("td", { class: "ico" }, lookPic(r, "tiny")),
             el("td", { class: "name" }, el("div", { class: "nline" }, el("a", { href: href(r) }, r.c.title || r.name), tag(r.c)),
               descOf(r.c, "desc small")),
             el("td", {}, suffix(r.c)),
@@ -454,7 +463,7 @@
         strip)];
     };
     document.addEventListener("keydown", (e) => {
-      if (view !== "carousel" || !flat.length || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+      if (view !== "carousel" || !flat.length || layers.length || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         e.preventDefault();
         pos = (pos + (e.key === "ArrowRight" ? 1 : -1) + flat.length) % flat.length;
@@ -554,7 +563,7 @@
       return datedRows().filter((r) => dayKey(timeOf(r)) === d && (!dim || valuesOf(r, dim).includes(val)));
     };
     const dayLabel = (key) => new Date(`${splitKey(key).d}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-    const addr = () => { const u = new URL(location.href); return { group: u.searchParams.get("group"), open: u.searchParams.get("open") }; };
+    const addr = () => { const u = new URL(location.href); return { group: u.searchParams.get("group"), open: u.searchParams.get("open"), look: u.searchParams.get("look") }; };
     function navigate(params, push = true) {
       const back = document.activeElement;
       try {
@@ -570,7 +579,7 @@
       if (!top) return;
       // opened here: Back undoes it (and the forward button can redo it); opened by a link: just drop it
       if (history.state && history.state.layer) history.back();
-      else navigate(top.kind === "open" ? { open: null } : { group: null }, false);
+      else navigate(top.kind === "look" ? { look: null } : top.kind === "open" ? { open: null } : { group: null }, false);
     }
     const closeBtn = () => el("button", { type: "button", class: "nav close", title: "Close (Esc, or Back)", "aria-label": "Close", onclick: closeTop }, "×");
     function groupNode(key) {
@@ -616,17 +625,86 @@
       node.step = many ? step : null;
       return node;
     }
+    // Quick Look (?look=<path>): the artefact live over three quarters of the window, the view behind it. ← → (and
+    // ↑ ↓) step through the items the view shows, in its order (its sort, grouping and filters): those of the section
+    // it was opened from, skipping closed groups; an artefact shown twice (grouped by tag) keeps both places.
+    let lookList = [], lookIdx = 0;
+    const lookScope = (from) => (from && from.closest(".home-recent, .home-side section")) || contentEl;
+    const lookItems = (scope) => [...scope.querySelectorAll("[data-ql]")].filter((n) => !n.closest("details:not([open])"));
+    function openLook(p, from) {
+      const item = from && from.closest("[data-ql]");
+      const items = lookItems(lookScope(item));
+      lookList = items.map((n) => n.dataset.p);
+      lookIdx = Math.max(0, item ? items.indexOf(item) : lookList.indexOf(p));
+      picked = p; markPicked();
+      navigate({ look: p });
+    }
+    const lookFocus = (p) => {  // where focus goes back to: the item last shown
+      const n = [...contentEl.querySelectorAll("[data-ql]")].find((x) => x.dataset.p === p);
+      return n && (n.matches("a, button") ? n : n.querySelector("a[href]"));  // a List row: its name
+    };
+    function lookNode(p) {
+      const r = all.find((x) => x.bpath === p);
+      if (!r) return null;
+      if (lookList[lookIdx] !== p) {  // a link or a reload: the list on screen, from the first place it's shown
+        lookList = lookItems(contentEl).map((n) => n.dataset.p);
+        lookIdx = lookList.indexOf(p);
+        if (lookIdx < 0) { lookList = [p]; lookIdx = 0; }
+      }
+      const n = lookList.length, many = n > 1, c = r.c;
+      const step = (d) => {
+        lookIdx = (lookIdx + d + n) % n;
+        picked = lookList[lookIdx]; markPicked();
+        navigate({ look: lookList[lookIdx] }, false);
+      };
+      const wrap = el("div", { class: "popup-wrap", role: "presentation", onclick: (e) => { if (e.target === e.currentTarget) closeTop(); } },
+        el("div", { class: "popup look", role: "dialog", "aria-modal": "true", "aria-label": `Quick Look: ${c.title || r.name}` },
+          el("div", { class: "modal-bar" },
+            el("div", { class: "modal-title" }, starBtn(r.bpath), " ",
+              r.folder ? el("span", { class: "muted" }, `${r.folder} / `) : null,
+              el("strong", {}, c.title || r.name), " ", suffix(c),
+              el("span", { class: "muted" }, (c.created ? ` · created ${when(c.created)}` : "") + ` · changed ${when(c.made || c.updated)}`)),
+            el("div", { class: "navs" },
+              el("button", { type: "button", class: "nav", title: "Previous (←)", "aria-label": "Previous", onclick: () => step(-1), disabled: !many }, "‹"),
+              el("span", { class: "pos" }, `${lookIdx + 1} / ${n}`),
+              el("button", { type: "button", class: "nav", title: "Next (→)", "aria-label": "Next", onclick: () => step(1), disabled: !many }, "›"),
+              el("a", { href: href(r), class: "btn" }, "Its page"),
+              c.unpublished ? null : el("a", { href: liveUrl(r), class: "btn", target: "_blank", rel: "noopener" }, "Open ↗"),
+              closeBtn())),
+          c.unpublished
+            ? el("div", { class: "modal-body gone" }, picture(c), el("p", { class: "muted" }, "Unpublished: every version is still kept."))
+            : el("iframe", { class: "modal-body", src: liveUrl(r), title: c.title || r.name })));
+      wrap.step = many ? step : null;
+      wrap.look = true;
+      return wrap;
+    }
     function syncLayers(back) {
-      const { group, open } = addr();
+      hidePop();
+      const { group, open, look } = addr();
       const want = [];
       if (group) want.push({ kind: "group", key: group });
       if (open) want.push({ kind: "open", key: `${group || ""}|${open}` });
+      if (look) want.push({ kind: "look", key: look });
       let keep = 0;
       while (keep < layers.length && keep < want.length && layers[keep].kind === want[keep].kind && layers[keep].key === want[keep].key) keep++;
+      // Quick Look stepping to another item: swap the panel's contents in place, so it doesn't close and reopen
+      const last = layers[layers.length - 1];
+      if (last && last.kind === "look" && keep === layers.length - 1 && want.length === layers.length && want[keep].kind === "look") {
+        const fresh = lookNode(look), pop = last.node.querySelector(".popup");
+        if (fresh && pop) {
+          const was = pop.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
+          const np = fresh.querySelector(".popup");
+          pop.replaceChildren(...np.childNodes);
+          pop.setAttribute("aria-label", np.getAttribute("aria-label"));
+          last.node.step = fresh.step; last.key = want[keep].key; keep++;
+          const again = was && [...pop.querySelectorAll("[aria-label]")].find((n) => n.getAttribute("aria-label") === was);
+          if (again) again.focus();
+        }
+      }
       let refocus = null;
-      while (layers.length > keep) { const l = layers.pop(); l.node.remove(); refocus = l.back; }
+      while (layers.length > keep) { const l = layers.pop(); l.node.remove(); refocus = (l.kind === "look" && lookFocus(l.key)) || l.back; }
       for (const w of want.slice(keep)) {
-        const node = w.kind === "group" ? groupNode(group) : previewNode(group, open);
+        const node = w.kind === "group" ? groupNode(group) : w.kind === "look" ? lookNode(look) : previewNode(group, open);
         if (!node) break;
         layers.push({ ...w, node, back: refocus || back });
         refocus = null;
@@ -642,7 +720,10 @@
       if (layers.length) {
         const top = layers[layers.length - 1].node;
         if (e.key === "Escape") { e.preventDefault(); closeTop(); }
-        else if (top.step && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { e.preventDefault(); top.step(e.key === "ArrowRight" ? 1 : -1); }
+        else if (top.look && e.key === " ") { e.preventDefault(); closeTop(); }  // Space toggles, as Finder's
+        else if (top.step && (e.key === "ArrowRight" || e.key === "ArrowLeft" || (top.look && (e.key === "ArrowDown" || e.key === "ArrowUp")))) {
+          e.preventDefault(); top.step(e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1);
+        }
         return;
       }
       if (view !== "timeline" || /INPUT|TEXTAREA/.test(document.activeElement.tagName) || !tlApi) return;
@@ -1254,8 +1335,8 @@
       const t = Date.parse(iso), days = t >= d0 ? 0 : Math.floor((d0 - t) / 864e5) + 1;
       return days === 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? "This week" : days < 31 ? "This month" : "Earlier";
     };
-    const recentItem = (r) => el("a", { class: `recent${r.c.unpublished ? " gone" : ""}`, href: href(r), "data-p": r.bpath },
-      picture(r.c, "tiny"),
+    const recentItem = (r) => el("a", { class: `recent${r.c.unpublished ? " gone" : ""}`, href: href(r), "data-p": r.bpath, "data-ql": "" },
+      lookPic(r, "tiny"),
       el("div", { class: "rmeta" }, el("div", { class: "rtitle" }, r.c.title || r.name),
         el("div", { class: "rsub" }, r.folder ? el("span", { class: "mono" }, r.folder) : null, suffix(r.c))),
       el("span", { class: "rwhen", title: when(changedAt(r)) }, ago(changedAt(r))),
@@ -1349,6 +1430,7 @@
     };
 
     const show = (v = view) => {
+      hidePop();
       view = v;
       setView(v);
       for (const k of VIEWS) document.body.classList.toggle(`v-${k}`, k === v);
@@ -1617,7 +1699,57 @@
         e.preventDefault(); search.focus();
       }
       if (e.key === "Escape" && document.body.classList.contains("nav-open")) setNav(false);
+      // Space, as in Finder: Quick Look on the focused item, else the one picked in the tree; else it scrolls
+      if (e.key === " " && !cmd && !e.defaultPrevented && !layers.length && ["home", "grid", "list"].includes(view)) {
+        const a = document.activeElement;
+        if (a && /INPUT|TEXTAREA|SELECT|BUTTON/.test(a.tagName)) return;
+        const item = (a && contentEl.contains(a) && a.closest("[data-ql]"))
+          || (picked && [...contentEl.querySelectorAll("[data-ql]")].find((n) => n.dataset.p === picked));
+        if (item) { e.preventDefault(); openLook(item.dataset.p, item); }
+      }
     });
+    // Hover to enlarge: a small thumbnail (under QL_SMALL wide) shows a larger copy beside it after 300 ms; the
+    // same image, no live frame. Moving to a neighbour soon after shows the next at once, as tooltips do.
+    const thumbPop = el("div", { class: "thumbpop", "aria-hidden": "true" });
+    let popT = 0, popFor = null, popGone = 0;
+    function hidePop() {
+      clearTimeout(popT);
+      if (popFor) { popFor = null; thumbPop.classList.remove("on"); popGone = Date.now(); }
+    }
+    const showPop = (th, r) => {
+      const img = th.querySelector("img");
+      if (!img || !th.isConnected) return;
+      popFor = th;
+      thumbPop.replaceChildren(el("img", { src: img.currentSrc || img.src, alt: "" }),
+        el("div", { class: "tp-t" }, r.c.title || r.name),
+        el("div", { class: "tp-s" }, [typeOf(r.c).label, when(bornOf(r.c))].filter(Boolean).join(" · ")));
+      if (!thumbPop.isConnected) document.body.append(thumbPop);
+      thumbPop.classList.add("on");
+      const b = th.getBoundingClientRect(), w = thumbPop.offsetWidth, h = thumbPop.offsetHeight, m = 8;
+      let x = b.right + m;
+      if (x + w > innerWidth - m) x = b.left - m - w;
+      x = Math.max(m, Math.min(x, innerWidth - m - w));
+      const y = Math.max(m, Math.min(b.top + b.height / 2 - h / 2, innerHeight - m - h));
+      thumbPop.style.left = `${x}px`; thumbPop.style.top = `${y}px`;
+    };
+    contentEl.addEventListener("pointerover", (e) => {
+      if (e.pointerType !== "mouse") return;
+      const th = e.target.closest && e.target.closest(".thumb");
+      if (!th || th === popFor) return;
+      hidePop();
+      const item = th.closest("[data-p]");
+      if (!item || !th.querySelector("img") || th.closest(".cluster, .pick.on, .hero") || th.getBoundingClientRect().width >= QL_SMALL) return;
+      const r = all.find((x) => x.bpath === item.dataset.p);
+      if (!r) return;
+      if (Date.now() - popGone < 300) showPop(th, r);
+      else popT = setTimeout(() => showPop(th, r), 300);
+    });
+    contentEl.addEventListener("pointerout", (e) => {
+      const th = e.target.closest && e.target.closest(".thumb");
+      if (th && !th.contains(e.relatedTarget)) hidePop();
+    });
+    for (const ev of ["pointerdown", "keydown", "wheel"]) document.addEventListener(ev, hidePop, true);
+    document.addEventListener("scroll", hidePop, true);
     if (all.length) { show(); syncLayers(); }
 
     if (!all.length) {
