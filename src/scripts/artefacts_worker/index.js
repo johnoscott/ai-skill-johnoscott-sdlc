@@ -14,6 +14,9 @@
 //   here the token is checked, kept in a cookie for /_share only, and only its scope is served, from the
 //   same bucket path without the /_share prefix. Viewer pages link relatively, so they work under it.
 // * Without SIGNING_KEY or Access nothing is served (fail closed), except the setup checks under _sdlc/.
+// * Stars that follow you: GET /_prefs reads, PUT /_prefs merges, the signed-in person's preferences, kept in the
+//   bucket under _prefs/<sha256 of who>.json (never served as a file). Only an Access sign-in (by its email) or an
+//   owner's link (scope "") may; share links may not. Each star is {on, at}: a write keeps the later change.
 //
 // Deployed by `artefacts.py setup index|access --yes`; remove with `wrangler delete --name <name>`.
 const COOKIE = "sdlc_auth", SHARE_COOKIE = "sdlc_share";
@@ -65,23 +68,74 @@ async function accessKeys(env, kid) {
   return certs.keys;
 }
 async function accessOk(env, request) {
-  if (!env.ACCESS_TEAM || !env.ACCESS_AUD) return false;
+  return !!(await accessClaims(env, request));
+}
+// the verified Access token's claims, or null
+async function accessClaims(env, request) {
+  if (!env.ACCESS_TEAM || !env.ACCESS_AUD) return null;
   const jwt = request.headers.get("cf-access-jwt-assertion") || cookie(request, "CF_Authorization");
   try {
     const [h, p, sig] = jwt.split(".");
     const head = JSON.parse(new TextDecoder().decode(unb64u(h)));
     const claims = JSON.parse(new TextDecoder().decode(unb64u(p)));
-    if (head.alg !== "RS256") return false;
+    if (head.alg !== "RS256") return null;
     const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-    if (!aud.includes(env.ACCESS_AUD) || !(claims.exp > Date.now() / 1000)) return false;
-    if (claims.iss && claims.iss !== `https://${env.ACCESS_TEAM}`) return false;
+    if (!aud.includes(env.ACCESS_AUD) || !(claims.exp > Date.now() / 1000)) return null;
+    if (claims.iss && claims.iss !== `https://${env.ACCESS_TEAM}`) return null;
     const jwk = (await accessKeys(env, head.kid)).find((k) => k.kid === head.kid);
-    if (!jwk) return false;
+    if (!jwk) return null;
     const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
-    return await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, unb64u(sig), enc.encode(`${h}.${p}`));
+    return (await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, unb64u(sig), enc.encode(`${h}.${p}`))) ? claims : null;
   } catch {
-    return false;
+    return null;
   }
+}
+// Preferences (stars): who is asking, and their file
+const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+async function who(env, request) {
+  const c = await accessClaims(env, request);
+  if (c) return c.email ? `access:${String(c.email).toLowerCase()}` : c.sub ? `access-sub:${c.sub}` : null;
+  if (env.SIGNING_KEY && (await grants(env, request)).some((g) => g.scope === "")) return "owner";
+  return null;
+}
+async function prefsKey(id) {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(id)));
+  return `_prefs/${[...h].map((b) => b.toString(16).padStart(2, "0")).join("")}.json`;
+}
+const MAX_STARS = 5000, MAX_BODY = 256 * 1024;
+function cleanStars(s) {
+  const out = {};
+  if (!s || typeof s !== "object" || Array.isArray(s)) return out;
+  for (const [p, v] of Object.entries(s)) {
+    if (p.length > 512 || !v || typeof v !== "object" || typeof v.at !== "number" || !Number.isFinite(v.at)) continue;
+    out[p] = { on: v.on === true, at: v.at };
+  }
+  return out;
+}
+function mergeStars(have, add) {
+  const out = { ...have };
+  for (const [p, v] of Object.entries(add)) if (!out[p] || v.at > out[p].at) out[p] = v;
+  return out;
+}
+async function prefs(env, request, url) {
+  const id = await who(env, request);
+  if (!id) return json(401, { error: "sign in to keep stars" });
+  const k = await prefsKey(id);
+  let have = {};
+  const cur = await env.BUCKET.get(k);
+  if (cur) { try { have = cleanStars(JSON.parse(await cur.text()).stars); } catch { /* a damaged file starts again */ } }
+  if (request.method === "GET" || request.method === "HEAD") return json(200, { v: 1, stars: have });
+  if (request.method !== "PUT") return new Response("method not allowed\n", { status: 405, headers: { allow: "GET, HEAD, PUT" } });
+  const origin = request.headers.get("origin");
+  if (origin && origin !== url.origin) return json(403, { error: "same site only" });
+  const body = await request.text();
+  if (body.length > MAX_BODY) return json(413, { error: "too large" });
+  let sent;
+  try { sent = JSON.parse(body); } catch { return json(400, { error: "not JSON" }); }
+  const stars = mergeStars(have, cleanStars(sent && sent.stars));
+  if (Object.keys(stars).length > MAX_STARS) return json(413, { error: "too many stars" });
+  await env.BUCKET.put(k, JSON.stringify({ v: 1, stars, updated: new Date().toISOString() }), { httpMetadata: { contentType: "application/json" } });
+  return json(200, { v: 1, stars });
 }
 
 const text = (status, body, extra = {}) =>
@@ -93,6 +147,9 @@ const PRIVATE = `<!doctype html><meta charset="utf-8"><meta name="viewport" cont
 <code>/sdlc:artefacts signin</code>.</p></body>`;
 
 async function serve(env, request, url, key) {
+  if (key === "_prefs" || key.startsWith("_prefs/")) {  // people's preferences are only ever read through /_prefs
+    return new Response("not found\n", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+  }
   if (key === "" || key.endsWith("/")) key += "index.html";
   const obj = await env.BUCKET.get(key);
   if (!obj) {
@@ -112,11 +169,12 @@ async function serve(env, request, url, key) {
 
 export default {
   async fetch(request, env) {
+    const url = new URL(request.url);
+    let key = decodeURIComponent(url.pathname).replace(/^\/+/, "");
+    if (key === "_prefs") return prefs(env, request, url);
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("method not allowed\n", { status: 405, headers: { allow: "GET, HEAD" } });
     }
-    const url = new URL(request.url);
-    let key = decodeURIComponent(url.pathname).replace(/^\/+/, "");
 
     if (key === "_auth") {
       if (!env.SIGNING_KEY) return text(503, "not set up\n");

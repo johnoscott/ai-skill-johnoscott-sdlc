@@ -125,8 +125,8 @@ page) and a button that copies its link.
 
 - **Home** (the default): the last ten changes as a hero that moves on by itself (thumbnails under it, a thin line timing the next
   slide, a play / pause button, and hovering a thumbnail shows its slide), a few figures, recent changes by day, and your
-  starred artefacts. Star (☆) anything to pin it there and in the side bar; stars are kept in your
-  browser.
+  starred artefacts. Star (☆) anything to pin it there and in the side bar. Signed in, your stars
+  follow you to every browser and device; on a local preview they stay in the browser.
 - A **size slider** sets the thumbnail size in Home, Cards, List and the Carousel, each remembered.
 
 - **Timeline** (the default). Artefacts placed in time over a calendar of months, weeks and days,
