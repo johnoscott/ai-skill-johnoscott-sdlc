@@ -261,10 +261,11 @@
     const gridTree = (tt) => [
       tt.items.length ? el("div", { class: "cards" }, sorted(tt.items).map(card)) : null,
       ...dirsOf(tt).map((s) => el("details", { class: "dir", open: "" }, dirHead(s), el("div", { class: "dirbody" }, ...gridTree(s))))];
-    // Cards: group by folder (nested, as before), by tag (an artefact shows under each of its tags), or not at all;
+    // Cards: group by folder (nested, as before), by tag (an artefact shows under each of its tags), by the day it
+    // was created (newest first), or not at all;
     // sorted with the List's sort (one setting for both). Both remembered.
     const GROUP_KEY = "sdlc-artefacts-card-group";
-    let cardGroup = (() => { try { const v = localStorage.getItem(GROUP_KEY); return ["folder", "none", "tag"].includes(v) ? v : "folder"; } catch { return "folder"; } })();
+    let cardGroup = (() => { try { const v = localStorage.getItem(GROUP_KEY); return ["folder", "none", "tag", "day"].includes(v) ? v : "folder"; } catch { return "folder"; } })();
     const seg = (label, opts, cur, set) => el("div", { class: "seg", role: "group", "aria-label": label },
       el("span", { class: "seg-l" }, label),
       ...opts.map(([k, text]) => el("button", { type: "button", class: k === cur ? "on" : "", "aria-pressed": String(k === cur), onclick: () => set(k) }, text)));
@@ -277,7 +278,7 @@
       seg("Details", [["thumb", "Thumbnail"], ["name", "Name"], ["details", "Details"]], cardDetail, (k) => {
         cardDetail = k; try { localStorage.setItem(DETAIL_KEY, k); } catch { /* private mode */ } paintDetail(); show();
       }),
-      seg("Group by", [["folder", "Folder"], ["none", "None"], ["tag", "Tag"]], cardGroup, (k) => {
+      seg("Group by", [["folder", "Folder"], ["none", "None"], ["tag", "Tag"], ["day", "Day"]], cardGroup, (k) => {
         cardGroup = k; try { localStorage.setItem(GROUP_KEY, k); } catch { /* private mode */ } show();
       }),
       el("label", { class: "seg" }, el("span", { class: "seg-l" }, "Sort by"),
@@ -290,16 +291,34 @@
             sort = { col: sort.col, dir: sort.dir === "asc" ? "desc" : "asc" };
             try { localStorage.setItem(SORT_KEY, JSON.stringify(sort)); } catch { /* private mode */ } show();
           } }, sort.dir === "asc" ? "▲" : "▼")));
-    const tagGroups = (list) => {
+    // an artefact under each of its tags, the tags in order, Untagged ("") last
+    const byTag = (list) => {
       const by = new Map();
       for (const r of list) for (const tg of (tagsOf(r.c).length ? tagsOf(r.c) : [""])) { if (!by.has(tg)) by.set(tg, []); by.get(tg).push(r); }
-      return [...by].sort(([a], [b]) => (a === "") - (b === "") || a.localeCompare(b)).map(([tg, rs]) =>
+      return [...by].sort(([a], [b]) => (a === "") - (b === "") || a.localeCompare(b));
+    };
+    // by the day each was created (the Created column), newest first, Undated ("") last
+    const byDay = (list) => {
+      const by = new Map();
+      for (const r of list) { const b = bornOf(r.c), k = b ? dayKey(b) : ""; if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
+      return [...by].sort(([a], [b]) => (a === "") - (b === "") || b.localeCompare(a));
+    };
+    const dayName = (k) => {
+      if (!k) return "Undated";
+      const today = dayKey(Date.now()), y = new Date(); y.setDate(y.getDate() - 1);
+      return k === today ? "Today" : k === dayKey(y) ? "Yesterday"
+        : new Date(`${k}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+    };
+    const dayGroups = (list) => byDay(list).map(([k, rs]) =>
+      el("details", { class: "dir", open: "" },
+        el("summary", {}, el("span", { class: "dname", title: k || "" }, dayName(k)), el("span", { class: "n" }, String(rs.length))),
+        el("div", { class: "dirbody" }, el("div", { class: "cards" }, sorted(rs).map(card)))));
+    const tagGroups = (list) => byTag(list).map(([tg, rs]) =>
         el("details", { class: "dir", open: "" },
           el("summary", {}, el("span", { class: "dname" }, tg ? `#${tg}` : "Untagged"), el("span", { class: "n" }, String(rs.length))),
           el("div", { class: "dirbody" }, el("div", { class: "cards" }, sorted(rs).map(card)))));
-    };
     const grid = () => [cardBar(), ...(cardGroup === "none" ? [el("div", { class: "cards" }, sorted(rows).map(card))]
-      : cardGroup === "tag" ? tagGroups(rows) : gridTree(scope))];
+      : cardGroup === "tag" ? tagGroups(rows) : cardGroup === "day" ? dayGroups(rows) : gridTree(scope))];
 
     const heading = (col) => {
       const on = sort.col === col;
@@ -364,13 +383,30 @@
         el("span", { class: "n" }, String(n)),
         last.href ? el("a", { href: last.href, class: "fopen", title: "Open this folder's own page" }, "↗") : null)));
     };
+    // The List groups by folder (the default), by tag (a heading per tag, an artefact under each of its tags,
+    // Untagged last), by the day each was created (newest first) or not at all; its own setting, remembered, beside the Cards' one.
+    const LIST_GROUP_KEY = "sdlc-artefacts-list-group";
+    let listGroup = (() => { try { const v = localStorage.getItem(LIST_GROUP_KEY); return ["folder", "none", "tag", "day"].includes(v) ? v : "folder"; } catch { return "folder"; } })();
+    const tagHead = (tg, n) => el("tr", { class: "grp" }, el("th", { colspan: String(COLN + 1) }, el("div", { class: "grp-in" },
+      tg ? el("button", { type: "button", class: "glink", title: `Show only #${tg} (Shift-click: add it to the chosen tags)`,
+        onclick: (e) => toggleTag(tg, e.shiftKey) }, `#${tg}`) : el("span", { class: "gpath" }, "Untagged"),
+      el("span", { class: "n" }, String(n)))));
+    const dayHead = (k, n) => el("tr", { class: "grp" }, el("th", { colspan: String(COLN + 1) }, el("div", { class: "grp-in" },
+      el("span", { class: "gpath", title: k || "" }, dayName(k)), el("span", { class: "n" }, String(n)))));
     const list = () => {
-      const gs = groupsOf(scope);
-      return [el("table", { class: "list" },
+      const gs = listGroup === "none" ? [{ head: null, items: rows }]
+        : listGroup === "tag" ? byTag(rows).map(([tg, rs]) => ({ head: tagHead(tg, rs.length), items: rs }))
+        : listGroup === "day" ? byDay(rows).map(([k, rs]) => ({ head: dayHead(k, rs.length), items: rs }))
+        : groupsOf(scope).map(({ trail, tt }) => ({ head: trail.length ? groupHead(trail, tt.items.length) : null, items: tt.items }));
+      return [el("div", { class: "cardbar" },
+        seg("Group by", [["folder", "Folder"], ["none", "None"], ["tag", "Tag"], ["day", "Day"]], listGroup, (k) => {
+          listGroup = k; try { localStorage.setItem(LIST_GROUP_KEY, k); } catch { /* private mode */ } show();
+        })),
+      el("table", { class: "list" },
         el("thead", {}, el("tr", {}, el("th", { class: "st" }, ""), el("th", { class: "ico" }, ""), ...["name", "file", "current", "created", "updated"].map(heading))),
-        ...gs.map(({ trail, tt }) => el("tbody", {},
-          trail.length ? groupHead(trail, tt.items.length) : null,
-          sorted(tt.items).map((r) => el("tr", { class: r.c.unpublished ? "gone" : "", "data-p": r.bpath },
+        ...gs.map(({ head, items }) => el("tbody", {},
+          head,
+          sorted(items).map((r) => el("tr", { class: r.c.unpublished ? "gone" : "", "data-p": r.bpath },
             el("td", { class: "st" }, starBtn(r.bpath)),
             el("td", { class: "ico" }, picture(r.c, "tiny")),
             el("td", { class: "name" }, el("div", { class: "nline" }, el("a", { href: href(r) }, r.c.title || r.name), tag(r.c)),

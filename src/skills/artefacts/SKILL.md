@@ -274,8 +274,8 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   resize it (remembered; double-click resets).
   The views are **Home**, Cards, List, Carousel and **Timeline**; Home is the default.
   - **Cards** has a bar above it: **Details** (Thumbnail only, with its Name, or all the Details; the title is
-    in each card's tooltip), **Group by** Folder (nested, the default), None, or Tag (an artefact shows under
-    each of its tags; Untagged last), and **Sort by** with ▲/▼, the same sort as the List's. Both remembered.
+    in each card's tooltip), **Group by** Folder (nested, the default), None, Tag (an artefact shows under
+    each of its tags; Untagged last) or Day (the day each was created, newest first), and **Sort by** with ▲/▼, the same sort as the List's. Both remembered.
   - **Home** is a dashboard: the last ten changes as a hero that moves on by itself (every 7 s, with their
     thumbnails under it, a thin timer line under the current one, a play / pause button, always in view and remembered;
     hovering a thumbnail shows its slide until the pointer leaves; it waits while the pointer is over it, and starts paused for reduced motion; Preview, its page, Open), figures (artefacts,
@@ -298,7 +298,8 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   - The grid and List show each artefact's **created** date (else when it was first made) and sort by
     it, newest first; the publish time follows as "published …" (its own column in the List).
   - In the List each folder is a **heading over its rows** (its path from the chosen folder, each part a
-    link into it), with no folder column. Dates are one line each, the full date in their tooltip.
+    link into it), with no folder column. Its **Group by** (Folder, None, Tag: a heading per tag, an artefact
+    under each of its tags, Untagged last; or Day: the day each was created, newest first) is its own setting, remembered. Dates are one line each, the full date in their tooltip.
   - The Carousel's title, description and date sit above its live page, which fills the height left; the
     previous / next controls and the strip of thumbnails sit below it. The timeline is the default view. The view you choose is remembered per browser, and a link can pick one: `…/_/?view=timeline&dir=v`.
 - **An artefact's own page** keeps its one-column layout (title, description, the live preview, files,
