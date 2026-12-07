@@ -457,35 +457,87 @@ def update_parents(b, addr: str, summary: dict) -> None:
         write_node(b, path, node)
 
 
-def ensure_viewer(b) -> None:
-    files = {p.name: p.read_bytes() for p in sorted(VIEWER_SRC.glob("*")) if p.is_file()}
+def viewer_files() -> dict[str, bytes]:
+    """The viewer's pages, as uploaded: its folder's files, without the build stamp (dotfiles)."""
+    return {p.name: p.read_bytes() for p in sorted(VIEWER_SRC.glob("*")) if p.is_file() and not p.name.startswith(".")}
+
+
+def viewer_stamp() -> str:
+    """When this copy of the viewer was last changed (ISO time), so a publish never puts an older viewer over a
+    newer one. An installed pack carries it in `.built.json` (written by the build); a source checkout asks git,
+    and a viewer with uncommitted changes counts as changed now. Empty when neither knows."""
+    built = VIEWER_SRC / ".built.json"
+    if built.is_file():
+        try:
+            return json.loads(built.read_text()).get("at") or ""
+        except ValueError:
+            return ""
+    dirty = run("git", "status", "--porcelain", "--", ".", cwd=VIEWER_SRC, check=False)
+    if dirty.returncode != 0:
+        return ""
+    if dirty.stdout.strip():
+        return now()
+    last = run("git", "log", "-1", "--format=%cI", "--", ".", cwd=VIEWER_SRC, check=False)
+    return iso_utc(last.stdout.strip()) if last.returncode == 0 and last.stdout.strip() else ""
+
+
+def iso_utc(t: str) -> str:
+    """An ISO time in UTC with a Z, so two stamps compare as strings."""
+    try:
+        return dt.datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return ""
+
+
+def viewer_newer_live(current: dict | None, stamp: str) -> bool:
+    """True when the target already has a viewer built later than this one: leave it alone."""
+    live = (current or {}).get("built") or ""
+    return bool(live) and (not stamp or live > stamp)
+
+
+def ensure_viewer(b, force: bool = False) -> str:
+    """Bring the target's viewer up to this pack's, unless the target's is newer. Says what it did."""
+    files = viewer_files()
     if not files:
-        return
-    version = tree_hash(files)
+        return "none"
+    version, stamp = tree_hash(files), viewer_stamp()
     current = read_json(b, "_viewer/version.json")
     if current and current.get("sha256") == version:
-        return
+        return "unchanged"
+    if not force and viewer_newer_live(current, stamp):
+        return "kept-newer"
     for name, data in files.items():
         b.put(key("_viewer", name), data, ctype(name))
-    b.put("_viewer/version.json", json.dumps({"sha256": version, "at": now()}).encode(), "application/json")
+    b.put("_viewer/version.json", json.dumps({"sha256": version, "built": stamp, "at": now()}).encode(), "application/json")
+    return "updated"
 
 
-def viewer(target: str | None = None, dry_run: bool = False) -> dict:
+def viewer(target: str | None = None, dry_run: bool = False, force: bool = False) -> dict:
     """Bring a target's viewer (the shared `_viewer/` pages every index uses) up to this pack's version,
-    without publishing anything else. Publishing does this too; this is for a viewer-only change."""
+    without publishing anything else. Publishing does this too; this is for a viewer-only change. A target
+    whose viewer was built later than this one is left alone (an older install must not undo a newer viewer)
+    unless `force`."""
     tname, tcfg = target_for(None, target)
-    files = {p.name: p.read_bytes() for p in sorted(VIEWER_SRC.glob("*")) if p.is_file()}
-    version = tree_hash(files)
+    files = viewer_files()
+    version, stamp = tree_hash(files), viewer_stamp()
     b = backend(tcfg)
-    current = (read_json(b, "_viewer/version.json") or {}).get("sha256")
-    out = {"target": tname, "files": sorted(files), "sha256": version, "was": current,
+    cur = read_json(b, "_viewer/version.json") or {}
+    current = cur.get("sha256")
+    out = {"target": tname, "files": sorted(files), "sha256": version, "built": stamp, "was": current,
+           "was_built": cur.get("built"),
            "url": (tcfg.get("base_url") or "").rstrip("/") + "/" if tcfg.get("base_url") else None}
     if current == version:
         return {**out, "action": "unchanged"}
+    if not force and viewer_newer_live(cur, stamp):
+        return {**out, "action": "kept-newer",
+                "note": "the target's viewer was built later than this one; --force replaces it anyway"}
     if dry_run:
         return {**out, "action": "would-update"}
-    ensure_viewer(b)
-    return {**out, "action": "updated"}
+    action = ensure_viewer(b, force)
+    after = (read_json(b, "_viewer/version.json") or {}).get("sha256")  # read it back: an upload can be lost
+    if after != version:
+        raise Fail(f"the viewer upload didn't stick: the target reports {after}, not {version}")
+    return {**out, "action": action}
 
 
 def put_tree(b, prefix: str, files: dict[str, bytes]) -> None:
@@ -3461,6 +3513,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("viewer", help="update a target's viewer pages only (after a viewer-only change)")
     s.add_argument("--target")
     s.add_argument("--dry-run", action="store_true")
+    s.add_argument("--force", action="store_true", help="replace the target's viewer even if it was built later")
     s = sub.add_parser("urls", help="every artefact's URL, by id and by repo path")
     s.add_argument("--target")
     s.add_argument("--tag", action="append", help="only artefacts with this tag")
@@ -3497,7 +3550,7 @@ def dispatch(a):
     if a.cmd == "signin":
         return signin(a.target, a.ttl, a.show)
     if a.cmd == "viewer":
-        return viewer(a.target, a.dry_run)
+        return viewer(a.target, a.dry_run, a.force)
     repo = Repo(ledger_root(a.repo))
     if a.cmd == "share":
         return share(repo, a.id, a.ttl, a.target)

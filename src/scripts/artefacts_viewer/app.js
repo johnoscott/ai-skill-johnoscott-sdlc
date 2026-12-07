@@ -80,6 +80,11 @@
       <rect x="4" y="30" width="40" height="16" rx="2" fill="${t.color}"/>
       <text x="24" y="42" text-anchor="middle" font-family="ui-monospace,Menlo,monospace" font-size="10" font-weight="700" fill="#fff">${t.glyph}</text>`);
   }
+  // A file's icon in the tree: its type's mark in its colour, as VS Code's file icons are.
+  const fileIcon = (c) => {
+    const t = typeOf(c);
+    return el("span", { class: "ficon", style: `--fc:${t.color}`, "aria-hidden": "true", title: t.label }, t.glyph || "•");
+  };
   function picture(c, cls) {
     const t = typeOf(c);
     const box = el("div", { class: `thumb ${cls || ""}` });
@@ -198,9 +203,14 @@
     };
     const words = () => q.toLowerCase().split(/\s+/).filter(Boolean);
     const tagOn = (t) => words().includes(`#${t}`) || words().includes(`tag:${t}`);
-    const toggleTag = (t) => {
+    // A tag chooses only itself (clicking it again, when it is the only one, clears it); Shift adds or removes it
+    // from the ones already chosen. The tags live in the search, as #name.
+    const isTagWord = (w) => w.startsWith("#") || w.startsWith("tag:");
+    const toggleTag = (t, add = false) => {
       const ws = words().filter((w) => w !== `#${t}` && w !== `tag:${t}`);
-      q = (tagOn(t) ? ws : [...ws, `#${t}`]).join(" ");
+      const on = tagOn(t), others = ws.filter(isTagWord).length;
+      const rest = add ? ws : ws.filter((w) => !isTagWord(w));
+      q = (on && (add || !others) ? rest : [...rest, `#${t}`]).join(" ");
       search.value = q;
       pos = 0;
       show();
@@ -230,14 +240,14 @@
     const walk = (tt) => [...sorted(tt.items), ...dirsOf(tt).flatMap(walk)];  // tree order
     const href = (r) => viewerOf(r.bpath);
     const tagChip = (t) => el("span", { class: `tag t${tagOn(t) ? " on" : ""}`, role: "button", tabindex: "0",
-      title: tagOn(t) ? `Stop filtering by #${t}` : `Show only #${t}`,
-      onclick: (e) => { e.preventDefault(); e.stopPropagation(); toggleTag(t); },
-      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleTag(t); } } }, `#${t}`);
+      title: tagOn(t) ? `Stop filtering by #${t} (Shift-click: keep the others)` : `Show only #${t} (Shift-click: add it to the chosen tags)`,
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); toggleTag(t, e.shiftKey); },
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleTag(t, e.shiftKey); } } }, `#${t}`);
     // its description (commentary), where there's room for it; in full in its tooltip
     const descOf = (c, cls = "desc") => c.description ? el("div", { class: cls, title: c.description }, c.description) : null;
     const tag = (c) => [c.feature ? el("span", { class: "tag" }, `feature ${c.feature}`) : null, ...tagsOf(c).map(tagChip)];
 
-    const card = (r) => el("a", { class: `card${r.c.unpublished ? " gone" : ""}`, href: href(r) },
+    const card = (r) => el("a", { class: `card${r.c.unpublished ? " gone" : ""}`, href: href(r), "data-p": r.bpath, title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name },
       el("div", { class: "pic" }, picture(r.c), starBtn(r.bpath)),
       el("div", { class: "meta" },
         el("strong", {}, r.c.title || r.name),
@@ -251,7 +261,64 @@
     const gridTree = (tt) => [
       tt.items.length ? el("div", { class: "cards" }, sorted(tt.items).map(card)) : null,
       ...dirsOf(tt).map((s) => el("details", { class: "dir", open: "" }, dirHead(s), el("div", { class: "dirbody" }, ...gridTree(s))))];
-    const grid = () => gridTree(scope);
+    // Cards: group by folder (nested, as before), by tag (an artefact shows under each of its tags), by the day it
+    // was created (newest first), or not at all;
+    // sorted with the List's sort (one setting for both). Both remembered.
+    const GROUP_KEY = "sdlc-artefacts-card-group";
+    let cardGroup = (() => { try { const v = localStorage.getItem(GROUP_KEY); return ["folder", "none", "tag", "day"].includes(v) ? v : "folder"; } catch { return "folder"; } })();
+    const seg = (label, opts, cur, set) => el("div", { class: "seg", role: "group", "aria-label": label },
+      el("span", { class: "seg-l" }, label),
+      ...opts.map(([k, text]) => el("button", { type: "button", class: k === cur ? "on" : "", "aria-pressed": String(k === cur), onclick: () => set(k) }, text)));
+    // how much each card shows: the thumbnail only, with its name, or the full details (the default)
+    const DETAIL_KEY = "sdlc-artefacts-card-detail";
+    let cardDetail = (() => { try { const v = localStorage.getItem(DETAIL_KEY); return ["thumb", "name", "details"].includes(v) ? v : "details"; } catch { return "details"; } })();
+    const paintDetail = () => { for (const k of ["thumb", "name", "details"]) document.body.classList.toggle(`cd-${k}`, k === cardDetail); };
+    paintDetail();
+    const cardBar = () => el("div", { class: "cardbar" },
+      seg("Details", [["thumb", "Thumbnail"], ["name", "Name"], ["details", "Details"]], cardDetail, (k) => {
+        cardDetail = k; try { localStorage.setItem(DETAIL_KEY, k); } catch { /* private mode */ } paintDetail(); show();
+      }),
+      seg("Group by", [["folder", "Folder"], ["none", "None"], ["tag", "Tag"], ["day", "Day"]], cardGroup, (k) => {
+        cardGroup = k; try { localStorage.setItem(GROUP_KEY, k); } catch { /* private mode */ } show();
+      }),
+      el("label", { class: "seg" }, el("span", { class: "seg-l" }, "Sort by"),
+        el("select", { class: "sortsel", onchange: (e) => {
+          const col = e.target.value; sort = { col, dir: COLS[col].first };
+          try { localStorage.setItem(SORT_KEY, JSON.stringify(sort)); } catch { /* private mode */ } show();
+        } }, ...Object.entries(COLS).map(([k, c]) => el("option", { value: k, selected: k === sort.col ? "" : null }, c.label))),
+        el("button", { type: "button", class: "sortdir", title: sort.dir === "asc" ? "Ascending (click for descending)" : "Descending (click for ascending)",
+          "aria-label": sort.dir === "asc" ? "Ascending" : "Descending", onclick: () => {
+            sort = { col: sort.col, dir: sort.dir === "asc" ? "desc" : "asc" };
+            try { localStorage.setItem(SORT_KEY, JSON.stringify(sort)); } catch { /* private mode */ } show();
+          } }, sort.dir === "asc" ? "▲" : "▼")));
+    // an artefact under each of its tags, the tags in order, Untagged ("") last
+    const byTag = (list) => {
+      const by = new Map();
+      for (const r of list) for (const tg of (tagsOf(r.c).length ? tagsOf(r.c) : [""])) { if (!by.has(tg)) by.set(tg, []); by.get(tg).push(r); }
+      return [...by].sort(([a], [b]) => (a === "") - (b === "") || a.localeCompare(b));
+    };
+    // by the day each was created (the Created column), newest first, Undated ("") last
+    const byDay = (list) => {
+      const by = new Map();
+      for (const r of list) { const b = bornOf(r.c), k = b ? dayKey(b) : ""; if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
+      return [...by].sort(([a], [b]) => (a === "") - (b === "") || b.localeCompare(a));
+    };
+    const dayName = (k) => {
+      if (!k) return "Undated";
+      const today = dayKey(Date.now()), y = new Date(); y.setDate(y.getDate() - 1);
+      return k === today ? "Today" : k === dayKey(y) ? "Yesterday"
+        : new Date(`${k}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+    };
+    const dayGroups = (list) => byDay(list).map(([k, rs]) =>
+      el("details", { class: "dir", open: "" },
+        el("summary", {}, el("span", { class: "dname", title: k || "" }, dayName(k)), el("span", { class: "n" }, String(rs.length))),
+        el("div", { class: "dirbody" }, el("div", { class: "cards" }, sorted(rs).map(card)))));
+    const tagGroups = (list) => byTag(list).map(([tg, rs]) =>
+        el("details", { class: "dir", open: "" },
+          el("summary", {}, el("span", { class: "dname" }, tg ? `#${tg}` : "Untagged"), el("span", { class: "n" }, String(rs.length))),
+          el("div", { class: "dirbody" }, el("div", { class: "cards" }, sorted(rs).map(card)))));
+    const grid = () => [cardBar(), ...(cardGroup === "none" ? [el("div", { class: "cards" }, sorted(rows).map(card))]
+      : cardGroup === "tag" ? tagGroups(rows) : cardGroup === "day" ? dayGroups(rows) : gridTree(scope))];
 
     const heading = (col) => {
       const on = sort.col === col;
@@ -268,6 +335,20 @@
     // folders one level down, each with its count. Clicking one narrows the list to everything inside it; a
     // folder with its own page (a feature or project node) also links there (↗). In the address as ?in=.
     let inDir = (URLQ.get("in") || "").split("|").filter(Boolean);
+    // "All Starred" (the first row of Starred): every view shows only the starred artefacts, like a folder; ?starred
+    let starOnly = URLQ.has("starred");
+    const setStarOnly = (on) => {
+      starOnly = on; picked = null; pos = 0;
+      try {
+        const u = new URL(location.href);
+        if (on) u.searchParams.set("starred", ""); else u.searchParams.delete("starred");
+        if (on) u.searchParams.delete("in");
+        history.replaceState(history.state, "", u.href.replace("starred=&", "starred&").replace(/starred=$/, "starred"));
+      } catch { /* file: pages */ }
+      if (on) inDir = [];
+      if (narrow()) setNav(false);
+      show();
+    };
     const allRows = (tt) => [...tt.items, ...[...tt.dirs.values()].flatMap(allRows)];
     const setIn = (labels) => {
       inDir = labels;
@@ -302,13 +383,30 @@
         el("span", { class: "n" }, String(n)),
         last.href ? el("a", { href: last.href, class: "fopen", title: "Open this folder's own page" }, "↗") : null)));
     };
+    // The List groups by folder (the default), by tag (a heading per tag, an artefact under each of its tags,
+    // Untagged last), by the day each was created (newest first) or not at all; its own setting, remembered, beside the Cards' one.
+    const LIST_GROUP_KEY = "sdlc-artefacts-list-group";
+    let listGroup = (() => { try { const v = localStorage.getItem(LIST_GROUP_KEY); return ["folder", "none", "tag", "day"].includes(v) ? v : "folder"; } catch { return "folder"; } })();
+    const tagHead = (tg, n) => el("tr", { class: "grp" }, el("th", { colspan: String(COLN + 1) }, el("div", { class: "grp-in" },
+      tg ? el("button", { type: "button", class: "glink", title: `Show only #${tg} (Shift-click: add it to the chosen tags)`,
+        onclick: (e) => toggleTag(tg, e.shiftKey) }, `#${tg}`) : el("span", { class: "gpath" }, "Untagged"),
+      el("span", { class: "n" }, String(n)))));
+    const dayHead = (k, n) => el("tr", { class: "grp" }, el("th", { colspan: String(COLN + 1) }, el("div", { class: "grp-in" },
+      el("span", { class: "gpath", title: k || "" }, dayName(k)), el("span", { class: "n" }, String(n)))));
     const list = () => {
-      const gs = groupsOf(scope);
-      return [el("table", { class: "list" },
+      const gs = listGroup === "none" ? [{ head: null, items: rows }]
+        : listGroup === "tag" ? byTag(rows).map(([tg, rs]) => ({ head: tagHead(tg, rs.length), items: rs }))
+        : listGroup === "day" ? byDay(rows).map(([k, rs]) => ({ head: dayHead(k, rs.length), items: rs }))
+        : groupsOf(scope).map(({ trail, tt }) => ({ head: trail.length ? groupHead(trail, tt.items.length) : null, items: tt.items }));
+      return [el("div", { class: "cardbar" },
+        seg("Group by", [["folder", "Folder"], ["none", "None"], ["tag", "Tag"], ["day", "Day"]], listGroup, (k) => {
+          listGroup = k; try { localStorage.setItem(LIST_GROUP_KEY, k); } catch { /* private mode */ } show();
+        })),
+      el("table", { class: "list" },
         el("thead", {}, el("tr", {}, el("th", { class: "st" }, ""), el("th", { class: "ico" }, ""), ...["name", "file", "current", "created", "updated"].map(heading))),
-        ...gs.map(({ trail, tt }) => el("tbody", {},
-          trail.length ? groupHead(trail, tt.items.length) : null,
-          sorted(tt.items).map((r) => el("tr", { class: r.c.unpublished ? "gone" : "" },
+        ...gs.map(({ head, items }) => el("tbody", {},
+          head,
+          sorted(items).map((r) => el("tr", { class: r.c.unpublished ? "gone" : "", "data-p": r.bpath },
             el("td", { class: "st" }, starBtn(r.bpath)),
             el("td", { class: "ico" }, picture(r.c, "tiny")),
             el("td", { class: "name" }, el("div", { class: "nline" }, el("a", { href: href(r) }, r.c.title || r.name), tag(r.c)),
@@ -329,28 +427,30 @@
       if (!flat.length) return [];
       pos = Math.min(Math.max(pos, 0), flat.length - 1);
       const r = flat[pos], c = r.c;
+      if (picked) picked = r.bpath;
       const go = (d) => { pos = (pos + d + flat.length) % flat.length; show(); };
       const arrow = (d, label, glyph) => el("button", { type: "button", class: "nav", title: label, "aria-label": label,
         onclick: () => go(d), disabled: flat.length < 2 }, glyph);
       const strip = el("div", { class: "strip" }, flat.map((ri, i) =>
-        el("button", { type: "button", class: `pick${i === pos ? " on" : ""}`, title: [ri.folder, ri.c.title || ri.name].filter(Boolean).join(" / "),
+        el("button", { type: "button", class: `pick${i === pos ? " on" : ""}`, "data-p": ri.bpath, title: [ri.folder, ri.c.title || ri.name].filter(Boolean).join(" / "),
           "aria-label": `Show ${ri.c.title || ri.name}`, onclick: () => { pos = i; show(); } }, picture(ri.c, "tiny"))));
       requestAnimationFrame(() => {  // centre the chosen thumbnail in the strip, without scrolling the page
         const on = strip.querySelector(".on");
         if (on) strip.scrollLeft = on.offsetLeft - strip.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2;
       });
       return [el("section", { class: "carousel" },
-        c.unpublished
-          ? el("div", { class: "slide gone" }, picture(c), el("p", { class: "muted" }, "Unpublished: every version is still kept."))
-          : el("iframe", { class: `slide${c.type === "pdf" ? " pdf" : ""}`, src: liveUrl(r), title: c.title || r.name }),
+        // above the preview: what it is (title, description, date); below it: previous / next, then the strip
         el("div", { class: "caption" },
           el("div", {}, r.folder ? el("span", { class: "muted" }, `${r.folder} / `) : null,
             starBtn(r.bpath), " ", el("a", { href: href(r) }, el("strong", {}, c.title || r.name)), " ", suffix(c), tag(c), descOf(c, "desc full")),
-          el("div", { class: "navs" },
-            el("span", { class: "muted" }, current(c), dated(c)),
-            arrow(-1, "Previous (←)", "‹"),
-            el("span", { class: "pos" }, `${pos + 1} / ${flat.length}`),
-            arrow(1, "Next (→)", "›"))),
+          el("span", { class: "muted cdate" }, current(c), dated(c))),
+        c.unpublished
+          ? el("div", { class: "slide gone" }, picture(c), el("p", { class: "muted" }, "Unpublished: every version is still kept."))
+          : el("iframe", { class: `slide${c.type === "pdf" ? " pdf" : ""}`, src: liveUrl(r), title: c.title || r.name }),
+        el("div", { class: "navs" },
+          arrow(-1, "Previous (←)", "‹"),
+          el("span", { class: "pos" }, `${pos + 1} / ${flat.length}`),
+          arrow(1, "Next (→)", "›")),
         strip)];
     };
     document.addEventListener("keydown", (e) => {
@@ -928,7 +1028,7 @@
           for (const t of ts) parts.push(el("div", { class: "tl-dot", style: at(pos(t), axisAt) }));
           if (cl.items.length === 1) {
             const r = cl.items[0];
-            parts.push(el("button", { type: "button", class: `tl-card lay-${tl.lay}${r.c.unpublished ? " gone" : ""}`, style,
+            parts.push(el("button", { type: "button", class: `tl-card lay-${tl.lay}${r.c.unpublished ? " gone" : ""}`, style, "data-p": r.bpath,
               title: [r.folder, r.c.title || r.name, when(timeOf(r)), r.c.description].filter(Boolean).join("\n"),
               onclick: () => navigate({ open: r.bpath }) },
               picture(r.c, "tl-pic"),
@@ -1154,12 +1254,71 @@
       const t = Date.parse(iso), days = t >= d0 ? 0 : Math.floor((d0 - t) / 864e5) + 1;
       return days === 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? "This week" : days < 31 ? "This month" : "Earlier";
     };
-    const recentItem = (r) => el("a", { class: `recent${r.c.unpublished ? " gone" : ""}`, href: href(r) },
+    const recentItem = (r) => el("a", { class: `recent${r.c.unpublished ? " gone" : ""}`, href: href(r), "data-p": r.bpath },
       picture(r.c, "tiny"),
       el("div", { class: "rmeta" }, el("div", { class: "rtitle" }, r.c.title || r.name),
         el("div", { class: "rsub" }, r.folder ? el("span", { class: "mono" }, r.folder) : null, suffix(r.c))),
       el("span", { class: "rwhen", title: when(changedAt(r)) }, ago(changedAt(r))),
       starBtn(r.bpath));
+    // Home's hero: the last ten changes as a carousel that moves on by itself, one slide every HERO_MS, with their
+    // thumbnails under it. A thin line under the current thumbnail runs down to the next slide; it waits while the
+    // pointer is over the hero, and the play / pause button (remembered) stops it. Reduced motion starts paused.
+    const HERO_MS = 7000, HERO_KEY = "sdlc-artefacts-hero-play";
+    let heroIdx = 0;
+    let heroPlay = (() => { try { const v = localStorage.getItem(HERO_KEY); return v === null ? !matchMedia("(prefers-reduced-motion: reduce)").matches : v === "1"; } catch { return true; } })();
+    const heroShow = (list) => {
+      if (!list.length) return null;
+      heroIdx = Math.min(heroIdx, list.length - 1);
+      const sec = el("section", { class: "hero" });
+      const playBtn = el("button", { type: "button", class: "hero-play" });
+      const paintPlay = () => {
+        playBtn.textContent = heroPlay ? "❚❚" : "▶";
+        playBtn.title = playBtn.ariaLabel = heroPlay ? "Pause the slides" : "Play the slides";
+        sec.classList.toggle("paused", !heroPlay);
+      };
+      playBtn.addEventListener("click", () => {
+        heroPlay = !heroPlay; paintPlay();
+        try { localStorage.setItem(HERO_KEY, heroPlay ? "1" : "0"); } catch { /* private mode */ }
+      });
+      // the slide (picture and text) shows `i`: the current one, or the thumbnail under the pointer while it's there
+      const left = el("div", { class: "hero-left" }), info = el("div", { class: "hero-info" });
+      const fill = (i) => {
+        const hero = list[i];
+        const pic = el("a", { class: "hero-pic", href: href(hero), title: "Its page: versions and links" }, picture(hero.c));
+        const old = left.querySelector(".hero-pic");
+        if (old) old.replaceWith(pic); else left.prepend(pic);
+        info.replaceChildren(...[
+          el("div", { class: "eyebrow" }, i === 0 ? "Latest change " : `Change ${i + 1} of ${list.length} `,
+            el("span", { title: when(changedAt(hero)) }, `· ${ago(changedAt(hero))}`)),
+          el("h2", {}, el("a", { href: href(hero) }, hero.c.title || hero.name), " ", starBtn(hero.bpath)),
+          descOf(hero.c, "desc full"),
+          el("div", { class: "line" }, hero.folder ? el("span", { class: "mono muted" }, hero.folder) : null, suffix(hero.c), current(hero.c), tag(hero.c)),
+          el("div", { class: "hero-actions" },
+            el("button", { type: "button", class: "primary", onclick: () => navigate({ open: hero.bpath }) }, "Preview"),
+            el("a", { class: "btn", href: href(hero) }, "Versions and links"),
+            el("a", { class: "btn", href: liveUrl(hero), target: "_blank", rel: "noopener" }, "Open ↗"))].filter(Boolean));
+      };
+      // ▶ / ❚❚ sits outside the thumbnails' scrolling row, so it's always in view
+      const strip = el("div", { class: "hero-strip" });
+      const bar = el("div", { class: "hero-bar" }, playBtn, strip);
+      const paint = () => {
+        strip.replaceChildren(...list.map((r, i) =>
+          el("button", { type: "button", class: `hero-pick${i === heroIdx ? " on" : ""}`, title: r.c.title || r.name, "aria-label": `Show ${r.c.title || r.name}`,
+            "aria-current": i === heroIdx ? "true" : null, onclick: () => { heroIdx = i; sec.classList.remove("peek"); paint(); },
+            onmouseenter: () => { sec.classList.add("peek"); fill(i); },
+            onmouseleave: () => { sec.classList.remove("peek"); fill(heroIdx); } },
+            picture(r.c, "tiny"),
+            i === heroIdx && list.length > 1 ? el("span", { class: "hero-timer", style: `animation-duration:${HERO_MS}ms`,
+              onanimationend: () => { heroIdx = (heroIdx + 1) % list.length; paint(); } }) : null)));
+        fill(heroIdx);
+        const on = strip.querySelector(".on");
+        if (on) requestAnimationFrame(() => { strip.scrollLeft = on.offsetLeft - strip.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2; });
+      };
+      if (list.length > 1) left.append(bar);
+      sec.append(left, info);
+      paintPlay(); paint();
+      return sec;
+    };
     const home = () => {
       const recent = rows.filter((r) => changedAt(r)).sort((a, b) => changedAt(b).localeCompare(changedAt(a)));
       const hero = recent.find((r) => !r.c.unpublished) || recent[0];  // the latest that's still published
@@ -1172,17 +1331,7 @@
       const groups = new Map();
       for (const r of recent.filter((r) => r !== hero).slice(0, 40)) { const b = bucketOf(changedAt(r)); if (!groups.has(b)) groups.set(b, []); groups.get(b).push(r); }
       return [
-        hero ? el("section", { class: "hero" },
-          el("a", { class: "hero-pic", href: href(hero), title: "Its page: versions and links" }, picture(hero.c)),
-          el("div", { class: "hero-info" },
-            el("div", { class: "eyebrow" }, "Latest change ", el("span", { title: when(changedAt(hero)) }, `· ${ago(changedAt(hero))}`)),
-            el("h2", {}, el("a", { href: href(hero) }, hero.c.title || hero.name), " ", starBtn(hero.bpath)),
-            descOf(hero.c, "desc full"),
-            el("div", { class: "line" }, hero.folder ? el("span", { class: "mono muted" }, hero.folder) : null, suffix(hero.c), current(hero.c), tag(hero.c)),
-            el("div", { class: "hero-actions" },
-              el("button", { type: "button", class: "primary", onclick: () => navigate({ open: hero.bpath }) }, "Preview"),
-              el("a", { class: "btn", href: href(hero) }, "Versions and links"),
-              hero.c.unpublished ? null : el("a", { class: "btn", href: liveUrl(hero), target: "_blank", rel: "noopener" }, "Open ↗")))) : null,
+        hero ? heroShow(recent.filter((r) => !r.c.unpublished).slice(0, 10)) : null,
         el("div", { class: "tiles" },
           tile(rows.length, rows.length === 1 ? "artefact" : "artefacts", () => show("grid")),
           tile(nFolders(scope), "folders", () => setNav(true)),
@@ -1205,12 +1354,13 @@
       for (const k of VIEWS) document.body.classList.toggle(`v-${k}`, k === v);
       document.body.classList.toggle("tl-wide", v === "timeline");
       const ws = words();
-      const found = all.filter((r) => ws.every((w) => matches(r, w)));
+      const found = all.filter((r) => ws.every((w) => matches(r, w)) && (!starOnly || stars.has(r.bpath)));
       const counts = new Map();
       for (const r of all) for (const tg of tagsOf(r.c)) counts.set(tg, (counts.get(tg) || 0) + 1);
       tagBar.replaceChildren(...[...counts.keys()].sort().map((tg) =>
         el("span", {}, tagChip(tg), el("span", { class: "n" }, String(counts.get(tg))))));
       tagSection.hidden = !counts.size;
+      clearTags.hidden = !words().some(isTagWord);
       try {  // the search is in the address, so a filtered view can be linked
         const u = new URL(location.href);
         if (q) u.searchParams.set("q", q); else u.searchParams.delete("q");
@@ -1234,14 +1384,27 @@
       const content = rows.length ? (v === "home" ? home() : v === "list" ? list() : v === "carousel" ? carousel() : v === "timeline" ? timeline() : grid()).filter(Boolean) : [];
       body.replaceChildren(...(content.length ? content : [el("p", { class: "muted empty" }, `Nothing here matches “${q}”.`)]));
       for (const [k, btn] of Object.entries(buttons)) { btn.setAttribute("aria-selected", String(k === v)); btn.classList.toggle("on", k === v); }
+      if (picked) markPicked();
     };
     // The views, as editor tabs
-    const TABS = { home: ["Home", "⌂"], grid: ["Thumbnails", "▦"], list: ["List", "☰"], carousel: ["Carousel", "◧"], timeline: ["Timeline", "◷"] };
+    const TABS = { home: ["Home", "⌂"], grid: ["Cards", "▦"], list: ["List", "☰"], carousel: ["Carousel", "◧"], timeline: ["Timeline", "◷"] };
+    const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent), MOD = MAC ? "⌘" : "Ctrl+";
+    // holding ⌘ (Ctrl elsewhere) for 300 ms shows each shortcut on its control; letting go, or using one, hides them
+    const kbd = (keys) => el("span", { class: "kbd", "aria-hidden": "true" }, keys);
+    let keysTimer = 0;
+    const hideKeys = () => { clearTimeout(keysTimer); keysTimer = 0; document.body.classList.remove("show-keys"); };
+    document.addEventListener("keydown", (e) => {
+      if (e.key === (MAC ? "Meta" : "Control") && !e.repeat) { clearTimeout(keysTimer); keysTimer = setTimeout(() => document.body.classList.add("show-keys"), 300); }
+      else if (e.key !== "Meta" && e.key !== "Control") hideKeys();
+    });
+    document.addEventListener("keyup", (e) => { if (e.key === "Meta" || e.key === "Control") hideKeys(); });
+    addEventListener("blur", hideKeys);
+    document.addEventListener("visibilitychange", hideKeys);
     const TIPS = { carousel: "Carousel (← → to move)", timeline: "Timeline (zoom with pinch, Ctrl/⌘ + scroll, + −)" };
     const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": "View" }, ...Object.entries(TABS).map(([k, [label, g]]) =>
-      (buttons[k] = el("button", { type: "button", role: "tab", class: "tab", title: TIPS[k] || label, onclick: () => show(k) },
-        el("span", { class: "tg", "aria-hidden": "true" }, g), el("span", { class: "vl" }, label)))));
-    const search = el("input", { type: "search", class: "search", placeholder: "Search, or #tag  (/)",
+      (buttons[k] = el("button", { type: "button", role: "tab", class: "tab", title: `${TIPS[k] || label}  ${MOD}${VIEWS.indexOf(k) + 1}`, onclick: () => show(k) },
+        el("span", { class: "tg", "aria-hidden": "true" }, g), el("span", { class: "vl" }, label), kbd(`${MOD}${VIEWS.indexOf(k) + 1}`)))));
+    const search = el("input", { type: "search", class: "search", placeholder: `Search (${MOD}F)`,
       "aria-label": "Search everything below this folder; #name finds a tag", autocomplete: "off", spellcheck: "false" });
     search.value = q;
     const tagBar = el("div", { class: "tagbar", "aria-label": "Tags" });
@@ -1251,16 +1414,25 @@
     const starList = el("div", { class: "slist" });
     const starSec = section("Starred", starList);
     const tagSection = section("Tags", tagBar);
+    // the Tags header's clear button, shown while any tag is chosen
+    const clearTags = el("button", { type: "button", class: "secact", title: "Clear the chosen tags", "aria-label": "Clear the chosen tags",
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); q = words().filter((w) => !isTagWord(w)).join(" "); search.value = q; pos = 0; show(); } },
+      el("span", { "aria-hidden": "true", class: "x" }, "✕"));
+    tagSection.querySelector("summary").insertBefore(clearTags, tagSection.querySelector("summary .n"));
     function paintStarred() {
       const list = all.filter((r) => stars.has(r.bpath)).sort((a, b) => (a.c.title || a.name).localeCompare(b.c.title || b.name));
       starSec.querySelector(".n").textContent = list.length ? String(list.length) : "";
-      starList.replaceChildren(...(list.length ? list.map((r) => el("div", { class: "nrow srow", style: "--d:0" },
+      const allRow = el("div", { class: `nrow srow sall${starOnly ? " sel" : ""}`, style: "--d:0" },
+        el("button", { type: "button", class: "nlabel", "aria-current": starOnly ? "true" : null, title: "Show only the starred artefacts, in every view",
+          onclick: () => setStarOnly(!starOnly) },
+          el("span", { class: "sicon" }, "★"), el("span", { class: "nl" }, "All Starred"), el("span", { class: "n" }, String(list.length))));
+      starList.replaceChildren(...(list.length || starOnly ? [allRow] : []), ...(list.length ? list.map((r) => el("div", { class: "nrow srow", style: "--d:0" },
         el("a", { class: "nlabel", href: href(r), title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name },
           el("span", { class: "sicon" }, icon(typeOf(r.c), 13)), el("span", { class: "nl" }, r.c.title || r.name)),
         starBtn(r.bpath)))
         : [el("p", { class: "muted small hint" }, "Star an artefact (☆) to pin it here.")]));
     }
-    starWatch.add(() => { paintStarred(); sbStars.textContent = `★ ${all.filter((r) => stars.has(r.bpath)).length}`; if (view === "home") show(); });
+    starWatch.add(() => { paintStarred(); sbStars.textContent = `★ ${all.filter((r) => stars.has(r.bpath)).length}`; if (view === "home" || starOnly) show(); });
     // the status bar
     const sbWhere = el("span", { class: "sb-where" }), sbCount = el("span", {}), sbStars = el("span", { title: "Starred here" });
     const sbUpdated = el("span", {});
@@ -1284,35 +1456,115 @@
     };
     document.body.classList.toggle("nav-closed", !!navState.closed);
     const navOpen = () => narrow() ? document.body.classList.contains("nav-open") : !document.body.classList.contains("nav-closed");
+    const NS = "http://www.w3.org/2000/svg";
+    const svgIcon = (d) => { const n = document.createElementNS(NS, "svg"); n.setAttribute("viewBox", "0 0 24 24"); n.setAttribute("width", "24"); n.setAttribute("height", "24"); n.setAttribute("aria-hidden", "true"); n.innerHTML = d; return n; };
+    const ST = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"';
     const navTree = el("nav", { class: "ntree", "aria-label": "Folders" });
-    const pickDir = (labels) => { pos = 0; setIn(labels); if (narrow()) setNav(false); contentEl.scrollTo({ top: 0 }); };
+    // Artefacts in the tree too, as files with their type's icon (VS Code's explorer): a toggle in the Folders
+    // header, remembered. Each folder lists its sub-folders first, then its artefacts.
+    const FILES_KEY = "sdlc-artefacts-tree-files";
+    let treeFiles = (() => { try { return localStorage.getItem(FILES_KEY) === "1"; } catch { return false; } })();
+    // Clicking an artefact in the tree selects it in the view that's open (the carousel moves to it; the others
+    // highlight it and scroll it into sight), choosing its folder first if the view doesn't hold it. On hover the
+    // row offers its own page (↗) and a copy of its link.
+    let picked = null;
+    const pickFile = (r, labels) => {
+      picked = r.bpath;
+      if (!flat.some((x) => x.bpath === r.bpath)) setIn(labels);
+      const i = flat.findIndex((x) => x.bpath === r.bpath);
+      if (i >= 0) pos = i;
+      if (narrow()) setNav(false);
+      show();
+    };
+    const markPicked = () => {
+      let first = null;
+      for (const n of contentEl.querySelectorAll("[data-p]")) {
+        const on = n.dataset.p === picked;
+        n.classList.toggle("picked", on);
+        if (on && !first) first = n;
+      }
+      if (first) requestAnimationFrame(() => first.scrollIntoView({ block: "nearest", inline: "nearest" }));
+    };
+    const fileRow = (r, depth, labels) => el("div", { class: `nrow frow${r.c.unpublished ? " gone" : ""}${picked === r.bpath ? " sel" : ""}`, style: `--d:${depth}` },
+      el("span", { class: "chev none" }),
+      el("button", { type: "button", class: "nlabel", title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name,
+        "aria-current": picked === r.bpath ? "true" : null, onclick: () => pickFile(r, labels) },
+        fileIcon(r.c), el("span", { class: "nl" }, r.c.title || r.name)),
+      el("span", { class: "nacts" },
+        el("a", { class: "nact", href: href(r), title: "Open its own page", "aria-label": `Open ${r.c.title || r.name}'s own page` }, "↗"),
+        copyButton(() => new URL(href(r), location.href).href, "Copy its link")));
+    const filesBtn = el("button", { type: "button", class: "secact", onclick: (e) => {
+      e.preventDefault(); e.stopPropagation();
+      treeFiles = !treeFiles;
+      try { localStorage.setItem(FILES_KEY, treeFiles ? "1" : "0"); } catch { /* private mode */ }
+      paintFilesBtn(); paintNav();
+    } }, svgIcon(`<path d="M7 3.5h6.5L18 8v12a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20V4a.5.5 0 0 1 0-.5zM13.5 3.5V8H18M10 12.5h5M10 15.5h5" ${ST}/>`));
+    const paintFilesBtn = () => {
+      filesBtn.classList.toggle("on", treeFiles);
+      filesBtn.setAttribute("aria-pressed", String(treeFiles));
+      filesBtn.title = filesBtn.ariaLabel = treeFiles ? "Hide the artefacts in the tree" : "Show the artefacts in the tree";
+    };
+    const pickDir = (labels) => { pos = 0; picked = null; if (starOnly) { starOnly = false; try { const u = new URL(location.href); u.searchParams.delete("starred"); history.replaceState(history.state, "", u); } catch { /* file: pages */ } } setIn(labels); if (narrow()) setNav(false); contentEl.scrollTo({ top: 0 }); };
+    // Which folders are open is kept explicitly (remembered): the top level at first, then whatever the chevrons,
+    // the folder names and the expand / collapse buttons leave. Choosing a folder opens the way to it.
+    const SEP = "\u0001";
+    const explicit = () => {
+      if (navState.open === null) { navState.open = []; dirsOf(t).forEach((x) => opened.add(x.label)); }
+    };
+    const openPath = (labels) => { for (let i = 1; i < labels.length; i++) opened.add(labels.slice(0, i).join(SEP)); };
+    const keysBelow = (d, labels) => [labels.join(SEP), ...dirsOf(d).flatMap((k) => keysBelow(k, [...labels, k.label]))];
+    const setOpen = (fn) => { explicit(); fn(); navState.open = [...opened]; saveNav(); paintNav(); };
+    let pathShown = false;  // the folder chosen in the address (?in=) is shown open on the first paint
     function paintNav() {
-      const selKey = scopeOk.join("\u0001");
+      const selKey = scopeOk.join(SEP);
+      if (!pathShown && scopeOk.length && navState.open !== null) { openPath(scopeOk); }
+      pathShown = true;
       const row = (d, labels, depth) => {
-        const key = labels.join("\u0001"), kids = dirsOf(d);
-        const onPath = selKey === key || selKey.startsWith(key + "\u0001");
-        const isOpen = kids.length && (onPath || (navState.open === null ? depth < 1 : opened.has(key)));
-        const chev = kids.length
-          ? el("button", { type: "button", class: `chev${isOpen ? " open" : ""}`, "aria-label": isOpen ? "Close" : "Open", "aria-expanded": String(!!isOpen),
-            onclick: () => {
-              if (navState.open === null) { navState.open = []; dirsOf(t).forEach((x) => opened.add(x.label)); }
-              if (isOpen) opened.delete(key); else opened.add(key);
-              navState.open = [...opened]; saveNav(); paintNav();
-            } }, "›")
+        const key = labels.join(SEP), kids = dirsOf(d), files = treeFiles ? sorted(d.items) : [];
+        const has = kids.length || files.length;
+        const onPath = selKey.startsWith(key + SEP);
+        const isOpen = has && (navState.open === null ? depth < 1 || onPath : opened.has(key));
+        const toggle = () => setOpen(() => { if (isOpen) opened.delete(key); else opened.add(key); });
+        const chev = has
+          ? el("button", { type: "button", class: `chev${isOpen ? " open" : ""}`, "aria-label": isOpen ? "Close" : "Open", "aria-expanded": String(!!isOpen), onclick: toggle }, "›")
           : el("span", { class: "chev none" });
+        // a folder's name chooses it and opens it; clicking the chosen folder's name again closes it
+        const choose = () => {
+          explicit();
+          if (has) { if (isOpen && selKey === key) opened.delete(key); else opened.add(key); }
+          openPath(labels); navState.open = [...opened]; saveNav();
+          pickDir(labels);
+        };
+        const acts = has ? el("span", { class: "nacts" },
+          el("button", { type: "button", class: "nact", title: "Expand everything in this folder", "aria-label": `Expand everything in ${d.label}`,
+            onclick: () => setOpen(() => keysBelow(d, labels).forEach((k) => opened.add(k))) },
+            svgIcon(`<rect x="4.5" y="4.5" width="15" height="15" rx="1.5" ${ST}/><path d="M12 8.5v7M8.5 12h7" ${ST}/>`)),
+          el("button", { type: "button", class: "nact", title: "Collapse everything in this folder", "aria-label": `Collapse everything in ${d.label}`,
+            onclick: () => setOpen(() => keysBelow(d, labels).forEach((k) => opened.delete(k))) },
+            svgIcon(`<rect x="4.5" y="4.5" width="15" height="15" rx="1.5" ${ST}/><path d="M8.5 12h7" ${ST}/>`))) : null;
         return [el("div", { class: `nrow${selKey === key ? " sel" : ""}`, style: `--d:${depth}` },
           chev,
-          el("button", { type: "button", class: "nlabel", title: d.label, "aria-current": selKey === key ? "true" : null, onclick: () => pickDir(labels) },
+          el("button", { type: "button", class: "nlabel", title: d.label, "aria-current": selKey === key ? "true" : null, "aria-expanded": has ? String(!!isOpen) : null, onclick: choose },
             icon(TYPES.folder, 15), el("span", { class: "nl" }, d.label), el("span", { class: "n" }, String(count(d)))),
+          acts,
           d.href ? el("a", { href: d.href, class: "fopen", title: "Open this folder's own page", "aria-label": `Open ${d.label}'s own page` }, "↗") : null),
-          isOpen ? kids.flatMap((k) => row(k, [...labels, k.label], depth + 1)) : null];
+          isOpen ? kids.flatMap((k) => row(k, [...labels, k.label], depth + 1)) : null,
+          isOpen ? files.map((r) => fileRow(r, depth + 1, labels)) : null];
       };
       navTree.replaceChildren(
-        el("div", { class: `nrow root${scopeOk.length ? "" : " sel"}`, style: "--d:0" },
+        el("div", { class: `nrow root${scopeOk.length || starOnly ? "" : " sel"}`, style: "--d:0" },
           el("span", { class: "chev none" }),
-          el("button", { type: "button", class: "nlabel", "aria-current": scopeOk.length ? null : "true", onclick: () => pickDir([]) },
-            el("span", { class: "nl" }, "Everything"), el("span", { class: "n" }, String(count(t))))),
-        ...dirsOf(t).flatMap((d) => row(d, [d.label], 0)).flat(Infinity).filter(Boolean));
+          el("button", { type: "button", class: "nlabel", "aria-current": scopeOk.length || starOnly ? null : "true", onclick: () => pickDir([]) },
+            el("span", { class: "nl" }, "Everything"), el("span", { class: "n" }, String(count(t)))),
+          el("span", { class: "nacts" },
+            el("button", { type: "button", class: "nact", title: "Expand every folder", "aria-label": "Expand every folder",
+              onclick: () => setOpen(() => dirsOf(t).forEach((d) => keysBelow(d, [d.label]).forEach((k) => opened.add(k)))) },
+              svgIcon(`<rect x="4.5" y="4.5" width="15" height="15" rx="1.5" ${ST}/><path d="M12 8.5v7M8.5 12h7" ${ST}/>`)),
+            el("button", { type: "button", class: "nact", title: "Collapse every folder", "aria-label": "Collapse every folder",
+              onclick: () => setOpen(() => opened.clear()) },
+              svgIcon(`<rect x="4.5" y="4.5" width="15" height="15" rx="1.5" ${ST}/><path d="M8.5 12h7" ${ST}/>`)))),
+        ...dirsOf(t).flatMap((d) => row(d, [d.label], 0)).flat(Infinity).filter(Boolean),
+        ...(treeFiles ? sorted(t.items).map((r) => fileRow(r, 0, [])) : []));
       const sel = navTree.querySelector(".nrow.sel");
       if (sel && navOpen()) requestAnimationFrame(() => sel.scrollIntoView({ block: "nearest" }));
     }
@@ -1326,46 +1578,43 @@
       names.forEach((p, i) => {
         if (i) bits.push(el("span", { class: "sep" }, "/"));
         const mine = i === names.length - 1;
-        bits.push(mine && scopeOk.length ? el("button", { type: "button", class: "wlink", title: "Show everything here", onclick: () => pickDir([]) }, p)
+        bits.push(mine && (scopeOk.length || starOnly) ? el("button", { type: "button", class: "wlink", title: "Show everything here", onclick: () => pickDir([]) }, p)
           : mine ? el("strong", {}, p) : el("a", { href: viewerOf(parts.slice(0, i).join("/")) }, p));
       });
+      if (starOnly) bits.push(el("span", { class: "sep" }, "/"), el("strong", {}, "★ All Starred"));
       if (scopeOk.length) {
         scopeOk.forEach((label, i) => bits.push(el("span", { class: "sep" }, "/"), i === scopeOk.length - 1
           ? el("strong", {}, label) : el("button", { type: "button", class: "wlink", onclick: () => pickDir(scopeOk.slice(0, i + 1)) }, label)));
       }
       where.replaceChildren(...bits);
-      const title = scopeOk.length ? scopeOk[scopeOk.length - 1] : node.title || "Artefacts";
+      const title = starOnly ? "All Starred" : scopeOk.length ? scopeOk[scopeOk.length - 1] : node.title || "Artefacts";
       titleEl.textContent = title;
-      sbWhere.textContent = [...parts, ...scopeOk].join(" / ") || "Artefacts";
+      sbWhere.textContent = [...parts, ...scopeOk, ...(starOnly ? ["★ All Starred"] : [])].join(" / ") || "Artefacts";
       document.title = `${title} · Artefacts`;
     }
-    // the activity bar, far left (VS Code's): Home, the side bar, search, starred
-    const NS = "http://www.w3.org/2000/svg";
-    const svgIcon = (d) => { const n = document.createElementNS(NS, "svg"); n.setAttribute("viewBox", "0 0 24 24"); n.setAttribute("width", "24"); n.setAttribute("height", "24"); n.setAttribute("aria-hidden", "true"); n.innerHTML = d; return n; };
-    const ST = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"';
-    const act = {};
-    const actBar = el("nav", { class: "actbar", "aria-label": "Activity" },
-      act.home = el("button", { type: "button", title: "Home", "aria-label": "Home", onclick: () => show("home") },
-        svgIcon(`<path d="M3.5 11 12 4l8.5 7M6 9v11h4.5v-6h3v6H18V9" ${ST}/>`)),
-      act.files = el("button", { type: "button", title: "Explorer: starred, folders and tags", "aria-label": "Explorer", onclick: () => setNav(!navOpen()) },
-        svgIcon(`<path d="M13.5 3H6.5A1.5 1.5 0 0 0 5 4.5V17M9 6.5h6.5L19 10v9.5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 9 19.5zM15.5 6.5V10H19" ${ST}/>`)),
-      act.search = el("button", { type: "button", title: "Search (/)", "aria-label": "Search", onclick: () => { setNav(true); search.focus(); } },
-        svgIcon(`<circle cx="10.5" cy="10.5" r="6" ${ST}/><path d="m15 15 5 5" ${ST}/>`)),
-      act.star = el("button", { type: "button", title: "Starred", "aria-label": "Starred", onclick: () => { setNav(true); starSec.open = true; starSec.scrollIntoView({ block: "nearest" }); } },
-        svgIcon(`<path d="m12 3.8 2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8z" ${ST}/>`)));
-    function paintAct() { act.home.classList.toggle("on", view === "home"); act.files.classList.toggle("on", navOpen()); }
+    // ☰ in the tab bar shows and hides the side bar (no activity bar: Home is a tab, search is "/")
+    function paintAct() { navButton.classList.toggle("on", navOpen()); navButton.setAttribute("aria-pressed", String(navOpen())); }
     const folderSec = section("Folders", navTree);
+    folderSec.querySelector("summary").insertBefore(filesBtn, folderSec.querySelector("summary .n"));
+    paintFilesBtn();
     const navButton = el("button", { type: "button", class: "navbtn", title: "Folders and tags", "aria-label": "Folders and tags",
       onclick: () => setNav(!navOpen()) }, el("span", { "aria-hidden": "true" }, "☰"));
+    navButton.title = `Show or hide the side bar (${MOD}\\)`;
+    navButton.append(kbd(`${MOD}\\`));
+    const tabsBar = el("div", { class: "tabsbar" }, tabs);
     const contentEl = el("main", { class: "content" },
-      el("div", { class: "tabsbar" }, navButton, tabs),
       el("div", { class: "crumbbar" }, where, titleEl, sizeBox),
       body);
     search.addEventListener("input", () => { q = search.value.trim(); pos = 0; show(); });
     search.addEventListener("keydown", (e) => { if (e.key === "Escape") { search.value = ""; q = ""; show(); } });
-    document.addEventListener("keydown", (e) => {  // "/" jumps to the search box
-      if (e.key === "/" && document.activeElement !== search && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
-        e.preventDefault(); if (!navOpen()) setNav(true); search.focus();
+    // keys: ⌘1–⌘5 (Ctrl elsewhere) the views, ⌘F (or "/") the search, ⌘\ the side bar
+    document.addEventListener("keydown", (e) => {
+      const cmd = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
+      if (cmd && /^[1-9]$/.test(e.key) && VIEWS[+e.key - 1]) { e.preventDefault(); show(VIEWS[+e.key - 1]); return; }
+      if (cmd && e.key.toLowerCase() === "f") { e.preventDefault(); search.focus(); search.select(); return; }
+      if (cmd && e.key === "\\") { e.preventDefault(); setNav(!navOpen()); return; }
+      if (e.key === "/" && !cmd && document.activeElement !== search && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
+        e.preventDefault(); search.focus();
       }
       if (e.key === "Escape" && document.body.classList.contains("nav-open")) setNav(false);
     });
@@ -1377,15 +1626,37 @@
     document.body.classList.add("index");
     // the theme button lives in the status bar here
     requestAnimationFrame(() => statusBar.querySelector(".sb-right").append(themeBtn));
-    return el("div", { class: "shell" },
-      actBar,
-      el("aside", { class: "sidenav" },
-        el("div", { class: "side-title" }, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts")),
-        el("div", { class: "side-search" }, search),
-        starSec, folderSec, tagSection),
+    // the side bar's width: drag its right edge (remembered; a double-click goes back to 280px)
+    const SIDE_KEY = "sdlc-artefacts-side-w", SIDE_DEF = 280, sideClamp = (w) => Math.round(Math.min(Math.max(w, 180), Math.min(640, innerWidth - 320)));
+    let sideW = (() => { try { return +localStorage.getItem(SIDE_KEY) || SIDE_DEF; } catch { return SIDE_DEF; } })();
+    const setSideW = (w, save) => {
+      sideW = sideClamp(w); shellEl.style.setProperty("--side-w", `${sideW}px`);
+      if (save) try { localStorage.setItem(SIDE_KEY, String(sideW)); } catch { /* private mode */ }
+    };
+    const sash = el("div", { class: "sash", role: "separator", "aria-orientation": "vertical", "aria-label": "Side bar width", tabindex: "0",
+      title: "Drag to resize the side bar; double-click to reset" });
+    sash.addEventListener("pointerdown", (e) => {
+      e.preventDefault(); sash.setPointerCapture(e.pointerId); document.body.classList.add("resizing");
+      const move = (ev) => setSideW(ev.clientX, false);
+      const up = () => { sash.removeEventListener("pointermove", move); sash.removeEventListener("pointerup", up); document.body.classList.remove("resizing"); setSideW(sideW, true); };
+      sash.addEventListener("pointermove", move); sash.addEventListener("pointerup", up);
+    });
+    sash.addEventListener("dblclick", () => setSideW(SIDE_DEF, true));
+    sash.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); setSideW(sideW + (e.key === "ArrowRight" ? 16 : -16), true); }
+    });
+    const shellEl = el("div", { class: "shell" },
+      // always shown: ☰ (the side bar), the name and the search; the side bar below them hides and shows
+      el("div", { class: "sidehead" }, navButton, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts"),
+        el("span", { class: "searchbox" }, search, kbd(`${MOD}F`))),
+      tabsBar,
+      el("aside", { class: "sidenav" }, starSec, folderSec, tagSection),
       el("div", { class: "scrim", onclick: () => setNav(false) }),
       contentEl,
+      sash,
       statusBar);
+    setSideW(sideW, false);
+    return shellEl;
   }
 
   function expandIcon() {
@@ -1468,8 +1739,30 @@
     });
     const cmp = el("button", { disabled: true, onclick: showCompare }, "Compare the two selected");
 
-    return el("main", {},
-      crumbs(a.path),
+    // VS Code style, keeping the page's own layout: a top bar (Back, then where it is) and the status bar.
+    // Back returns to the index page it was opened from, as it was left (its view, folder and search live in
+    // its address and this browser); opened directly, it goes to the artefact's folder page.
+    document.body.classList.add("page");
+    const parent = viewerOf((a.path || PATH).split("/").slice(0, -1).join("/"));
+    const cameFromHere = () => {
+      try { return history.length > 1 && !!document.referrer && new URL(document.referrer).origin === location.origin; } catch { return false; }
+    };
+    const back = el("a", { class: "back", href: parent, title: "Back to the index", onclick: (e) => {
+      if (cameFromHere()) { e.preventDefault(); history.back(); }
+    } }, el("span", { class: "barrow", "aria-hidden": "true" }, "←"), "Back");
+    const topBar = el("header", { class: "pagebar" }, back, crumbs(a.path));
+    const kind = typeOf({ type: a.artefact_kind, kind: "artefact" });
+    const statusBar = el("footer", { class: "statusbar" },
+      el("div", { class: "sb-left" },
+        el("span", { class: "sb-where" }, a.path || PATH),
+        el("span", {}, `${versions.length} version${versions.length === 1 ? "" : "s"}`),
+        a.unpublished ? el("span", {}, "unpublished") : a.current ? el("span", { title: "The current version" }, `⎇ ${a.current.slice(0, 7)}`) : null),
+      el("div", { class: "sb-right" },
+        el("span", {}, kind.label),
+        a.updated ? el("span", { title: when(a.updated) }, `published ${ago(a.updated) || when(a.updated)}`) : null));
+    requestAnimationFrame(() => statusBar.querySelector(".sb-right").append(themeBtn));
+
+    return el("div", { class: "pageshell" }, topBar, el("main", {},
       el("h1", { class: "with-star" }, a.title || a.id, " ", starBtn(a.path || PATH)),
       a.description ? el("p", { class: "lede" }, a.description) : null,
       el("div", { class: "infoline" },
@@ -1487,11 +1780,11 @@
       a.unpublished ? null : el("p", { class: "files" }, "Files: ", (a.files || []).map((f) =>
         el("a", { href: at(a.path, f), target: "_blank" }, el("code", {}, f)))),
       el("h2", {}, "Versions"),
-      el("table", {},
+      el("div", { class: "tablewrap" }, el("table", {},
         el("thead", {}, el("tr", {}, el("th", {}, ""), el("th", {}, ""), el("th", {}, "Commit"), el("th", {}, "Subject"), el("th", {}, "Published"), el("th", {}, "By"), el("th", {}, "Size"), el("th", {}, ""))),
-        el("tbody", {}, rows)),
+        el("tbody", {}, rows))),
       el("p", {}, cmp),
-      compare);
+      compare), statusBar);
   }
 
   // A small line diff (longest common subsequence), enough for documents.
