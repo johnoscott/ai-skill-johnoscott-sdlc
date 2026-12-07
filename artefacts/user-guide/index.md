@@ -164,8 +164,12 @@ artefacts in the order the view shows them, and **Space** opens and closes it, a
 preview, which steps through time, Quick Look follows the list in front of you. On a touch screen the button
 is always shown and a tap opens it.
 
-Search finds words anywhere, including descriptions and what the artefacts themselves say (pages, Markdown
-and PDFs), with a snippet showing where; `#tag` filters by tag. In the side bar's Tags, a click
+The search sits in the middle of the title bar. It finds words anywhere, including descriptions and what the
+artefacts themselves say (pages, Markdown and PDFs), with a snippet showing where. Focus it to see your recent
+searches. Its ▾ opens **Search by**, a form for searching one field at a time, which writes the query for you;
+or type it, as in Gmail: `name:bob`, `tag:x` (or `#x`), `folder:`, `kind:pdf`, `text:` (content only), `desc:`,
+`file:`, `feature:14`, `commit:`, `is:starred`, `after:2026-01-31`, `before:`, `"two words"`, and `-word` to
+leave something out. In the side bar's Tags, a click
 chooses one tag, Shift-click adds more, and ✕ clears them. The theme button
 switches light and dark, and previews follow it.
 

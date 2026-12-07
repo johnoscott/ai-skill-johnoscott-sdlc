@@ -284,13 +284,50 @@
       for (let k = 0; k < 6; k++) next();
     };
     const inText = (r, w) => { const t = texts.get(r.bpath); return !!t && t.low.includes(w); };
-    const matches = (r, w) => {
-      const m = /^(?:#|tag:)(.+)$/.exec(w);
-      return m ? tagsOf(r.c).includes(m[1]) : hay(r).includes(w) || inText(r, w);
+    // The search's syntax, as Gmail's: a word is searched for anywhere (details and what it says); "field:value"
+    // searches one field; "two words" keeps a phrase together; -word leaves out what matches. #name is tag:name.
+    const OPS = { name: "name", title: "name", tag: "tag", folder: "folder", in: "folder", kind: "kind", type: "kind",
+      text: "text", content: "text", desc: "desc", description: "desc", file: "file", feature: "feature", commit: "commit",
+      is: "is", after: "after", before: "before" };
+    const terms = (s = q) => {
+      const out = [];
+      for (const m of s.matchAll(/(-)?(?:([a-z]+):)?(?:"([^"]*)"?|(\S+))/gi)) {
+        let op = m[2] && m[2].toLowerCase(), val = (m[3] ?? m[4] ?? "").toLowerCase();
+        if (op && !OPS[op]) { val = `${op}:${val}`; op = null; }  // not ours (a URL, say): just a word
+        else if (op) op = OPS[op];
+        if (!op && /^[a-z]+:$/.test(val) && OPS[val.slice(0, -1)]) continue;  // "name:" still being typed
+        if (!op && val.length > 1 && val.startsWith("#")) { op = "tag"; val = val.slice(1); }
+        if (val) out.push({ neg: !!m[1], op, val });
+      }
+      return out;
     };
+    const lc = (...xs) => xs.filter(Boolean).join(" ").toLowerCase();
+    const dayOf = (v) => v.replace(/\//g, "-");
+    const test = (r, t) => {
+      const c = r.c;
+      switch (t.op) {
+        case "tag": return tagsOf(c).some((x) => x.toLowerCase() === t.val);
+        case "text": return inText(r, t.val);
+        case "name": return lc(c.title, r.name).includes(t.val);
+        case "folder": return lc(r.folder, c.location).includes(t.val);
+        case "kind": return lc(typeOf(c).label, c.type).includes(t.val);
+        case "desc": return lc(c.description).includes(t.val);
+        case "file": return lc(c.source, c.location, ...(c.files || [])).includes(t.val);
+        case "feature": return c.feature != null && (/^\d+$/.test(t.val) && /^\d+/.test(String(c.feature))
+          ? parseInt(c.feature, 10) === parseInt(t.val, 10) : String(c.feature).toLowerCase().includes(t.val));
+        case "commit": return lc(c.current).startsWith(t.val);
+        case "is": return t.val === "starred" ? stars.has(r.bpath) : t.val === "unpublished" ? !!c.unpublished
+          : t.val === "published" ? !c.unpublished : false;
+        case "after": return !!bornOf(c) && bornOf(c).slice(0, 10) >= dayOf(t.val);
+        case "before": return !!bornOf(c) && bornOf(c).slice(0, 10) < dayOf(t.val);
+        default: return hay(r).includes(t.val) || inText(r, t.val);
+      }
+    };
+    const matches = (r, t) => test(r, t) !== t.neg;
+    const wantsText = () => terms().some((t) => !t.op || t.op === "text");
     // where the words matched in the text: a short line of it, the words marked
     const snip = (r, cls = "snip") => {
-      const ws = words().filter((w) => !/^(?:#|tag:)/.test(w) && !hay(r).includes(w) && inText(r, w));
+      const ws = terms().filter((t) => !t.neg && (t.op === "text" || (!t.op && !hay(r).includes(t.val))) && inText(r, t.val)).map((t) => t.val);
       if (!ws.length) return null;
       const { raw, low } = texts.get(r.bpath);
       const i = Math.min(...ws.map((w) => low.indexOf(w)));
@@ -1542,9 +1579,9 @@
       setView(v);
       for (const k of VIEWS) document.body.classList.toggle(`v-${k}`, k === v);
       document.body.classList.toggle("tl-wide", v === "timeline");
-      const ws = words();
-      if (ws.some((w) => !isTagWord(w))) loadTexts();
-      const found = all.filter((r) => ws.every((w) => matches(r, w)) && (!starOnly || stars.has(r.bpath)));
+      const ts = terms();
+      if (wantsText()) loadTexts();
+      const found = all.filter((r) => ts.every((t) => matches(r, t)) && (!starOnly || stars.has(r.bpath)));
       const counts = new Map();
       for (const r of all) for (const tg of tagsOf(r.c)) counts.set(tg, (counts.get(tg) || 0) + 1);
       tagBar.replaceChildren(...[...counts.keys()].sort().map((tg) =>
@@ -1594,9 +1631,91 @@
     const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": "View" }, ...Object.entries(TABS).map(([k, [label, g]]) =>
       (buttons[k] = el("button", { type: "button", role: "tab", class: "tab", title: `${TIPS[k] || label}  ${MOD}${VIEWS.indexOf(k) + 1}`, onclick: () => show(k) },
         el("span", { class: "tg", "aria-hidden": "true" }, g), el("span", { class: "vl" }, label), kbd(`${MOD}${VIEWS.indexOf(k) + 1}`)))));
-    const search = el("input", { type: "search", class: "search", placeholder: `Search (${MOD}F)`,
-      "aria-label": "Search everything below this folder; #name finds a tag", autocomplete: "off", spellcheck: "false" });
+    const search = el("input", { type: "search", class: "search", placeholder: `Search artefacts (${MOD}F)`, role: "combobox",
+      "aria-label": "Search everything below this folder; name:, tag:, folder:, kind:, text:, is:starred and more",
+      "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": "sdrop", autocomplete: "off", spellcheck: "false" });
     search.value = q;
+    // Below the box: the recent searches while it has focus, or (▾) the "search by" form, as in Gmail
+    const RECENT_KEY = "sdlc-artefacts-recent-searches";
+    const recentQs = () => { try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
+    const saveRecent = (list) => { try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 12))); } catch { /* private mode */ } };
+    const remember = (v = q) => { v = v.trim(); if (v) saveRecent([v, ...recentQs().filter((x) => x !== v)]); };
+    let rememberT = 0;
+    const drop = el("div", { class: "sdrop", id: "sdrop", role: "listbox", hidden: "" });
+    let dropMode = null, hi = -1;
+    const closeDrop = () => { drop.hidden = true; dropMode = null; hi = -1; search.setAttribute("aria-expanded", "false"); optBtn.setAttribute("aria-expanded", "false"); };
+    const runQuery = (v) => { q = v.trim(); search.value = q; pos = 0; remember(); closeDrop(); show(); };
+    const paintRecent = () => {
+      const typed = search.value.trim().toLowerCase();
+      const list = recentQs().filter((x) => x.toLowerCase() !== typed && (!typed || x.toLowerCase().includes(typed))).slice(0, 8);
+      if (!list.length) { closeDrop(); return; }
+      hi = Math.min(hi, list.length - 1);
+      drop.replaceChildren(el("div", { class: "sd-head" }, "Recent searches"), ...list.map((x, i) =>
+        el("div", { class: `sd-row${i === hi ? " on" : ""}`, role: "option", "aria-selected": String(i === hi), "data-q": x,
+          onpointerdown: (e) => { if (!e.target.closest(".sd-x")) { e.preventDefault(); runQuery(x); } } },
+          el("span", { class: "sd-ic", "aria-hidden": "true" }, "↺"), el("span", { class: "sd-q" }, x),
+          el("button", { type: "button", class: "sd-x", title: "Remove from recent searches", "aria-label": `Remove “${x}” from recent searches`,
+            onpointerdown: (e) => { e.preventDefault(); saveRecent(recentQs().filter((y) => y !== x)); paintRecent(); } }, "✕"))));
+      dropMode = "recent"; drop.hidden = false; search.setAttribute("aria-expanded", "true");
+    };
+    // the "search by" form: each field becomes an operator in the box, and what's in the box fills the form
+    const FORM = [["name", "Name"], ["words", "Has the words"], ["text", "In its content"], ["tag", "Tag"], ["folder", "Folder"],
+      ["kind", "Kind"], ["desc", "Description"], ["file", "File"], ["feature", "Feature"]];
+    const quoteV = (v) => /\s/.test(v) ? `"${v}"` : v;
+    const paintForm = () => {
+      const ts = terms(search.value), f = {}, words = [];
+      let starredOnly = false, after = "", before = "";
+      for (const t of ts) {
+        if (t.neg || !t.op) { words.push((t.neg ? "-" : "") + (t.op ? `${t.op}:` : "") + quoteV(t.val)); continue; }
+        if (t.op === "is" && t.val === "starred") starredOnly = true;
+        else if (t.op === "after") after = dayOf(t.val);
+        else if (t.op === "before") before = dayOf(t.val);
+        else if (FORM.some(([k]) => k === t.op) && !f[t.op]) f[t.op] = t.val;
+        else words.push(`${t.op}:${quoteV(t.val)}`);
+      }
+      f.words = words.join(" ");
+      const lists = { tag: [...new Set(all.flatMap((r) => tagsOf(r.c)))].sort(), folder: [...new Set(all.map((r) => r.folder).filter(Boolean))].sort(),
+        kind: [...new Set(all.map((r) => r.c.type).filter(Boolean))].sort() };
+      const inputs = {};
+      const row = (k, label) => {
+        const id = `sf-${k}`;
+        inputs[k] = el("input", { id, type: "text", value: f[k] || "", autocomplete: "off", spellcheck: "false", list: lists[k] ? `${id}-l` : null });
+        return el("label", { class: "sf-row", for: id }, el("span", {}, label), inputs[k],
+          lists[k] ? el("datalist", { id: `${id}-l` }, ...lists[k].map((v) => el("option", { value: v }))) : null);
+      };
+      const aIn = el("input", { type: "date", value: after }), bIn = el("input", { type: "date", value: before });
+      const star = el("input", { type: "checkbox" }); star.checked = starredOnly;
+      const build = () => {
+        const parts = [];
+        for (const [k] of FORM) {
+          const v = inputs[k].value.trim();
+          if (v) parts.push(k === "words" ? v : `${k}:${quoteV(v.replace(/^#/, ""))}`);
+        }
+        if (aIn.value) parts.push(`after:${aIn.value}`);
+        if (bIn.value) parts.push(`before:${bIn.value}`);
+        if (star.checked) parts.push("is:starred");
+        return parts.join(" ");
+      };
+      const form = el("form", { class: "sform", onsubmit: (e) => { e.preventDefault(); runQuery(build()); },
+        onkeydown: (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeDrop(); search.focus(); } } },
+        ...FORM.map(([k, label]) => row(k, label)),
+        el("div", { class: "sf-row" }, el("span", {}, "Created"), el("span", { class: "sf-dates" }, "after", aIn, "before", bIn)),
+        el("label", { class: "sf-row sf-check" }, el("span", {}), el("span", {}, star, " Starred only")),
+        el("div", { class: "sf-foot" },
+          el("span", { class: "sf-syntax muted" }, "Or type: ", ...["name:bob", "tag:x", "#x", "folder:", "kind:pdf", "text:", "desc:",
+            "file:", "feature:14", "commit:", "is:starred", "is:unpublished", "after:2026-01-31", "before:", "\"two words\"", "-leave-out"]
+            .flatMap((x) => [el("code", {}, x), " "])),
+          el("span", { class: "sf-btns" },
+            el("button", { type: "button", class: "btn", onclick: () => { form.reset(); for (const i of Object.values(inputs)) i.value = ""; aIn.value = bIn.value = ""; star.checked = false; } }, "Clear"),
+            el("button", { type: "submit", class: "btn primary" }, "Search"))));
+      drop.replaceChildren(el("div", { class: "sd-head" }, "Search by"), form);
+      dropMode = "form"; drop.hidden = false; optBtn.setAttribute("aria-expanded", "true");
+      requestAnimationFrame(() => inputs.name.focus());
+    };
+    const optBtn = el("button", { type: "button", class: "sopt", title: "Search by name, tag, folder, kind, content, date…",
+      "aria-label": "Search options", "aria-haspopup": "dialog", "aria-expanded": "false",
+      onclick: () => { if (dropMode === "form") { closeDrop(); search.focus(); } else paintForm(); } },
+      el("span", { "aria-hidden": "true" }, "▾"));
     const tagBar = el("div", { class: "tagbar", "aria-label": "Tags" });
     // the side bar's sections, VS Code style: Starred, Folders, Tags, each opening and closing
     const section = (title, ...kids) => el("details", { class: "sec", open: "" },
@@ -1797,8 +1916,28 @@
     const contentEl = el("main", { class: "content" },
       el("div", { class: "crumbbar" }, where, titleEl, sizeBox),
       body);
-    search.addEventListener("input", () => { q = search.value.trim(); pos = 0; show(); });
-    search.addEventListener("keydown", (e) => { if (e.key === "Escape") { search.value = ""; q = ""; show(); } });
+    search.addEventListener("input", () => {
+      q = search.value.trim(); pos = 0; show(); hi = -1; paintRecent();
+      clearTimeout(rememberT); rememberT = setTimeout(() => remember(), 2500);  // a search left standing is remembered
+    });
+    search.addEventListener("focus", () => { if (dropMode !== "form") paintRecent(); });
+    search.addEventListener("blur", () => { remember(); setTimeout(() => { if (dropMode === "recent" && document.activeElement !== search) closeDrop(); }, 0); });
+    search.addEventListener("keydown", (e) => {
+      const rowsEl = dropMode === "recent" ? [...drop.querySelectorAll(".sd-row")] : [];
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && rowsEl.length) {
+        e.preventDefault();
+        const n = rowsEl.length;  // past either end: back to what was typed (-1)
+        hi = e.key === "ArrowDown" ? (hi + 1 >= n ? -1 : hi + 1) : (hi - 1 < -1 ? n - 1 : hi - 1);
+        rowsEl.forEach((n, i) => { n.classList.toggle("on", i === hi); n.setAttribute("aria-selected", String(i === hi)); });
+        return;
+      }
+      if (e.key === "Enter") { e.preventDefault(); runQuery(hi >= 0 && rowsEl[hi] ? rowsEl[hi].dataset.q : search.value); return; }
+      if (e.key === "Escape") {
+        if (!drop.hidden) { closeDrop(); return; }
+        search.value = ""; q = ""; show();
+      }
+    });
+    document.addEventListener("pointerdown", (e) => { if (!drop.hidden && !e.target.closest(".searchbox")) closeDrop(); });
     // keys: ⌘1–⌘5 (Ctrl elsewhere) the views, ⌘F (or "/") the search, ⌘\ the side bar
     document.addEventListener("keydown", (e) => {
       const cmd = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
@@ -1888,9 +2027,11 @@
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); setSideW(sideW + (e.key === "ArrowRight" ? 16 : -16), true); }
     });
     const shellEl = el("div", { class: "shell" },
-      // always shown: ☰ (the side bar), the name and the search; the side bar below them hides and shows
-      el("div", { class: "sidehead" }, navButton, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts"),
-        el("span", { class: "searchbox" }, search, kbd(`${MOD}F`))),
+      // the title bar, across the top: ☰ (the side bar) and the name on the left, the search in the middle
+      el("header", { class: "titlebar" },
+        el("div", { class: "tb-left" }, navButton, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts")),
+        el("div", { class: "searchbox" }, el("span", { class: "s-ic", "aria-hidden": "true" }, "⌕"), search, optBtn, kbd(`${MOD}F`), drop),
+        el("div", { class: "tb-right" })),
       tabsBar,
       el("aside", { class: "sidenav" }, starSec, folderSec, tagSection),
       el("div", { class: "scrim", onclick: () => setNav(false) }),

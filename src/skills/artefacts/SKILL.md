@@ -278,8 +278,14 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   of a folder artefact included), so a repo's own index can link to the published pages.
 - Each viewer page lists **everything below it, nested by the repo's folders** (where each artefact's files
   live now), with search over the whole subtree. It looks and works like VS Code (its Light+ and Dark+
-  themes): a side bar, the views as editor tabs over a breadcrumb bar, and a status bar. Above the side bar, always
-  shown: ☰ (shows and hides the side bar), the name and the search. Keys: ⌘1–⌘5 (Ctrl elsewhere) the views, ⌘F or `/` the
+  themes): a title bar, a side bar, the views as editor tabs over a breadcrumb bar, and a status bar. The title bar,
+  always shown: ☰ (shows and hides the side bar) and the name on the left, the search in the middle. Focusing the
+  search lists recent searches (kept in the browser; ↑/↓ and Enter, ✕ forgets one). Its ▾ opens a **Search by** form
+  (name, words, content, tag, folder, kind, description, file, feature, created after/before, starred) that writes
+  the query, as Gmail does. The query syntax: a word matches anywhere (details or content); `name:`, `tag:` (or
+  `#x`), `folder:` (`in:`), `kind:` (`type:`), `text:` (content only), `desc:`, `file:`, `feature:`, `commit:`,
+  `is:starred|unpublished|published`, `after:`/`before:` (created, `YYYY-MM-DD`) search one field; `"two words"`
+  is a phrase; `-word` leaves out what matches. Keys: ⌘1–⌘5 (Ctrl elsewhere) the views, ⌘F or `/` the
   search, ⌘\ the side bar; holding ⌘ for 300 ms shows each key on its control. Drag the side bar's right edge to
   resize it (remembered; double-click resets).
   The views are **Home**, Cards, List, Carousel and **Timeline**; Home is the default.
@@ -305,7 +311,7 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     behind it; ← → (or ↑ ↓) step through the items as the view shows them (its sort, grouping and filters), and the
     view picks each one. **Space** opens it on the focused item, or the one picked in the tree, and closes it, as in
     Finder. No hover copies on touch screens, where the button is always shown.
-  - The side bar has the search, Starred, a **folder tree** with counts, and the tags. Choosing a folder shows only
+  - The side bar has Starred, a **folder tree** with counts, and the tags. Choosing a folder shows only
     what is inside it, in every view (in the address as `?in=`). A folder with its own page (a feature or
     project) also links there (↗). A folder's chevron opens and closes it; its name chooses and opens it, and closes it only when it is
     already the chosen folder. On
