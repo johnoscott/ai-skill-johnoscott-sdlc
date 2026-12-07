@@ -14,6 +14,50 @@
     for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) n.append(kid.nodeType ? kid : String(kid));
     return n;
   };
+  // Icons: Lucide (lucide.dev, ISC licence), inlined so the viewer needs nothing from the network
+  const LUCIDE = {
+    house: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    "layout-grid": '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+    list: '<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/>',
+    "gallery-horizontal": '<path d="M2 3v18"/><rect width="12" height="18" x="6" y="3" rx="2"/><path d="M22 3v18"/>',
+    "chart-gantt": '<path d="M10 6h8"/><path d="M12 16h6"/><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M8 11h7"/>',
+    "panel-left": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
+    search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    "sliders-horizontal": '<path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/>',
+    history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    star: '<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/>',
+    "chevron-up": '<path d="m18 15-6-6-6 6"/>', "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+    "chevron-left": '<path d="m15 18-6-6 6-6"/>', "chevron-right": '<path d="m9 18 6-6-6-6"/>',
+    "arrow-up-right": '<path d="M7 7h10v10"/><path d="M7 17 17 7"/>',
+    "external-link": '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+    "move-horizontal": '<path d="m18 8 4 4-4 4"/><path d="M2 12h20"/><path d="m6 8-4 4 4 4"/>',
+    "move-vertical": '<path d="M12 2v20"/><path d="m8 18 4 4 4-4"/><path d="m8 6 4-4 4 4"/>',
+    box: '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
+    "rows-3": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M21 9H3"/><path d="M21 15H3"/>',
+    minus: '<path d="M5 12h14"/>', plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    "maximize-2": '<path d="M15 3h6v6"/><path d="m21 3-7 7"/><path d="m3 21 7-7"/><path d="M9 21H3v-6"/>',
+    "minimize-2": '<path d="m14 10 7-7"/><path d="M20 10h-6V4"/><path d="m3 21 7-7"/><path d="M4 14h6v6"/>',
+    "settings-2": '<path d="M14 17H5"/><path d="M19 7h-9"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+    play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+    pause: '<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>',
+    "git-commit-horizontal": '<circle cx="12" cy="12" r="3"/><line x1="3" x2="9" y1="12" y2="12"/><line x1="15" x2="21" y1="12" y2="12"/>',
+    "file-text": '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+    "square-plus": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 12h8"/><path d="M12 8v8"/>',
+    "square-minus": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 12h8"/>',
+    folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+    eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+    moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  };
+  const ico = (name, size = 16, cls = "") => {
+    const n = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: size, height: size, fill: "none", stroke: "currentColor",
+      "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: `ic ic-${name} ${cls}`.trim() })) n.setAttribute(k, v);
+    n.innerHTML = LUCIDE[name] || "";
+    return n;
+  };
   const when = (iso) => iso ? new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "—";
   // one line in a list: "6 Dec, 17:03" this year, "6 Dec 2025" before it; the full date in its tooltip
   const short = (iso) => {
@@ -162,7 +206,7 @@
   }
   const paintStar = (b) => {
     const on = stars.has(b.dataset.p);
-    b.classList.toggle("on", on); b.textContent = on ? "★" : "☆";
+    b.classList.toggle("on", on); b.replaceChildren(ico("star", 15, on ? "fill" : ""));
     b.title = on ? "Unstar" : "Star: pin it to Home and the side bar"; b.setAttribute("aria-pressed", String(on));
   };
   function toggleStar(p) {
@@ -259,9 +303,91 @@
     const hay = (r) => [r.c.title, r.name, r.c.source, r.c.location, r.folder, r.c.feature && `feature ${r.c.feature}`,
       r.c.current, r.c.type, r.c.description, ...tagsOf(r.c)].filter(Boolean).join(" ").toLowerCase();
     // a word "#name" (or "tag:name") must be one of the artefact's tags; any other word is searched for anywhere
-    const matches = (r, w) => {
-      const m = /^(?:#|tag:)(.+)$/.exec(w);
-      return m ? tagsOf(r.c).includes(m[1]) : hay(r).includes(w);
+    // What artefacts say (014): each one's text, kept beside it at publish (c.text), fetched the first time a search
+    // has a word that isn't a tag, a few at a time, and kept for the visit. A word matches the details or the text.
+    const texts = new Map();  // bpath → {raw, low}
+    let textsLoading = 0, textsT = 0;
+    const loadTexts = () => {
+      const want = all.filter((r) => r.c.text && !texts.has(r.bpath));
+      if (!want.length || textsLoading) return;
+      textsLoading = want.length;
+      let i = 0;
+      const next = async () => {
+        while (i < want.length) {
+          const r = want[i++];
+          try {
+            const res = await fetch(at(r.c.text), { credentials: "same-origin" });
+            const raw = res.ok ? await res.text() : "";
+            texts.set(r.bpath, { raw, low: raw.toLowerCase() });
+          } catch { texts.set(r.bpath, { raw: "", low: "" }); }
+          textsLoading--;
+          clearTimeout(textsT);
+          textsT = setTimeout(() => show(), textsLoading ? 300 : 0);  // results fill in as the texts arrive
+        }
+      };
+      for (let k = 0; k < 6; k++) next();
+    };
+    const inText = (r, w) => { const t = texts.get(r.bpath); return !!t && t.low.includes(w); };
+    // The search's syntax, as Gmail's: a word is searched for anywhere (details and what it says); "field:value"
+    // searches one field; "two words" keeps a phrase together; -word leaves out what matches. #name is tag:name.
+    const OPS = { name: "name", title: "name", tag: "tag", folder: "folder", in: "folder", kind: "kind", type: "kind",
+      text: "text", content: "text", desc: "desc", description: "desc", file: "file", feature: "feature", commit: "commit",
+      is: "is", after: "after", before: "before" };
+    const terms = (s = q) => {
+      const out = [];
+      for (const m of s.matchAll(/(-)?(?:([a-z]+):)?(?:"([^"]*)"?|(\S+))/gi)) {
+        let op = m[2] && m[2].toLowerCase(), val = (m[3] ?? m[4] ?? "").toLowerCase();
+        if (op && !OPS[op]) { val = `${op}:${val}`; op = null; }  // not ours (a URL, say): just a word
+        else if (op) op = OPS[op];
+        if (!op && /^[a-z]+:$/.test(val) && OPS[val.slice(0, -1)]) continue;  // "name:" still being typed
+        if (!op && val.length > 1 && val.startsWith("#")) { op = "tag"; val = val.slice(1); }
+        if (val) out.push({ neg: !!m[1], op, val });
+      }
+      return out;
+    };
+    const lc = (...xs) => xs.filter(Boolean).join(" ").toLowerCase();
+    const dayOf = (v) => v.replace(/\//g, "-");
+    const test = (r, t) => {
+      const c = r.c;
+      switch (t.op) {
+        case "tag": return tagsOf(c).some((x) => x.toLowerCase() === t.val);
+        case "text": return inText(r, t.val);
+        case "name": return lc(c.title, r.name).includes(t.val);
+        case "folder": return lc(r.folder, c.location).includes(t.val);
+        case "kind": return lc(typeOf(c).label, c.type).includes(t.val);
+        case "desc": return lc(c.description).includes(t.val);
+        case "file": return lc(c.source, c.location, ...(c.files || [])).includes(t.val);
+        case "feature": return c.feature != null && (/^\d+$/.test(t.val) && /^\d+/.test(String(c.feature))
+          ? parseInt(c.feature, 10) === parseInt(t.val, 10) : String(c.feature).toLowerCase().includes(t.val));
+        case "commit": return lc(c.current).startsWith(t.val);
+        case "is": return t.val === "starred" ? stars.has(r.bpath) : t.val === "unpublished" ? !!c.unpublished
+          : t.val === "published" ? !c.unpublished : false;
+        case "after": return !!bornOf(c) && bornOf(c).slice(0, 10) >= dayOf(t.val);
+        case "before": return !!bornOf(c) && bornOf(c).slice(0, 10) < dayOf(t.val);
+        default: return hay(r).includes(t.val) || inText(r, t.val);
+      }
+    };
+    const matches = (r, t) => test(r, t) !== t.neg;
+    const wantsText = () => terms().some((t) => !t.op || t.op === "text");
+    // where the words matched in the text: a short line of it, the words marked
+    const snip = (r, cls = "snip") => {
+      const ws = terms().filter((t) => !t.neg && (t.op === "text" || (!t.op && !hay(r).includes(t.val))) && inText(r, t.val)).map((t) => t.val);
+      if (!ws.length) return null;
+      const { raw, low } = texts.get(r.bpath);
+      const i = Math.min(...ws.map((w) => low.indexOf(w)));
+      const a = Math.max(0, i - 50), z = Math.min(raw.length, i + 160);
+      const line = (a ? "…" : "") + raw.slice(a, z).replace(/\s+/g, " ") + (z < raw.length ? "…" : "");
+      const lowLine = line.toLowerCase(), parts = [];
+      let k = 0;
+      while (k < line.length) {
+        let best = -1, len = 0;
+        for (const w of ws) { const j = lowLine.indexOf(w, k); if (j >= 0 && (best < 0 || j < best)) { best = j; len = w.length; } }
+        if (best < 0) { parts.push(line.slice(k)); break; }
+        if (best > k) parts.push(line.slice(k, best));
+        parts.push(el("mark", {}, line.slice(best, best + len)));
+        k = best + len;
+      }
+      return el("div", { class: cls, title: "Where it matched, in what it says" }, ...parts);
     };
     const words = () => q.toLowerCase().split(/\s+/).filter(Boolean);
     const tagOn = (t) => words().includes(`#${t}`) || words().includes(`tag:${t}`);
@@ -313,10 +439,9 @@
     // Wider, it carries a Quick Look button (labelled when large). The sizes are judged by the width drawn, so one
     // rule covers every view; app.css's @container queries on .thumb use the same numbers: keep them in step.
     const QL_SMALL = 112;
-    const EYE = '<path d="M1.5 12S5.5 4.5 12 4.5 22.5 12 22.5 12 18.5 19.5 12 19.5 1.5 12 1.5 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/>';
     const qlBtn = (r) => el("button", { type: "button", class: "qlbtn", title: "Quick Look (Space)", "aria-label": `Quick Look: ${r.c.title || r.name}`,
       onclick: (e) => { e.preventDefault(); e.stopPropagation(); openLook(r.bpath, e.currentTarget); } },
-      svgIcon(EYE), el("span", { class: "ql-l" }, "Quick Look"));
+      ico("eye", 16), el("span", { class: "ql-l" }, "Quick Look"));
     const lookPic = (r, cls) => { const p = picture(r.c, cls); p.append(qlBtn(r)); return p; };
     const card = (r) => el("a", { class: `card${r.c.unpublished ? " gone" : ""}`, href: href(r), "data-p": r.bpath, "data-ql": "", title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name },
       el("div", { class: "pic" }, lookPic(r), starBtn(r.bpath)),
@@ -324,7 +449,7 @@
         el("strong", {}, r.c.title || r.name),
         el("div", { class: "line" }, suffix(r.c), tag(r.c)),
         el("div", { class: "line muted" }, current(r.c), dated(r.c)),
-        descOf(r.c)));
+        descOf(r.c), snip(r)));
     const dirHead = (s) => el("summary", {},
       icon(TYPES.folder, 18),
       s.href ? el("a", { href: s.href, class: "dname", title: "Open this folder's own page" }, s.label) : el("span", { class: "dname" }, s.label),
@@ -361,7 +486,7 @@
           "aria-label": sort.dir === "asc" ? "Ascending" : "Descending", onclick: () => {
             sort = { col: sort.col, dir: sort.dir === "asc" ? "desc" : "asc" };
             try { localStorage.setItem(SORT_KEY, JSON.stringify(sort)); } catch { /* private mode */ } show();
-          } }, sort.dir === "asc" ? "▲" : "▼")));
+          } }, ico(sort.dir === "asc" ? "chevron-up" : "chevron-down", 14))));
     // an artefact under each of its tags, the tags in order, Untagged ("") last
     const byTag = (list) => {
       const by = new Map();
@@ -393,7 +518,7 @@
 
     const heading = (col) => {
       const on = sort.col === col;
-      const arrow = on ? (sort.dir === "asc" ? "▲" : "▼") : "";
+      const arrow = on ? ico(sort.dir === "asc" ? "chevron-up" : "chevron-down", 12) : "";
       return el("th", { "aria-sort": on ? (sort.dir === "asc" ? "ascending" : "descending") : "none" },
         el("button", { type: "button", class: `sort${on ? " on" : ""}`, title: `Sort by ${COLS[col].label.toLowerCase()}`,
           onclick: () => {
@@ -452,7 +577,7 @@
           el("button", { type: "button", class: "glink", title: `Show only what's in ${d.label}`,
             onclick: () => setIn([...scopeOk, ...trail.slice(0, i + 1).map((x) => x.label)]) }, d.label)])),
         el("span", { class: "n" }, String(n)),
-        last.href ? el("a", { href: last.href, class: "fopen", title: "Open this folder's own page" }, "↗") : null)));
+        last.href ? el("a", { href: last.href, class: "fopen", title: "Open this folder's own page" }, ico("arrow-up-right", 14)) : null)));
     };
     // The List groups by folder (the default), by tag (a heading per tag, an artefact under each of its tags,
     // Untagged last), by the day each was created (newest first) or not at all; its own setting, remembered, beside the Cards' one.
@@ -481,7 +606,7 @@
             el("td", { class: "st" }, starBtn(r.bpath)),
             el("td", { class: "ico" }, lookPic(r, "tiny")),
             el("td", { class: "name" }, el("div", { class: "nline" }, el("a", { href: href(r) }, r.c.title || r.name), tag(r.c)),
-              descOf(r.c, "desc small")),
+              descOf(r.c, "desc small"), snip(r, "snip small")),
             el("td", {}, suffix(r.c)),
             el("td", {}, current(r.c)),
             dateCell(bornOf(r.c)),
@@ -513,15 +638,15 @@
         // above the preview: what it is (title, description, date); below it: previous / next, then the strip
         el("div", { class: "caption" },
           el("div", {}, r.folder ? el("span", { class: "muted" }, `${r.folder} / `) : null,
-            starBtn(r.bpath), " ", el("a", { href: href(r) }, el("strong", {}, c.title || r.name)), " ", suffix(c), tag(c), descOf(c, "desc full")),
+            starBtn(r.bpath), " ", el("a", { href: href(r) }, el("strong", {}, c.title || r.name)), " ", suffix(c), tag(c), descOf(c, "desc full"), snip(r)),
           el("span", { class: "muted cdate" }, current(c), dated(c))),
         c.unpublished
           ? el("div", { class: "slide gone" }, picture(c), el("p", { class: "muted" }, "Unpublished: every version is still kept."))
           : el("iframe", { class: `slide${c.type === "pdf" ? " pdf" : ""}`, src: liveUrl(r), title: c.title || r.name }),
         el("div", { class: "navs" },
-          arrow(-1, "Previous (←)", "‹"),
+          arrow(-1, "Previous (←)", ico("chevron-left", 22)),
           el("span", { class: "pos" }, `${pos + 1} / ${flat.length}`),
-          arrow(1, "Next (→)", "›")),
+          arrow(1, "Next (→)", ico("chevron-right", 22))),
         strip)];
     };
     document.addEventListener("keydown", (e) => {
@@ -677,9 +802,9 @@
             descOf(c, "desc full")),
           el("div", { class: "navs" },
             el("a", { href: href(r), class: "btn" }, "Versions"),
-            el("button", { type: "button", class: "nav", title: "Earlier (←)", "aria-label": "Earlier", onclick: () => step(-1), disabled: !many }, "‹"),
+            el("button", { type: "button", class: "nav", title: "Earlier (←)", "aria-label": "Earlier", onclick: () => step(-1), disabled: !many }, ico("chevron-left", 18)),
             el("span", { class: "pos" }, i >= 0 ? `${i + 1} / ${list.length}` : ""),
-            el("button", { type: "button", class: "nav", title: "Later (→)", "aria-label": "Later", onclick: () => step(1), disabled: !many }, "›"),
+            el("button", { type: "button", class: "nav", title: "Later (→)", "aria-label": "Later", onclick: () => step(1), disabled: !many }, ico("chevron-right", 18)),
             closeBtn())),
         c.unpublished
           ? el("div", { class: "modal-body gone" }, picture(c), el("p", { class: "muted" }, "Unpublished: every version is still kept."))
@@ -727,11 +852,11 @@
               el("strong", {}, c.title || r.name), " ", suffix(c),
               el("span", { class: "muted" }, (c.created ? ` · created ${when(c.created)}` : "") + ` · changed ${when(c.made || c.updated)}`)),
             el("div", { class: "navs" },
-              el("button", { type: "button", class: "nav", title: "Previous (←)", "aria-label": "Previous", onclick: () => step(-1), disabled: !many }, "‹"),
+              el("button", { type: "button", class: "nav", title: "Previous (←)", "aria-label": "Previous", onclick: () => step(-1), disabled: !many }, ico("chevron-left", 18)),
               el("span", { class: "pos" }, `${lookIdx + 1} / ${n}`),
-              el("button", { type: "button", class: "nav", title: "Next (→)", "aria-label": "Next", onclick: () => step(1), disabled: !many }, "›"),
+              el("button", { type: "button", class: "nav", title: "Next (→)", "aria-label": "Next", onclick: () => step(1), disabled: !many }, ico("chevron-right", 18)),
               el("a", { href: href(r), class: "btn" }, "Its page"),
-              c.unpublished ? null : el("a", { href: liveUrl(r), class: "btn", target: "_blank", rel: "noopener" }, "Open ↗"),
+              c.unpublished ? null : el("a", { href: liveUrl(r), class: "btn", target: "_blank", rel: "noopener" }, "Open ", ico("external-link", 13)),
               closeBtn())),
           c.unpublished
             ? el("div", { class: "modal-body gone" }, picture(c), el("p", { class: "muted" }, "Unpublished: every version is still kept."))
@@ -878,9 +1003,9 @@
         el("button", { type: "button", "aria-pressed": String(tl.by !== "made"), title: "Place each artefact by when it was created", onclick: () => setBy("created") }, "Created"),
         el("button", { type: "button", "aria-pressed": String(tl.by === "made"), title: "Place each artefact by when its current version was made", onclick: () => setBy("made") }, "Last changed"));
       const orient = el("div", { class: "toggle small", role: "group", "aria-label": "Orientation" },
-        el("button", { type: "button", "aria-pressed": String(H && !ISO), title: "Time runs left to right", onclick: () => setDir("h") }, "⟷ Horizontal"),
-        el("button", { type: "button", "aria-pressed": String(!H), title: "Time runs top to bottom", onclick: () => setDir("v") }, "↕ Vertical"),
-        el("button", { type: "button", "aria-pressed": String(ISO), title: "Time runs along the ground, seen at an angle", onclick: () => setDir("iso") }, "◇ Isometric"));
+        el("button", { type: "button", "aria-pressed": String(H && !ISO), title: "Time runs left to right", onclick: () => setDir("h") }, ico("move-horizontal", 14), " Horizontal"),
+        el("button", { type: "button", "aria-pressed": String(!H), title: "Time runs top to bottom", onclick: () => setDir("v") }, ico("move-vertical", 14), " Vertical"),
+        el("button", { type: "button", "aria-pressed": String(ISO), title: "Time runs along the ground, seen at an angle", onclick: () => setDir("iso") }, ico("box", 14), " Isometric"));
       const setAddr = () => {
         try {
           const u = new URL(location.href);
@@ -892,7 +1017,7 @@
       const setTracks = (d) => { if (d === tl.tracks) return; tl.tracks = d; tlOnly = new Set(); tlKey = ""; save(); setAddr(); show(); };
       const tracksBtns = el("div", { class: "toggle small", role: "group", "aria-label": "Tracks" },
         el("button", { type: "button", "aria-pressed": String(!!tl.tracks), title: tl.tracks ? "Turn tracks off" : "Split the timeline into tracks (swimlanes)",
-          onclick: () => setTracks(tl.tracks ? "" : "tags") }, "☰ Tracks"),
+          onclick: () => setTracks(tl.tracks ? "" : "tags") }, ico("rows-3", 14), " Tracks"),
         ...(tl.tracks ? Object.entries(DIMS).map(([k, label]) => el("button", { type: "button", "aria-pressed": String(tl.tracks === k),
           title: `A track for each ${label.toLowerCase()}`, onclick: () => setTracks(k) }, label)) : []));
       const toggleOnly = (v) => { if (tlOnly.has(v)) tlOnly.delete(v); else tlOnly.add(v); tlKey = ""; setAddr(); show(); };
@@ -903,9 +1028,9 @@
         el("span", { class: "sw", "aria-hidden": "true" }), v, el("span", { class: "n" }, String(counts.get(v))))),
         tlOnly.size ? el("button", { type: "button", class: "tag t pill clear", title: "Show every track", onclick: () => { tlOnly = new Set(); tlKey = ""; setAddr(); show(); } }, "Show all") : null) : null;
       const zoomBtns = el("div", { class: "toggle small", role: "group", "aria-label": "Zoom" },
-        el("button", { type: "button", title: "Zoom out (−)", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.6) }, "−"),
+        el("button", { type: "button", title: "Zoom out (−)", "aria-label": "Zoom out", onclick: () => zoomBy(1 / 1.6) }, ico("minus", 15)),
         el("button", { type: "button", title: "Fit everything (0)", onclick: () => fit() }, "Fit"),
-        el("button", { type: "button", title: "Zoom in (+)", "aria-label": "Zoom in", onclick: () => zoomBy(1.6) }, "+"));
+        el("button", { type: "button", title: "Zoom in (+)", "aria-label": "Zoom in", onclick: () => zoomBy(1.6) }, ico("plus", 15)));
       // Today: glide to now (at the current zoom, or a week's if fitted); Day, Week, Month: glide to the zoom where
       // one of them fills the view, about the time in the middle
       const toToday = () => glide(tlFitted ? spanScale(7 * DAY) : tlScale, NOW);
@@ -914,21 +1039,21 @@
         ...[["Day", DAY, "D"], ["Week", 7 * DAY, "W"], ["Month", 30.44 * DAY, "M"]].map(([label, ms, k]) =>
           el("button", { type: "button", title: `Zoom to a ${label.toLowerCase()} (${k})`, onclick: () => zoomSpan(ms) }, label)));
       const fullBtn = el("button", { type: "button", class: "tl-expand", title: tlFull ? "Leave full screen (Esc)" : "Full screen",
-        "aria-label": tlFull ? "Leave full screen" : "Full screen", "aria-pressed": String(tlFull), onclick: () => setFull(!tlFull) }, tlFull ? "⤡" : "⤢");
+        "aria-label": tlFull ? "Leave full screen" : "Full screen", "aria-pressed": String(tlFull), onclick: () => setFull(!tlFull) }, ico(tlFull ? "minimize-2" : "maximize-2", 15));
       const rangeNote = el("span", { class: "muted small tl-range" });
       // Narrow screens: the settings fold into a panel behind ⚙ (it stays open while you change them, and
       // closes when you touch the timeline); zoom and Today/Day/Week/Month stay on the one row.
       const opts = el("div", { class: "tl-opts" }, orient, byToggle, tracksBtns, layToggle, sizer);
       const setMore = (on) => { tlMore = on; bar.classList.toggle("open", on); moreBtn.setAttribute("aria-expanded", String(on)); };
       const moreBtn = el("button", { type: "button", class: "tl-more", title: "Timeline settings", "aria-label": "Timeline settings",
-        "aria-expanded": String(tlMore), onclick: () => setMore(!tlMore) }, "⚙");
+        "aria-expanded": String(tlMore), onclick: () => setMore(!tlMore) }, ico("settings-2", 15));
       const bar = el("div", { class: `tl-bar${tlMore ? " open" : ""}` }, moreBtn, opts, zoomBtns, spanBtns, rangeNote,
         el("span", { class: "muted hint", tabindex: "0", role: "note",
           title: (H ? "Scroll or pinch to zoom · drag, swipe sideways or Shift + scroll to pan"
             : "Scroll or drag to move through time · pinch, swipe sideways or Shift + scroll to zoom")
             + " · click a card to preview · +, −, 0 zoom · Esc closes",
           "aria-label": H ? "Scroll or pinch to zoom, drag or Shift + scroll to pan, click a card to preview"
-            : "Scroll or drag to move through time, pinch or Shift + scroll to zoom, click a card to preview" }, "ⓘ"), fullBtn);
+            : "Scroll or drag to move through time, pinch or Shift + scroll to zoom, click a card to preview" }, ico("info", 15)), fullBtn);
       wrap.append(bar, pills || "", view);
       const setFull = (on) => { tlFull = on; document.body.classList.toggle("tl-full-open", on); show(); };
       if (!datedAll.length) return [el("p", { class: "muted empty" }, "Nothing here has a date yet.")];
@@ -1400,7 +1525,7 @@
     const recentItem = (r) => el("a", { class: `recent${r.c.unpublished ? " gone" : ""}`, href: href(r), "data-p": r.bpath, "data-ql": "" },
       lookPic(r, "tiny"),
       el("div", { class: "rmeta" }, el("div", { class: "rtitle" }, r.c.title || r.name),
-        el("div", { class: "rsub" }, r.folder ? el("span", { class: "mono" }, r.folder) : null, suffix(r.c))),
+        el("div", { class: "rsub" }, r.folder ? el("span", { class: "mono" }, r.folder) : null, suffix(r.c)), snip(r, "snip small")),
       el("span", { class: "rwhen", title: when(changedAt(r)) }, ago(changedAt(r))),
       starBtn(r.bpath));
     // Home's hero: the last ten changes as a carousel that moves on by itself, one slide every HERO_MS, with their
@@ -1415,7 +1540,7 @@
       const sec = el("section", { class: "hero" });
       const playBtn = el("button", { type: "button", class: "hero-play" });
       const paintPlay = () => {
-        playBtn.textContent = heroPlay ? "❚❚" : "▶";
+        playBtn.replaceChildren(ico(heroPlay ? "pause" : "play", 14));
         playBtn.title = playBtn.ariaLabel = heroPlay ? "Pause the slides" : "Play the slides";
         sec.classList.toggle("paused", !heroPlay);
       };
@@ -1439,7 +1564,7 @@
           el("div", { class: "hero-actions" },
             el("button", { type: "button", class: "primary", onclick: () => navigate({ open: hero.bpath }) }, "Preview"),
             el("a", { class: "btn", href: href(hero) }, "Versions and links"),
-            el("a", { class: "btn", href: liveUrl(hero), target: "_blank", rel: "noopener" }, "Open ↗"))].filter(Boolean));
+            el("a", { class: "btn", href: liveUrl(hero), target: "_blank", rel: "noopener" }, "Open ", ico("external-link", 13)))].filter(Boolean));
       };
       // ▶ / ❚❚ sits outside the thumbnails' scrolling row, so it's always in view
       const strip = el("div", { class: "hero-strip" });
@@ -1486,7 +1611,7 @@
               : el("p", { class: "muted" }, "Nothing else yet.")),
           el("aside", { class: "home-side" },
             el("section", {}, el("h3", {}, "Starred"), starredRows.length ? el("div", { class: "rlist" }, starredRows.map(recentItem))
-              : el("p", { class: "muted small" }, "Star an artefact (☆) to pin it here and in the side bar.")),
+              : el("p", { class: "muted small" }, "Star an artefact (", ico("star", 12), ") to pin it here and in the side bar.")),
             el("section", {}, el("h3", {}, "Kinds"), el("div", { class: "kinds" }, [...kinds].sort((a, b) => b[1] - a[1]).map(([k, n]) =>
               el("div", { class: "kind" }, icon(k, 15), el("span", {}, k.label), el("b", {}, String(n))))))))];
     };
@@ -1497,8 +1622,9 @@
       setView(v);
       for (const k of VIEWS) document.body.classList.toggle(`v-${k}`, k === v);
       document.body.classList.toggle("tl-wide", v === "timeline");
-      const ws = words();
-      const found = all.filter((r) => ws.every((w) => matches(r, w)) && (!starOnly || stars.has(r.bpath)));
+      const ts = terms();
+      if (wantsText()) loadTexts();
+      const found = all.filter((r) => ts.every((t) => matches(r, t)) && (!starOnly || stars.has(r.bpath)));
       const counts = new Map();
       for (const r of all) for (const tg of tagsOf(r.c)) counts.set(tg, (counts.get(tg) || 0) + 1);
       tagBar.replaceChildren(...[...counts.keys()].sort().map((tg) =>
@@ -1515,8 +1641,8 @@
       rows = scopeOk.length ? allRows(scope) : found;
       flat = walk(scope);
       const n = rows.length, f = nFolders(scope);
-      sbCount.textContent = `${n} artefact${n === 1 ? "" : "s"}${q ? ` match “${q}”` : f ? ` · ${f} folder${f === 1 ? "" : "s"}` : ""}`;
-      sbStars.textContent = `★ ${all.filter((r) => stars.has(r.bpath)).length}`;
+      sbCount.textContent = `${n} artefact${n === 1 ? "" : "s"}${q ? ` match “${q}”` : f ? ` · ${f} folder${f === 1 ? "" : "s"}` : ""}${q && textsLoading ? " · searching contents…" : ""}`;
+      sbStars.replaceChildren(ico("star", 12, "fill"), ` ${all.filter((r) => stars.has(r.bpath)).length}`);
       sbUpdated.textContent = node.updated ? `Published ${ago(node.updated)}` : "";
       sbUpdated.title = node.updated ? when(node.updated) : "";
       paintNav();
@@ -1531,7 +1657,7 @@
       if (picked) markPicked();
     };
     // The views, as editor tabs
-    const TABS = { home: ["Home", "⌂"], grid: ["Cards", "▦"], list: ["List", "☰"], carousel: ["Carousel", "◧"], timeline: ["Timeline", "◷"] };
+    const TABS = { home: ["Home", "house"], grid: ["Cards", "layout-grid"], list: ["List", "list"], carousel: ["Carousel", "gallery-horizontal"], timeline: ["Timeline", "chart-gantt"] };
     const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent), MOD = MAC ? "⌘" : "Ctrl+";
     // holding ⌘ (Ctrl elsewhere) for 300 ms shows each shortcut on its control; letting go, or using one, hides them
     const kbd = (keys) => el("span", { class: "kbd", "aria-hidden": "true" }, keys);
@@ -1547,10 +1673,92 @@
     const TIPS = { carousel: "Carousel (← → to move)", timeline: "Timeline (zoom with pinch, Ctrl/⌘ + scroll, + −)" };
     const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": "View" }, ...Object.entries(TABS).map(([k, [label, g]]) =>
       (buttons[k] = el("button", { type: "button", role: "tab", class: "tab", title: `${TIPS[k] || label}  ${MOD}${VIEWS.indexOf(k) + 1}`, onclick: () => show(k) },
-        el("span", { class: "tg", "aria-hidden": "true" }, g), el("span", { class: "vl" }, label), kbd(`${MOD}${VIEWS.indexOf(k) + 1}`)))));
-    const search = el("input", { type: "search", class: "search", placeholder: `Search (${MOD}F)`,
-      "aria-label": "Search everything below this folder; #name finds a tag", autocomplete: "off", spellcheck: "false" });
+        el("span", { class: "tg", "aria-hidden": "true" }, ico(g, 16)), el("span", { class: "vl" }, label), kbd(`${MOD}${VIEWS.indexOf(k) + 1}`)))));
+    const search = el("input", { type: "search", class: "search", placeholder: `Search artefacts (${MOD}F)`, role: "combobox",
+      "aria-label": "Search everything below this folder; name:, tag:, folder:, kind:, text:, is:starred and more",
+      "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": "sdrop", autocomplete: "off", spellcheck: "false" });
     search.value = q;
+    // Below the box: the recent searches while it has focus, or (▾) the "search by" form, as in Gmail
+    const RECENT_KEY = "sdlc-artefacts-recent-searches";
+    const recentQs = () => { try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
+    const saveRecent = (list) => { try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 12))); } catch { /* private mode */ } };
+    const remember = (v = q) => { v = v.trim(); if (v) saveRecent([v, ...recentQs().filter((x) => x !== v)]); };
+    let rememberT = 0;
+    const drop = el("div", { class: "sdrop", id: "sdrop", role: "listbox", hidden: "" });
+    let dropMode = null, hi = -1;
+    const closeDrop = () => { drop.hidden = true; dropMode = null; hi = -1; search.setAttribute("aria-expanded", "false"); optBtn.setAttribute("aria-expanded", "false"); };
+    const runQuery = (v) => { q = v.trim(); search.value = q; pos = 0; remember(); closeDrop(); show(); };
+    const paintRecent = () => {
+      const typed = search.value.trim().toLowerCase();
+      const list = recentQs().filter((x) => x.toLowerCase() !== typed && (!typed || x.toLowerCase().includes(typed))).slice(0, 8);
+      if (!list.length) { closeDrop(); return; }
+      hi = Math.min(hi, list.length - 1);
+      drop.replaceChildren(el("div", { class: "sd-head" }, "Recent searches"), ...list.map((x, i) =>
+        el("div", { class: `sd-row${i === hi ? " on" : ""}`, role: "option", "aria-selected": String(i === hi), "data-q": x,
+          onpointerdown: (e) => { if (!e.target.closest(".sd-x")) { e.preventDefault(); runQuery(x); } } },
+          el("span", { class: "sd-ic", "aria-hidden": "true" }, ico("history", 14)), el("span", { class: "sd-q" }, x),
+          el("button", { type: "button", class: "sd-x", title: "Remove from recent searches", "aria-label": `Remove “${x}” from recent searches`,
+            onpointerdown: (e) => { e.preventDefault(); saveRecent(recentQs().filter((y) => y !== x)); paintRecent(); } }, ico("x", 13)))));
+      dropMode = "recent"; drop.hidden = false; search.setAttribute("aria-expanded", "true");
+    };
+    // the "search by" form: each field becomes an operator in the box, and what's in the box fills the form
+    const FORM = [["name", "Name"], ["words", "Has the words"], ["text", "In its content"], ["tag", "Tag"], ["folder", "Folder"],
+      ["kind", "Kind"], ["desc", "Description"], ["file", "File"], ["feature", "Feature"]];
+    const quoteV = (v) => /\s/.test(v) ? `"${v}"` : v;
+    const paintForm = () => {
+      const ts = terms(search.value), f = {}, words = [];
+      let starredOnly = false, after = "", before = "";
+      for (const t of ts) {
+        if (t.neg || !t.op) { words.push((t.neg ? "-" : "") + (t.op ? `${t.op}:` : "") + quoteV(t.val)); continue; }
+        if (t.op === "is" && t.val === "starred") starredOnly = true;
+        else if (t.op === "after") after = dayOf(t.val);
+        else if (t.op === "before") before = dayOf(t.val);
+        else if (FORM.some(([k]) => k === t.op) && !f[t.op]) f[t.op] = t.val;
+        else words.push(`${t.op}:${quoteV(t.val)}`);
+      }
+      f.words = words.join(" ");
+      const lists = { tag: [...new Set(all.flatMap((r) => tagsOf(r.c)))].sort(), folder: [...new Set(all.map((r) => r.folder).filter(Boolean))].sort(),
+        kind: [...new Set(all.map((r) => r.c.type).filter(Boolean))].sort() };
+      const inputs = {};
+      const row = (k, label) => {
+        const id = `sf-${k}`;
+        inputs[k] = el("input", { id, type: "text", value: f[k] || "", autocomplete: "off", spellcheck: "false", list: lists[k] ? `${id}-l` : null });
+        return el("label", { class: "sf-row", for: id }, el("span", {}, label), inputs[k],
+          lists[k] ? el("datalist", { id: `${id}-l` }, ...lists[k].map((v) => el("option", { value: v }))) : null);
+      };
+      const aIn = el("input", { type: "date", value: after }), bIn = el("input", { type: "date", value: before });
+      const star = el("input", { type: "checkbox" }); star.checked = starredOnly;
+      const build = () => {
+        const parts = [];
+        for (const [k] of FORM) {
+          const v = inputs[k].value.trim();
+          if (v) parts.push(k === "words" ? v : `${k}:${quoteV(v.replace(/^#/, ""))}`);
+        }
+        if (aIn.value) parts.push(`after:${aIn.value}`);
+        if (bIn.value) parts.push(`before:${bIn.value}`);
+        if (star.checked) parts.push("is:starred");
+        return parts.join(" ");
+      };
+      const form = el("form", { class: "sform", onsubmit: (e) => { e.preventDefault(); runQuery(build()); },
+        onkeydown: (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeDrop(); search.focus(); } } },
+        ...FORM.map(([k, label]) => row(k, label)),
+        el("div", { class: "sf-row" }, el("span", {}, "Created"), el("span", { class: "sf-dates" }, "after", aIn, "before", bIn)),
+        el("label", { class: "sf-row sf-check" }, el("span", {}), el("span", {}, star, " Starred only")),
+        el("div", { class: "sf-foot" },
+          el("span", { class: "sf-syntax muted" }, "Or type: ", ...["name:bob", "tag:x", "#x", "folder:", "kind:pdf", "text:", "desc:",
+            "file:", "feature:14", "commit:", "is:starred", "is:unpublished", "after:2026-01-31", "before:", "\"two words\"", "-leave-out"]
+            .flatMap((x) => [el("code", {}, x), " "])),
+          el("span", { class: "sf-btns" },
+            el("button", { type: "button", class: "btn", onclick: () => { form.reset(); for (const i of Object.values(inputs)) i.value = ""; aIn.value = bIn.value = ""; star.checked = false; } }, "Clear"),
+            el("button", { type: "submit", class: "btn primary" }, "Search"))));
+      drop.replaceChildren(el("div", { class: "sd-head" }, "Search by"), form);
+      dropMode = "form"; drop.hidden = false; optBtn.setAttribute("aria-expanded", "true");
+      requestAnimationFrame(() => inputs.name.focus());
+    };
+    const optBtn = el("button", { type: "button", class: "sopt", title: "Search by name, tag, folder, kind, content, date…",
+      "aria-label": "Search options", "aria-haspopup": "dialog", "aria-expanded": "false",
+      onclick: () => { if (dropMode === "form") { closeDrop(); search.focus(); } else paintForm(); } },
+      ico("sliders-horizontal", 15));
     const tagBar = el("div", { class: "tagbar", "aria-label": "Tags" });
     // the side bar's sections, VS Code style: Starred, Folders, Tags, each opening and closing
     const section = (title, ...kids) => el("details", { class: "sec", open: "" },
@@ -1561,7 +1769,7 @@
     // the Tags header's clear button, shown while any tag is chosen
     const clearTags = el("button", { type: "button", class: "secact", title: "Clear the chosen tags", "aria-label": "Clear the chosen tags",
       onclick: (e) => { e.preventDefault(); e.stopPropagation(); q = words().filter((w) => !isTagWord(w)).join(" "); search.value = q; pos = 0; show(); } },
-      el("span", { "aria-hidden": "true", class: "x" }, "✕"));
+      ico("x", 13, "x"));
     tagSection.querySelector("summary").insertBefore(clearTags, tagSection.querySelector("summary .n"));
     function paintStarred() {
       const list = all.filter((r) => stars.has(r.bpath)).sort((a, b) => (a.c.title || a.name).localeCompare(b.c.title || b.name));
@@ -1569,14 +1777,14 @@
       const allRow = el("div", { class: `nrow srow sall${starOnly ? " sel" : ""}`, style: "--d:0" },
         el("button", { type: "button", class: "nlabel", "aria-current": starOnly ? "true" : null, title: "Show only the starred artefacts, in every view",
           onclick: () => setStarOnly(!starOnly) },
-          el("span", { class: "sicon" }, "★"), el("span", { class: "nl" }, "All Starred"), el("span", { class: "n" }, String(list.length))));
+          el("span", { class: "sicon" }, ico("star", 14, "fill")), el("span", { class: "nl" }, "All Starred"), el("span", { class: "n" }, String(list.length))));
       starList.replaceChildren(...(list.length || starOnly ? [allRow] : []), ...(list.length ? list.map((r) => el("div", { class: "nrow srow", style: "--d:0" },
         el("a", { class: "nlabel", href: href(r), title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name },
           el("span", { class: "sicon" }, icon(typeOf(r.c), 13)), el("span", { class: "nl" }, r.c.title || r.name)),
         starBtn(r.bpath)))
         : [el("p", { class: "muted small hint" }, "Star an artefact (☆) to pin it here.")]));
     }
-    starWatch.add(() => { paintStarred(); sbStars.textContent = `★ ${all.filter((r) => stars.has(r.bpath)).length}`; if (view === "home" || starOnly) show(); });
+    starWatch.add(() => { paintStarred(); sbStars.replaceChildren(ico("star", 12, "fill"), ` ${all.filter((r) => stars.has(r.bpath)).length}`); if (view === "home" || starOnly) show(); });
     // the status bar
     const sbWhere = el("span", { class: "sb-where" }), sbCount = el("span", {}), sbStars = el("span", {});
     const paintSync = () => { sbStars.title = starsSynced ? "Starred: kept with your sign-in, on every device" : "Starred: kept in this browser"; };
@@ -1603,8 +1811,6 @@
     document.body.classList.toggle("nav-closed", !!navState.closed);
     const navOpen = () => narrow() ? document.body.classList.contains("nav-open") : !document.body.classList.contains("nav-closed");
     const NS = "http://www.w3.org/2000/svg";
-    const svgIcon = (d) => { const n = document.createElementNS(NS, "svg"); n.setAttribute("viewBox", "0 0 24 24"); n.setAttribute("width", "24"); n.setAttribute("height", "24"); n.setAttribute("aria-hidden", "true"); n.innerHTML = d; return n; };
-    const ST = 'fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"';
     const navTree = el("nav", { class: "ntree", "aria-label": "Folders" });
     // Artefacts in the tree too, as files with their type's icon (VS Code's explorer): a toggle in the Folders
     // header, remembered. Each folder lists its sub-folders first, then its artefacts.
@@ -1637,14 +1843,14 @@
         "aria-current": picked === r.bpath ? "true" : null, onclick: () => pickFile(r, labels) },
         fileIcon(r.c), el("span", { class: "nl" }, r.c.title || r.name)),
       el("span", { class: "nacts" },
-        el("a", { class: "nact", href: href(r), title: "Open its own page", "aria-label": `Open ${r.c.title || r.name}'s own page` }, "↗"),
+        el("a", { class: "nact", href: href(r), title: "Open its own page", "aria-label": `Open ${r.c.title || r.name}'s own page` }, ico("arrow-up-right", 14)),
         copyButton(() => new URL(href(r), location.href).href, "Copy its link")));
     const filesBtn = el("button", { type: "button", class: "secact", onclick: (e) => {
       e.preventDefault(); e.stopPropagation();
       treeFiles = !treeFiles;
       try { localStorage.setItem(FILES_KEY, treeFiles ? "1" : "0"); } catch { /* private mode */ }
       paintFilesBtn(); paintNav();
-    } }, svgIcon(`<path d="M7 3.5h6.5L18 8v12a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20V4a.5.5 0 0 1 0-.5zM13.5 3.5V8H18M10 12.5h5M10 15.5h5" ${ST}/>`));
+    } }, ico("file-text", 16));
     const paintFilesBtn = () => {
       filesBtn.classList.toggle("on", treeFiles);
       filesBtn.setAttribute("aria-pressed", String(treeFiles));
@@ -1672,7 +1878,7 @@
         const isOpen = has && (navState.open === null ? depth < 1 || onPath : opened.has(key));
         const toggle = () => setOpen(() => { if (isOpen) opened.delete(key); else opened.add(key); });
         const chev = has
-          ? el("button", { type: "button", class: `chev${isOpen ? " open" : ""}`, "aria-label": isOpen ? "Close" : "Open", "aria-expanded": String(!!isOpen), onclick: toggle }, "›")
+          ? el("button", { type: "button", class: `chev${isOpen ? " open" : ""}`, "aria-label": isOpen ? "Close" : "Open", "aria-expanded": String(!!isOpen), onclick: toggle }, ico("chevron-right", 14))
           : el("span", { class: "chev none" });
         // a folder's name chooses it and opens it; clicking the chosen folder's name again closes it
         const choose = () => {
@@ -1684,16 +1890,16 @@
         const acts = has ? el("span", { class: "nacts" },
           el("button", { type: "button", class: "nact", title: "Expand everything in this folder", "aria-label": `Expand everything in ${d.label}`,
             onclick: () => setOpen(() => keysBelow(d, labels).forEach((k) => opened.add(k))) },
-            svgIcon(`<rect x="4.5" y="4.5" width="15" height="15" rx="1.5" ${ST}/><path d="M12 8.5v7M8.5 12h7" ${ST}/>`)),
+            ico("square-plus", 16)),
           el("button", { type: "button", class: "nact", title: "Collapse everything in this folder", "aria-label": `Collapse everything in ${d.label}`,
             onclick: () => setOpen(() => keysBelow(d, labels).forEach((k) => opened.delete(k))) },
-            svgIcon(`<rect x="4.5" y="4.5" width="15" height="15" rx="1.5" ${ST}/><path d="M8.5 12h7" ${ST}/>`))) : null;
+            ico("square-minus", 16))) : null;
         return [el("div", { class: `nrow${selKey === key ? " sel" : ""}`, style: `--d:${depth}` },
           chev,
           el("button", { type: "button", class: "nlabel", title: d.label, "aria-current": selKey === key ? "true" : null, "aria-expanded": has ? String(!!isOpen) : null, onclick: choose },
             icon(TYPES.folder, 15), el("span", { class: "nl" }, d.label), el("span", { class: "n" }, String(count(d)))),
           acts,
-          d.href ? el("a", { href: d.href, class: "fopen", title: "Open this folder's own page", "aria-label": `Open ${d.label}'s own page` }, "↗") : null),
+          d.href ? el("a", { href: d.href, class: "fopen", title: "Open this folder's own page", "aria-label": `Open ${d.label}'s own page` }, ico("arrow-up-right", 14)) : null),
           isOpen ? kids.flatMap((k) => row(k, [...labels, k.label], depth + 1)) : null,
           isOpen ? files.map((r) => fileRow(r, depth + 1, labels)) : null];
       };
@@ -1705,10 +1911,10 @@
           el("span", { class: "nacts" },
             el("button", { type: "button", class: "nact", title: "Expand every folder", "aria-label": "Expand every folder",
               onclick: () => setOpen(() => dirsOf(t).forEach((d) => keysBelow(d, [d.label]).forEach((k) => opened.add(k)))) },
-              svgIcon(`<rect x="4.5" y="4.5" width="15" height="15" rx="1.5" ${ST}/><path d="M12 8.5v7M8.5 12h7" ${ST}/>`)),
+              ico("square-plus", 16)),
             el("button", { type: "button", class: "nact", title: "Collapse every folder", "aria-label": "Collapse every folder",
               onclick: () => setOpen(() => opened.clear()) },
-              svgIcon(`<rect x="4.5" y="4.5" width="15" height="15" rx="1.5" ${ST}/><path d="M8.5 12h7" ${ST}/>`)))),
+              ico("square-minus", 16)))),
         ...dirsOf(t).flatMap((d) => row(d, [d.label], 0)).flat(Infinity).filter(Boolean),
         ...(treeFiles ? sorted(t.items).map((r) => fileRow(r, 0, [])) : []));
       const sel = navTree.querySelector(".nrow.sel");
@@ -1727,7 +1933,7 @@
         bits.push(mine && (scopeOk.length || starOnly) ? el("button", { type: "button", class: "wlink", title: "Show everything here", onclick: () => pickDir([]) }, p)
           : mine ? el("strong", {}, p) : el("a", { href: viewerOf(parts.slice(0, i).join("/")) }, p));
       });
-      if (starOnly) bits.push(el("span", { class: "sep" }, "/"), el("strong", {}, "★ All Starred"));
+      if (starOnly) bits.push(el("span", { class: "sep" }, "/"), el("strong", {}, ico("star", 12, "fill"), " All Starred"));
       if (scopeOk.length) {
         scopeOk.forEach((label, i) => bits.push(el("span", { class: "sep" }, "/"), i === scopeOk.length - 1
           ? el("strong", {}, label) : el("button", { type: "button", class: "wlink", onclick: () => pickDir(scopeOk.slice(0, i + 1)) }, label)));
@@ -1735,7 +1941,7 @@
       where.replaceChildren(...bits);
       const title = starOnly ? "All Starred" : scopeOk.length ? scopeOk[scopeOk.length - 1] : node.title || "Artefacts";
       titleEl.textContent = title;
-      sbWhere.textContent = [...parts, ...scopeOk, ...(starOnly ? ["★ All Starred"] : [])].join(" / ") || "Artefacts";
+      sbWhere.textContent = [...parts, ...scopeOk, ...(starOnly ? ["All Starred"] : [])].join(" / ") || "Artefacts";
       document.title = `${title} · Artefacts`;
     }
     // ☰ in the tab bar shows and hides the side bar (no activity bar: Home is a tab, search is "/")
@@ -1744,15 +1950,35 @@
     folderSec.querySelector("summary").insertBefore(filesBtn, folderSec.querySelector("summary .n"));
     paintFilesBtn();
     const navButton = el("button", { type: "button", class: "navbtn", title: "Folders and tags", "aria-label": "Folders and tags",
-      onclick: () => setNav(!navOpen()) }, el("span", { "aria-hidden": "true" }, "☰"));
+      onclick: () => setNav(!navOpen()) }, ico("panel-left", 17));
     navButton.title = `Show or hide the side bar (${MOD}\\)`;
     navButton.append(kbd(`${MOD}\\`));
     const tabsBar = el("div", { class: "tabsbar" }, tabs);
     const contentEl = el("main", { class: "content" },
       el("div", { class: "crumbbar" }, where, titleEl, sizeBox),
       body);
-    search.addEventListener("input", () => { q = search.value.trim(); pos = 0; show(); });
-    search.addEventListener("keydown", (e) => { if (e.key === "Escape") { search.value = ""; q = ""; show(); } });
+    search.addEventListener("input", () => {
+      q = search.value.trim(); pos = 0; show(); hi = -1; paintRecent();
+      clearTimeout(rememberT); rememberT = setTimeout(() => remember(), 2500);  // a search left standing is remembered
+    });
+    search.addEventListener("focus", () => { if (dropMode !== "form") paintRecent(); });
+    search.addEventListener("blur", () => { remember(); setTimeout(() => { if (dropMode === "recent" && document.activeElement !== search) closeDrop(); }, 0); });
+    search.addEventListener("keydown", (e) => {
+      const rowsEl = dropMode === "recent" ? [...drop.querySelectorAll(".sd-row")] : [];
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && rowsEl.length) {
+        e.preventDefault();
+        const n = rowsEl.length;  // past either end: back to what was typed (-1)
+        hi = e.key === "ArrowDown" ? (hi + 1 >= n ? -1 : hi + 1) : (hi - 1 < -1 ? n - 1 : hi - 1);
+        rowsEl.forEach((n, i) => { n.classList.toggle("on", i === hi); n.setAttribute("aria-selected", String(i === hi)); });
+        return;
+      }
+      if (e.key === "Enter") { e.preventDefault(); runQuery(hi >= 0 && rowsEl[hi] ? rowsEl[hi].dataset.q : search.value); return; }
+      if (e.key === "Escape") {
+        if (!drop.hidden) { closeDrop(); return; }
+        search.value = ""; q = ""; show();
+      }
+    });
+    document.addEventListener("pointerdown", (e) => { if (!drop.hidden && !e.target.closest(".searchbox")) closeDrop(); });
     // keys: ⌘1–⌘5 (Ctrl elsewhere) the views, ⌘F (or "/") the search, ⌘\ the side bar
     document.addEventListener("keydown", (e) => {
       const cmd = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey;
@@ -1842,16 +2068,31 @@
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); setSideW(sideW + (e.key === "ArrowRight" ? 16 : -16), true); }
     });
     const shellEl = el("div", { class: "shell" },
-      // always shown: ☰ (the side bar), the name and the search; the side bar below them hides and shows
-      el("div", { class: "sidehead" }, navButton, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts"),
-        el("span", { class: "searchbox" }, search, kbd(`${MOD}F`))),
-      tabsBar,
+      // the title bar, across the top: ☰ (the side bar) and the name on the left, the search in the middle, the
+      // views (Home, Cards, List, …) on the right
+      el("header", { class: "titlebar" },
+        el("div", { class: "tb-left" }, navButton, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts")),
+        el("div", { class: "searchbox" }, el("span", { class: "s-ic", "aria-hidden": "true" }, ico("search", 15)), search, optBtn, kbd(`${MOD}F`), drop),
+        tabsBar),
       el("aside", { class: "sidenav" }, starSec, folderSec, tagSection),
       el("div", { class: "scrim", onclick: () => setNav(false) }),
       contentEl,
       sash,
       statusBar);
     setSideW(sideW, false);
+    // centre the search on the content area: reserve, right of it, as much as the tabs take from the content's left
+    // and when the tabs' names would leave it narrower than ~460px, the tabs show their icons only
+    let fullTabsW = 0;
+    const leadSync = () => {
+      const compact = shellEl.classList.contains("tabs-compact");
+      if (!compact) fullTabsW = tabsBar.getBoundingClientRect().width;
+      const c = contentEl.getBoundingClientRect(), lead0 = tabsBar.getBoundingClientRect().left - c.left;
+      const want = innerWidth > 900 && c.width - 2 * (lead0 + fullTabsW) - 24 < 460;
+      if (want !== compact) { shellEl.classList.toggle("tabs-compact", want); return; }  // the observer comes back
+      const lead = Math.max(0, tabsBar.getBoundingClientRect().right - c.left);
+      shellEl.style.setProperty("--tb-lead", `${Math.round(lead)}px`);
+    };
+    if (window.ResizeObserver) { const ro = new ResizeObserver(leadSync); ro.observe(tabsBar); ro.observe(contentEl); }
     return shellEl;
   }
 
@@ -1952,7 +2193,7 @@
       el("div", { class: "sb-left" },
         el("span", { class: "sb-where" }, a.path || PATH),
         el("span", {}, `${versions.length} version${versions.length === 1 ? "" : "s"}`),
-        a.unpublished ? el("span", {}, "unpublished") : a.current ? el("span", { title: "The current version" }, `⎇ ${a.current.slice(0, 7)}`) : null),
+        a.unpublished ? el("span", {}, "unpublished") : a.current ? el("span", { title: "The current version" }, ico("git-commit-horizontal", 14), ` ${a.current.slice(0, 7)}`) : null),
       el("div", { class: "sb-right" },
         el("span", {}, kind.label),
         a.updated ? el("span", { title: when(a.updated) }, `published ${ago(a.updated) || when(a.updated)}`) : null));
@@ -2002,8 +2243,6 @@
   const dark = () => document.documentElement.dataset.theme
     ? document.documentElement.dataset.theme === "dark"
     : matchMedia("(prefers-color-scheme: dark)").matches;
-  const SUN = '<circle cx="10" cy="10" r="3.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10 1.8v2.2M10 16v2.2M1.8 10h2.2M16 10h2.2M4.2 4.2l1.6 1.6M14.2 14.2l1.6 1.6M4.2 15.8l1.6-1.6M14.2 5.8l1.6-1.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>';
-  const MOON = '<path d="M16.5 12.6A7 7 0 0 1 7.4 3.5a7 7 0 1 0 9.1 9.1z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>';
   try { const t = localStorage.getItem(THEME_KEY); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch { /* private mode */ }
   const themeBtn = el("button", { type: "button", class: "theme" });
   // Previews follow the theme: an iframe's prefers-color-scheme comes from its element's color-scheme
@@ -2027,7 +2266,7 @@
       if (document.documentElement.dataset.theme) { m.removeAttribute("media"); m.content = d ? "#161614" : "#fbfaf7"; }
       else { if (m.dataset.media) m.setAttribute("media", m.dataset.media); m.content = /dark/.test(m.dataset.media) ? "#161614" : "#fbfaf7"; }
     }
-    themeBtn.innerHTML = `<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">${d ? SUN : MOON}</svg>`;
+    themeBtn.replaceChildren(ico(d ? "sun" : "moon", 16));
     themeBtn.title = themeBtn.ariaLabel = d ? "Switch to light mode" : "Switch to dark mode";
   };
   themeBtn.addEventListener("click", () => {

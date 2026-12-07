@@ -99,6 +99,7 @@ in the child, under its own project name.
 | `describe <id> "text"` | A description: commentary shown with the artefact and searchable. |
 | `created <id> <date>` | Sets when it was created: where the timeline places it. |
 | `share <id>` | A signed, expiring link for someone without an account. |
+| `search "<words>" [--published]` | Finds artefacts by what they say: this repo's, or everything published. |
 
 A content change makes a new version. A change of tags, description, place or date updates the
 record without one.
@@ -118,7 +119,7 @@ hidden. A page can name an image instead with `<meta name="artefact:thumbnail" c
 
 Every folder of the site has the same viewer, laid out like VS Code (in its Light+ and Dark+ themes):
 a **side bar** with starred artefacts, a **folder tree** and the tags, under a head that is always shown:
-☰ (shows and hides the side bar, or ⌘\), the name and the search (⌘F or `/`); the views as tabs (⌘1–⌘5; hold ⌘ to see the keys on the page), and a status bar. Drag the side bar's edge to make it wider or narrower (double-click to reset). Choosing a folder narrows every view to what's in it; on a phone the
+the side-bar button (shows and hides the side bar, or ⌘\), the name and the search (⌘F or `/`); the views as tabs (⌘1–⌘5; hold ⌘ to see the keys on the page), and a status bar. Drag the side bar's edge to make it wider or narrower (double-click to reset). Choosing a folder narrows every view to what's in it; on a phone the
 side bar slides over the page. The file icon in the Folders header lists the artefacts in the tree too,
 as files with their type's icon. Clicking one selects it in the view you're in; hover its row for ↗ (its own
 page) and a button that copies its link.
@@ -163,14 +164,19 @@ artefacts in the order the view shows them, and **Space** opens and closes it, a
 preview, which steps through time, Quick Look follows the list in front of you. On a touch screen the button
 is always shown and a tap opens it.
 
-Search finds words anywhere, including descriptions; `#tag` filters by tag. In the side bar's Tags, a click
+The search sits in the middle of the title bar. It finds words anywhere, including descriptions and what the
+artefacts themselves say (pages, Markdown and PDFs), with a snippet showing where. Focus it to see your recent
+searches. Its ▾ opens **Search by**, a form for searching one field at a time, which writes the query for you;
+or type it, as in Gmail: `name:bob`, `tag:x` (or `#x`), `folder:`, `kind:pdf`, `text:` (content only), `desc:`,
+`file:`, `feature:14`, `commit:`, `is:starred`, `after:2026-01-31`, `before:`, `"two words"`, and `-word` to
+leave something out. In the side bar's Tags, a click
 chooses one tag, Shift-click adds more, and ✕ clears them. The theme button
 switches light and dark, and previews follow it.
 
 ### On a phone or tablet
 
 Pinch zooms the timeline, not the page; a swipe pans it, and a flick carries on. On narrow screens
-the settings fold behind ⚙ so the timeline gets the height.
+the settings fold behind the settings button so the timeline gets the height.
 
 The site is an installable app: in Chrome choose **Install app** (or **Add to Home screen**). It
 opens in its own window, with no browser tabs or address bar. Viewer updates arrive on the next
