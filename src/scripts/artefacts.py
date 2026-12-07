@@ -2898,8 +2898,12 @@ def http_server(port: int, folder: Path):
     if port_in_use(port):
         raise Fail(f"port {port} is already in use (another server answers on localhost:{port}): "
                    f"pick another with --port, or stop that one")
+    class Server(http.server.ThreadingHTTPServer):
+        request_queue_size = 128  # a viewer asks for dozens of thumbnails at once; the default 5 drops some
+        daemon_threads = True
+
     try:
-        return http.server.ThreadingHTTPServer(("127.0.0.1", port), functools.partial(Quiet, directory=str(folder)))
+        return Server(("127.0.0.1", port), functools.partial(Quiet, directory=str(folder)))
     except OSError as e:
         raise Fail(f"port {port} can't be used ({e.strerror}): pick another with --port") from e
 
