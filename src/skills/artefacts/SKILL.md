@@ -22,6 +22,14 @@ through the agent vendor's own publishing or sharing service. When the user asks
 own rules put pages somewhere else** (e.g. `changes/NNN-*/` or `docs/pages/`), those rules win: leave the
 pages there and register them in place with `adopt`, which records where each one lives.
 
+**A child repo with its own ledger.** In a workspace, a child repo whose own `sdlc.yaml` says
+`artefacts: {ledger: here}` keeps its own artefacts: run from inside it, the script stops at the child instead
+of the workspace. Its `artefacts/` (registry and publish log) is the child's, "committed" means committed in the
+child's git, and `init` there names the project from the child's own remote, so its addresses
+(`<group>/<child project>/<id>`) never collide with the workspace's; the group's index lists both. Only the
+artefacts move: the child's feature ledger (`changes/`) is still the workspace's. The publish rules are the same,
+and the publish log is committed in the child.
+
 **The script.** Every action is done by `scripts/artefacts.py` in this skill's folder. Run it with
 `uv run <this skill's folder>/scripts/artefacts.py <command>` from the repo, and add `--json` when you need to
 read the result. Below, `SCRIPT` stands for that command. Never write to the bucket, the viewer
