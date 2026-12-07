@@ -452,12 +452,13 @@ body.index main { max-width: none; margin: 0; padding: 0; }
 .sidenav { grid-row: 2; grid-column: 1; min-height: 0; overflow: auto; overflow-x: hidden; overscroll-behavior: contain; background: var(--side);
   border-right: 1px solid var(--line); display: flex; flex-direction: column; }
 /* the title bar (VS Code's, with its command centre): ☰ and the name on the left, the search in the middle */
-.titlebar { grid-row: 1; grid-column: 1 / -1; display: grid; grid-template-areas: "left search views";
-  grid-template-columns: minmax(max-content, 1fr) minmax(220px, 600px) minmax(max-content, 1fr);
-  align-items: center; gap: 12px; padding-right: 4px; background: var(--side); border-bottom: 1px solid var(--line); z-index: 50; }
-.tb-left { grid-area: left; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.titlebar { grid-row: 1; grid-column: 1 / -1; display: grid; grid-template-areas: "left views search";
+  /* the left cell is exactly the side bar's width, so the view tabs start at the content's left edge */
+  grid-template-columns: var(--side-w, 280px) max-content minmax(0, 1fr);
+  align-items: center; gap: 0; padding-right: 12px; background: var(--side); border-bottom: 1px solid var(--line); z-index: 50; }
+.tb-left { grid-area: left; display: flex; align-items: center; gap: 6px; min-width: 0; align-self: stretch; border-right: 1px solid var(--line); }
 .titlebar .brand { flex: none; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; text-decoration: none; color: var(--fg); }
-.titlebar .searchbox { grid-area: search; position: relative; display: flex; align-items: center; min-width: 0; height: 28px; border-radius: 6px;
+.titlebar .searchbox { grid-area: search; justify-self: center; width: min(600px, calc(100% - 24px)); position: relative; display: flex; align-items: center; min-width: 0; height: 28px; border-radius: 6px;
   background: var(--input); border: 1px solid var(--input-line); }
 .titlebar .searchbox:focus-within { border-color: var(--focus); }
 .titlebar .search { flex: 1 1 auto; min-width: 0; width: auto; height: 26px; padding: 3px 4px; font-size: 13px; border: 0; border-radius: 0;
@@ -530,7 +531,7 @@ details.sec > summary:focus-visible { outline: 1px solid var(--focus); outline-o
 .scrim { display: none; }
 
 .content { grid-row: 2; grid-column: 2; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; background: var(--bg); }
-.tabsbar { grid-area: views; justify-self: end; min-width: 0; display: flex; align-self: stretch; }
+.tabsbar { grid-area: views; justify-self: start; min-width: 0; display: flex; align-self: stretch; }
 .titlebar .tab { height: 40px; padding: 0 12px; border-right: 0; }
 .titlebar .tab.on { background: transparent; }
 .titlebar .tab.on::before { top: auto; bottom: 0; left: 8px; right: 8px; height: 2px; }
@@ -674,12 +675,16 @@ button.tile:focus-visible { outline: 1px solid var(--focus); }
 @media (min-width: 901px) {
   body.nav-closed .sidenav { display: none; }
   body.nav-closed .content { grid-column: 1 / -1; }
+  body.nav-closed .titlebar { grid-template-columns: max-content max-content minmax(0, 1fr); }
+  body.nav-closed .tb-left { padding-right: 12px; }
 }
 @media (max-width: 1100px) { .home-cols { grid-template-columns: minmax(0, 1fr); } .hero { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) {
   .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: 75px minmax(0, 1fr) 22px; }
   .titlebar { grid-template-areas: "left search" "views views"; grid-template-columns: max-content minmax(0, 1fr);
     grid-template-rows: 40px 35px; gap: 0 8px; padding-right: 8px; }
+  .tb-left { border-right: 0; }
+  .titlebar .searchbox { width: auto; justify-self: stretch; }
   .tabsbar { justify-self: stretch; margin-right: -8px; background: var(--tabs); border-top: 1px solid var(--line); }
   .titlebar .tab { height: 34px; }
   .sf-row { grid-template-columns: 96px minmax(0, 1fr); }
