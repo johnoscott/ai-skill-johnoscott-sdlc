@@ -2,6 +2,22 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 013 The artefact page in the VS Code look, and artefacts in the file tree — 2026-12-07
+
+- An artefact's own page: a top bar with Back (to the view you came from) and the breadcrumbs, the status bar, VS Code headings, table and buttons.
+- The folder tree can list artefacts as files with their type icons; a click selects one in the current view, hover gives ↗ and copy-link. Folder rows open and close like VS Code's explorer, with expand-all / collapse-all on hover.
+- The side bar's head (☰, name, search) is always shown; the side bar is resizable; the activity bar is gone; Thumbnails is renamed Cards.
+- Keys: ⌘1–⌘5 for the views, ⌘F to search, ⌘\ for the side bar; holding ⌘ shows them.
+- Home's hero steps through the last ten changes by itself, with a timer line, play / pause and hover-to-show.
+- All Starred narrows every view to the starred artefacts; a tag click chooses one tag, Shift-click adds, ✕ clears.
+- Cards: Details (Thumbnail / Name / Details), Group by (Folder / None / Tag / Day), Sort by (shared with the List). The List: Group by Folder / None / Tag / Day.
+- The Carousel's title, description and date sit above the live preview.
+
+### Fixed
+
+- A publish from an older installed pack no longer reverts a newer live viewer: viewer copies carry a build stamp, a later-built viewer is kept (`viewer --force` overrides), and `viewer` reads the upload back.
+- `ledger.py where` prints no YAML anchors.
+
 ## 012 A generic pack: any git repo, or a workspace of repos — 2026-12-06
 
 - `ledger.py`: shape, next number, sync, status, gate, archive, bump, configured commands and hooks.

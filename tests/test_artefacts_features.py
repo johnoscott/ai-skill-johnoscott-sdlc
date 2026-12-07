@@ -255,6 +255,31 @@ def test_preview_builds_a_throwaway_copy_and_touches_nothing_real(deck):
     assert art.PREVIEW is None and art.target_for(r.config(), None)[0] != "preview"
 
 
+
+def test_a_dev_preview_keeps_its_folder_and_links_the_viewer_to_its_source(deck, tmp_path):
+    r, _bucket = deck
+    art.adopt(r, [], None, True, False)
+    commit(r.root, "adopt")
+    into = tmp_path / "dev" / "preview"
+    out = art.preview(fresh(r), None, None, 8124, serve_it=False, into=str(into), dev=True)
+    assert out["failed"] == 0 and art.Path(out["folder"]) == into.resolve()
+    js = into / "_viewer" / "app.js"
+    assert js.is_symlink() and js.resolve() == (art.VIEWER_SRC / "app.js").resolve()
+    # run again: the preview's own folder is emptied and rebuilt
+    (into / "stale.txt").write_text("old")
+    art.preview(fresh(r), None, None, 8124, serve_it=False, into=str(into), dev=True)
+    assert not (into / "stale.txt").exists() and js.is_symlink()
+
+
+def test_a_preview_never_empties_a_folder_it_did_not_make(deck, tmp_path):
+    r, _bucket = deck
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    (mine / "keep.txt").write_text("precious")
+    with pytest.raises(art.Fail):
+        art.preview(fresh(r), None, None, 8125, serve_it=False, into=str(mine))
+    assert (mine / "keep.txt").read_text() == "precious"
+
 # ----------------------------------------------------------------- self-contained pages
 
 SELF = "acme/widget-app/me"

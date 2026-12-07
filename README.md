@@ -29,6 +29,9 @@ uv run sdlc doctor --project-dir ~/Developer/my-repo       # check one repo's in
 uv run sdlc uninstall -v claude --scope user
 ```
 
+Working on the pack itself: `make dev` previews this repo's artefacts locally (http://localhost:8790/) with the
+artefacts viewer linked to its source in `src/`, so a viewer change shows on a reload.
+
 ### `sdlc doctor`
 
 `sdlc doctor` is a read-only check of every install that affects one repo. It recommends exact
