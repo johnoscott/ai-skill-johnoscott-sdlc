@@ -2027,12 +2027,12 @@
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); setSideW(sideW + (e.key === "ArrowRight" ? 16 : -16), true); }
     });
     const shellEl = el("div", { class: "shell" },
-      // the title bar, across the top: ☰ (the side bar) and the name on the left, the search in the middle
+      // the title bar, across the top: ☰ (the side bar) and the name on the left, the search in the middle, the
+      // views (Home, Cards, List, …) on the right
       el("header", { class: "titlebar" },
         el("div", { class: "tb-left" }, navButton, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts")),
         el("div", { class: "searchbox" }, el("span", { class: "s-ic", "aria-hidden": "true" }, "⌕"), search, optBtn, kbd(`${MOD}F`), drop),
-        el("div", { class: "tb-right" })),
-      tabsBar,
+        tabsBar),
       el("aside", { class: "sidenav" }, starSec, folderSec, tagSection),
       el("div", { class: "scrim", onclick: () => setNav(false) }),
       contentEl,

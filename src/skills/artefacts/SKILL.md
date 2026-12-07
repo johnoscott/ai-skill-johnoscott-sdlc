@@ -278,8 +278,9 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   of a folder artefact included), so a repo's own index can link to the published pages.
 - Each viewer page lists **everything below it, nested by the repo's folders** (where each artefact's files
   live now), with search over the whole subtree. It looks and works like VS Code (its Light+ and Dark+
-  themes): a title bar, a side bar, the views as editor tabs over a breadcrumb bar, and a status bar. The title bar,
-  always shown: ☰ (shows and hides the side bar) and the name on the left, the search in the middle. Focusing the
+  themes): a title bar, a side bar, a breadcrumb bar over the view, and a status bar. The title bar, always shown:
+  ☰ (shows and hides the side bar) and the name on the left, the search in the middle, the views (Home, Cards, List,
+  Carousel, Timeline) as tabs on the right (icons only below 1280px; a second row on a phone). Focusing the
   search lists recent searches (kept in the browser; ↑/↓ and Enter, ✕ forgets one). Its ▾ opens a **Search by** form
   (name, words, content, tag, folder, kind, description, file, feature, created after/before, starred) that writes
   the query, as Gmail does. The query syntax: a word matches anywhere (details or content); `name:`, `tag:` (or

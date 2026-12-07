@@ -447,16 +447,17 @@ body.tl-wide .theme { top: 10px; right: 10px; width: 30px; height: 30px; }
 body.index { overflow: hidden; }
 body.index main { max-width: none; margin: 0; padding: 0; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.shell { position: relative; display: grid; grid-template-columns: var(--side-w, 280px) minmax(0, 1fr); grid-template-rows: 38px 35px minmax(0, 1fr) 22px; height: 100vh; height: 100dvh; }
+.shell { position: relative; display: grid; grid-template-columns: var(--side-w, 280px) minmax(0, 1fr); grid-template-rows: 40px minmax(0, 1fr) 22px; height: 100vh; height: 100dvh; }
 
-.sidenav { grid-row: 2 / 4; grid-column: 1; min-height: 0; overflow: auto; overflow-x: hidden; overscroll-behavior: contain; background: var(--side);
+.sidenav { grid-row: 2; grid-column: 1; min-height: 0; overflow: auto; overflow-x: hidden; overscroll-behavior: contain; background: var(--side);
   border-right: 1px solid var(--line); display: flex; flex-direction: column; }
 /* the title bar (VS Code's, with its command centre): ☰ and the name on the left, the search in the middle */
-.titlebar { grid-row: 1; grid-column: 1 / -1; display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, 680px) minmax(0, 1fr);
-  align-items: center; gap: 12px; padding-right: 12px; background: var(--side); border-bottom: 1px solid var(--line); z-index: 50; }
-.tb-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.titlebar { grid-row: 1; grid-column: 1 / -1; display: grid; grid-template-areas: "left search views";
+  grid-template-columns: minmax(max-content, 1fr) minmax(220px, 600px) minmax(max-content, 1fr);
+  align-items: center; gap: 12px; padding-right: 4px; background: var(--side); border-bottom: 1px solid var(--line); z-index: 50; }
+.tb-left { grid-area: left; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .titlebar .brand { flex: none; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; text-decoration: none; color: var(--fg); }
-.titlebar .searchbox { position: relative; display: flex; align-items: center; min-width: 0; height: 28px; border-radius: 6px;
+.titlebar .searchbox { grid-area: search; position: relative; display: flex; align-items: center; min-width: 0; height: 28px; border-radius: 6px;
   background: var(--input); border: 1px solid var(--input-line); }
 .titlebar .searchbox:focus-within { border-color: var(--focus); }
 .titlebar .search { flex: 1 1 auto; min-width: 0; width: auto; height: 26px; padding: 3px 4px; font-size: 13px; border: 0; border-radius: 0;
@@ -528,8 +529,11 @@ details.sec > summary:focus-visible { outline: 1px solid var(--focus); outline-o
 .sec .tagbar { margin: 2px 0 8px; padding: 0 12px 0 20px; }
 .scrim { display: none; }
 
-.content { grid-row: 3; grid-column: 2; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; background: var(--bg); }
-.tabsbar { grid-row: 2; grid-column: 2; min-width: 0; display: flex; height: 35px; background: var(--tabs); }
+.content { grid-row: 2; grid-column: 2; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; background: var(--bg); }
+.tabsbar { grid-area: views; justify-self: end; min-width: 0; display: flex; align-self: stretch; }
+.titlebar .tab { height: 40px; padding: 0 12px; border-right: 0; }
+.titlebar .tab.on { background: transparent; }
+.titlebar .tab.on::before { top: auto; bottom: 0; left: 8px; right: 8px; height: 2px; }
 .tabs { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .tab { all: unset; position: relative; display: flex; align-items: center; gap: 6px; height: 35px; padding: 0 14px; cursor: pointer; flex: none;
   color: var(--muted); border-right: 1px solid var(--line); font-size: 13px; }
@@ -553,7 +557,7 @@ details.sec > summary:focus-visible { outline: 1px solid var(--focus); outline-o
 .vsize[hidden] { display: none; }
 .vbody { flex: 1; min-width: 0; padding: 14px 18px 40px; }
 
-.statusbar { grid-row: 4; grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 8px 0 10px;
+.statusbar { grid-row: 3; grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 8px 0 10px;
   background: var(--status); color: #fff; font-size: 12px; overflow: hidden; white-space: nowrap; }
 .sb-left, .sb-right { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .sb-where { overflow: hidden; text-overflow: ellipsis; }
@@ -669,23 +673,25 @@ button.tile:focus-visible { outline: 1px solid var(--focus); }
 
 @media (min-width: 901px) {
   body.nav-closed .sidenav { display: none; }
-  body.nav-closed .content, body.nav-closed .tabsbar { grid-column: 1 / -1; }
+  body.nav-closed .content { grid-column: 1 / -1; }
 }
 @media (max-width: 1100px) { .home-cols { grid-template-columns: minmax(0, 1fr); } .hero { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) {
-  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: 38px 35px minmax(0, 1fr) 22px; }
-  .titlebar { grid-template-columns: max-content minmax(0, 1fr) 0; gap: 8px; padding-right: 8px; }
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: 75px minmax(0, 1fr) 22px; }
+  .titlebar { grid-template-areas: "left search" "views views"; grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-rows: 40px 35px; gap: 0 8px; padding-right: 8px; }
+  .tabsbar { justify-self: stretch; margin-right: -8px; background: var(--tabs); border-top: 1px solid var(--line); }
+  .titlebar .tab { height: 34px; }
   .sf-row { grid-template-columns: 96px minmax(0, 1fr); }
   .sf-foot { flex-direction: column; align-items: stretch; }
-  .sdrop { position: fixed; top: 42px; left: 6px; right: 6px; }
+  .sdrop { position: fixed; top: 44px; left: 6px; right: 6px; }
   .sf-dates { flex-wrap: wrap; }
   .sf-dates input { flex: 1 1 120px; }
-  .tabsbar { grid-row: 2; grid-column: 1; }
-  .content { grid-row: 3; grid-column: 1; }
-  .statusbar { grid-row: 4; }
-  .sidenav { position: fixed; inset: 38px auto 22px 0; width: min(300px, 86vw); z-index: 60; transform: translateX(-105%); transition: transform .2s ease; box-shadow: 0 0 40px rgb(0 0 0 / .35); }
+  .content { grid-row: 2; grid-column: 1; }
+  .statusbar { grid-row: 3; }
+  .sidenav { position: fixed; inset: 75px auto 22px 0; width: min(300px, 86vw); z-index: 60; transform: translateX(-105%); transition: transform .2s ease; box-shadow: 0 0 40px rgb(0 0 0 / .35); }
   body.nav-open .sidenav { transform: none; }
-  body.nav-open .scrim { display: block; position: fixed; inset: 38px 0 0 0; z-index: 55; background: rgb(0 0 0 / .35); }
+  body.nav-open .scrim { display: block; position: fixed; inset: 75px 0 0 0; z-index: 55; background: rgb(0 0 0 / .35); }
   .tab { padding: 0 12px; }
   .vbody, body.v-home .vbody { padding: 10px 10px 30px; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -779,7 +785,7 @@ table.list tr.picked td { background: var(--sel); }
 .nrow.frow .fopen { display: none; }
 
 /* the side bar's resize handle (013) */
-.sash { position: absolute; top: 38px; bottom: 22px; left: calc(var(--side-w, 280px) - 3px); width: 6px; z-index: 40; cursor: col-resize; touch-action: none; }
+.sash { position: absolute; top: 40px; bottom: 22px; left: calc(var(--side-w, 280px) - 3px); width: 6px; z-index: 40; cursor: col-resize; touch-action: none; }
 .sash:hover, .sash:focus-visible, body.resizing .sash { background: var(--focus); outline: none; transition: background .1s .15s; }
 body.resizing { cursor: col-resize; user-select: none; }
 body.resizing iframe { pointer-events: none; }
@@ -873,3 +879,6 @@ body.index .thumb:has(> .qlbtn) { container-type: inline-size; position: relativ
 .snip.small { font-size: 11.5px; -webkit-line-clamp: 2; }
 .snip mark { background: rgb(255 210 87 / .45); color: var(--fg); border-radius: 2px; padding: 0 1px; }
 body.cd-thumb .card .snip, body.cd-name .card .snip { display: none; }
+
+/* the views share the title bar with the search: below 1280px they show their icons only (the name is the tooltip) */
+@media (min-width: 901px) and (max-width: 1280px) { .titlebar .tab .vl { display: none; } .titlebar .tab .tg { font-size: 16px; } }
