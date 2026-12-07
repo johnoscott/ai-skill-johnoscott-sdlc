@@ -91,3 +91,18 @@ def test_the_feed_keeps_the_newest(env, monkeypatch):  # noqa: F811
         art.publish(art.Repo(r.root), "rollout")
     evs = events(bucket)
     assert len(evs) == 3 and evs[0]["action"] == "republished"
+
+
+def test_a_taken_port_is_an_error_before_anything_is_built(tmp_path):
+    import socket
+
+    import pytest
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        port = s.getsockname()[1]
+        assert art.port_in_use(port)
+        with pytest.raises(art.Fail, match=f"port {port} is already in use"):
+            art.http_server(port, tmp_path)
+    srv = art.http_server(port, tmp_path)  # free again: it binds
+    srv.server_close()

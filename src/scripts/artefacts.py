@@ -2817,6 +2817,9 @@ def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, s
     except Fail:
         real = {}
     port = port or free_port()
+    srv = None
+    if serve_it:  # take the port first: a taken one fails here, before anything is built
+        srv = http_server(port, Path(tempfile.gettempdir()))
     if into:
         folder = Path(into).expanduser().resolve()
         if folder.exists() and any(folder.iterdir()):
@@ -2840,6 +2843,10 @@ def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, s
         top = address((PREVIEW["layout"]).split("{id}")[0].rstrip("/") or "",
                       {"project": cfg.get("project"), "group": cfg.get("group")})
         url = url_for(PREVIEW, top, viewer=True)
+    except BaseException:
+        if srv:
+            srv.server_close()
+        raise
     finally:
         PREVIEW, repo.readonly = None, False
     for row in rows:  # in a preview nothing is published: say what the real publish would do
@@ -2854,15 +2861,66 @@ def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, s
     print(f"preview at {url}  (nothing published; Ctrl-C or kill to stop; "
           + (f"the copy stays in {folder}" if into else "the copy is deleted then") + ")"
           + ("; the viewer is linked to its source: edit, then reload" if dev else ""), file=sys.stderr, flush=True)
+    import functools
+    srv.RequestHandlerClass = functools.partial(srv.RequestHandlerClass.func, directory=str(folder))
     try:
-        subprocess.run([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1",
-                        "-d", str(folder)], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except KeyboardInterrupt:
-        pass
+        serve_until_stopped(srv)
     finally:
         if not into:
             shutil.rmtree(folder, ignore_errors=True)
     return result
+
+
+def port_in_use(port: int) -> bool:
+    """Whether something already answers on localhost:port, on IPv4 or IPv6 (a browser's "localhost" may be
+    either, so a server on ::1 alone still takes the port from us)."""
+    import socket
+    for fam, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        try:
+            with socket.socket(fam) as c:
+                c.settimeout(0.3)
+                if c.connect_ex((host, port)) == 0:
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def http_server(port: int, folder: Path):
+    """A quiet static server for `folder` on localhost:port, bound now, so a taken port fails before any work."""
+    import functools
+    import http.server
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *_a):
+            pass
+
+    if port_in_use(port):
+        raise Fail(f"port {port} is already in use (another server answers on localhost:{port}): "
+                   f"pick another with --port, or stop that one")
+    try:
+        return http.server.ThreadingHTTPServer(("127.0.0.1", port), functools.partial(Quiet, directory=str(folder)))
+    except OSError as e:
+        raise Fail(f"port {port} can't be used ({e.strerror}): pick another with --port") from e
+
+
+def serve_until_stopped(srv) -> None:
+    """Serve until Ctrl-C or a kill (SIGTERM, SIGHUP); the server is in this process, so it stops with it."""
+    import signal
+
+    def stop(*_a):
+        raise KeyboardInterrupt
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        try:
+            signal.signal(sig, stop)
+        except (ValueError, OSError):  # not the main thread
+            pass
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
 
 
 def free_port() -> int:
@@ -4006,12 +4064,9 @@ def serve(target: str | None, port: int | None) -> dict:
     port = port or (int(m.group(1)) if m else 8799)
     root = Path(os.path.expanduser(t["path"]))
     root.mkdir(parents=True, exist_ok=True)
-    print(f"serving {root} at http://localhost:{port}/_/  (Ctrl-C to stop)", file=sys.stderr)
-    try:
-        subprocess.run([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1", "-d", str(root)],
-                       check=False)
-    except KeyboardInterrupt:
-        pass
+    srv = http_server(port, root)
+    print(f"serving {root} at http://localhost:{port}/_/  (Ctrl-C to stop)", file=sys.stderr, flush=True)
+    serve_until_stopped(srv)
     return {"served": str(root), "port": port}
 
 
