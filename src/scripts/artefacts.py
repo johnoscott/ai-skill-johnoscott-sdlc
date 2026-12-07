@@ -822,7 +822,7 @@ def folder_index(title: str, files: dict[str, bytes]) -> bytes:
 def follow_renames(repo: "Repo", old: str) -> str | None:
     """Where git's history says `old` (a file or a folder) went, following every rename in order."""
     log = run("git", "-C", str(repo.root), "log", "-M", "--diff-filter=R", "--name-status", "--format=",
-              "--reverse", "--", "changes", check=False).stdout
+              "--reverse", "--", "changes" if old.startswith("changes/") else ".", check=False).stdout
     cur, moved = old, False
     for line in log.splitlines():
         parts = line.split("\t")
@@ -839,7 +839,12 @@ def follow_renames(repo: "Repo", old: str) -> str | None:
 def locate(repo: "Repo", aid: str, art: dict) -> str:
     """Where an artefact's files are now, as a repo path."""
     if "path" not in art:
-        return art.get("source", f"artefacts/{aid}")
+        src = art.get("source", f"artefacts/{aid}")
+        if not repo.committed(src):  # moved with git mv (and committed): follow it, so no one edits source: by hand
+            moved = follow_renames(repo, src)
+            if moved and repo.committed(moved):
+                return moved
+        return src
     src = art.get("source")
     if src and repo.committed(src):
         return src
@@ -914,6 +919,7 @@ def adopt(repo: Repo, paths: list[str], from_index: str | None, all_features: bo
             by_page[loc] = loc
     wanted: list[str] = []
     unknown: list[str] = []
+    plain: list[str] = []
     asked = list(paths)
     if from_index:
         text = (repo.root / from_index).read_text(encoding="utf-8")
@@ -937,6 +943,8 @@ def adopt(repo: Repo, paths: list[str], from_index: str | None, all_features: bo
             found[folder] = {"location": folder, "unit": "folder", "feature": f["token"], "issue": f["issue"],
                              "path": f["inner"]}
             wanted.append(folder)
+        elif p and (repo.committed(p) or p in repo.tracked_dirs()):
+            plain.append(p)  # anywhere else in the repo: a page, a Markdown file, a PDF, or a folder of them
         else:
             unknown.append(p)
     if all_features:
@@ -984,10 +992,56 @@ def adopt(repo: Repo, paths: list[str], from_index: str | None, all_features: bo
         arts[aid] = entry
         known[loc] = aid
         added.append({"id": aid, "source": loc, "unit": u["unit"], "title": title})
+    sources = {a.get("source") for a in arts.values()}
+    for loc in dict.fromkeys(plain):
+        if loc in known or loc in sources or any(loc.startswith(fd + "/") for fd in folders):
+            continue
+        entry = plain_entry(repo, loc)
+        if not entry:
+            unknown.append(f"{loc} (not a page, Markdown or PDF, or a folder of them)")
+            continue
+        base = slug(Path(loc).stem if Path(loc).stem.lower() != "index" else Path(loc).parent.name)[:90].strip("-")
+        aid, n = base, 2
+        while aid in arts:
+            aid, n = f"{base}-{n}", n + 1
+        if tags:
+            entry["tags"] = norm_tags(tags)
+        arts[aid] = entry
+        sources.add(loc)
+        added.append({"id": aid, "source": loc, "kind": entry["kind"], "title": entry["title"]})
     if not dry_run and (added or moved):
         save_yaml(repo.config_path, cfg)
     return {"added": added, "moved": moved, "known": len(known) - len(added), "not_found": unknown,
             **({"dry_run": True} if dry_run else {})}
+
+
+def plain_entry(repo: "Repo", loc: str) -> dict | None:
+    """The registry entry for a committed file or folder outside the feature folders, registered where it is:
+    {title, source, kind, created}; None when it isn't a page, Markdown or PDF (or a folder holding them)."""
+    kinds = {".html": "html", ".htm": "html", ".md": "md", ".pdf": "pdf"}
+    if loc in repo.tracked_dirs():
+        inside = sorted(q for q in repo.tracked() if q.startswith(loc + "/"))
+        main = next((q for q in (f"{loc}/index.html", f"{loc}/index.md") if q in inside), None) or \
+            next((q for q in inside if Path(q).suffix.lower() in kinds), None)
+    else:
+        main = loc
+    kind = kinds.get(Path(main).suffix.lower()) if main else None
+    if not kind:
+        return None
+    data = (repo.root / main).read_bytes()
+    name = Path(loc).stem if Path(loc).stem.lower() != "index" else Path(loc).parent.name
+    if kind == "md":
+        m = re.search(r"^#\s+(.+)$", data.decode("utf-8", "replace"), re.M)
+        title = m.group(1).strip() if m else name
+    elif kind == "html":
+        title = page_title(data, name)
+    else:
+        title = re.sub(r"[-_]+", " ", name).strip().capitalize() or name
+    entry = {"title": title, "source": loc, "kind": kind}
+    when = first_commit_date(repo.root, loc)
+    if when:
+        entry["created"] = when
+    return entry
 
 
 # ----------------------------------------------------------------- tags
@@ -2254,13 +2308,12 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
     redesc = (meta.get("description") or "") != desc
     made = commit_date(repo.root, commit)  # when the current version was made
     born = created_of(repo, art, location)  # when the artefact was created: the timeline's date
-    if born and not art.get("created") and not dry_run and not repo.readonly:
-        art["created"] = born  # kept from now on, so later moves and history rewrites don't change it
-        save_yaml(repo.config_path, cfg)
+    # `created:` is written when an artefact is registered (new, adopt); publish only reads it (or works it out from
+    # git), so a first publish leaves the registry as it was
     summary = lambda at, cur, thumb: {  # noqa: E731 — the parent folders' line for this artefact
         "kind": "artefact", "title": title, "updated": at, "current": cur, "unpublished": False, "feature": feat,
         "type": kind, "source": source, "location": location, "unit": art.get("unit"), "thumb": thumb, "tags": tags,
-        "made": made, "created": born, "text": meta.get("text"), **({"description": desc} if desc else {})}
+        "made": made, "created": born, "text": meta.get("text"), "deleted": None, **({"description": desc} if desc else {})}
     if not dry_run and relocated(art, location) and not repo.readonly:
         save_yaml(repo.config_path, cfg)
     if meta.get("current") and meta.get("sha256") == digest and not meta.get("unpublished"):
@@ -2349,7 +2402,7 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
     meta.update({"title": title, "artefact_kind": kind, "feature": feat, "project": cfg.get("project"),
                  "current": commit, "sha256": digest, "files": sorted(files), "updated": at, "unpublished": False,
                  "source": source, "location": location, "unit": art.get("unit"), "thumb": thumb, "tags": tags,
-                 "made": made, "created": born})
+                 "made": made, "created": born, "deleted": None})
     set_description(meta, desc)
     write_node(b, addr, meta)
     update_parents(b, addr, summary(at, commit, thumb))
@@ -2423,7 +2476,8 @@ def _term_hits(t: dict, r: dict) -> bool:
     if op == "commit":
         return low(r["commit"]).startswith(v)
     if op == "is":
-        return {"unpublished": bool(r["unpublished"]), "published": not r["unpublished"]}.get(v, False)
+        return {"unpublished": bool(r["unpublished"]), "published": not r["unpublished"],
+                "deleted": bool(r.get("deleted"))}.get(v, False)
     if op in ("after", "before"):
         day, want = (r["created"] or "")[:10], v.replace("/", "-")
         return bool(day) and (day >= want if op == "after" else day < want)
@@ -2470,7 +2524,7 @@ def search(repo: Repo, query: str, published: bool = False, target: str | None =
     bad = [t["val"] for t in terms if t["op"] in ("after", "before") and not re.fullmatch(r"\d{4}[-/]\d{2}[-/]\d{2}", t["val"])]
     if bad:
         raise Fail(f"after: and before: take a date, YYYY-MM-DD (got {', '.join(bad)})")
-    want_unpub = any(t["op"] == "is" and t["val"] == "unpublished" and not t["neg"] for t in terms)
+    want_unpub = any(t["op"] == "is" and t["val"] in ("unpublished", "deleted") and not t["neg"] for t in terms)
     words = [t["val"] for t in terms if not t["neg"] and t["op"] in (None, "text")]
     cfg = repo.config() if not published else None
     try:
@@ -2524,24 +2578,31 @@ def search(repo: Repo, query: str, published: bool = False, target: str | None =
                             ch.get("description") or "", ch.get("tags") or [], ch.get("feature"), ch.get("current"),
                             bool(ch.get("unpublished")), ch.get("created") or ch.get("made") or ch.get("updated"), text)
                 r["low_details"] = (r["low_details"] + " " + addr.lower())
+                r["deleted"] = ch.get("deleted")
                 score = _rank(terms, r)
                 if score is not None:
                     hits.append({"address": addr, "title": r["title"], "score": score, "url": url_for(tcfg, addr),
-                                 **({"unpublished": True} if r["unpublished"] else {}), "snippet": _snippet(text, words)})
+                                 **({"unpublished": True} if r["unpublished"] else {}),
+                                 **({"deleted": ch["deleted"]} if ch.get("deleted") else {}), "snippet": _snippet(text, words)})
     hits.sort(key=lambda h: (-h["score"], h["title"].lower()))
     return {"query": query, "where": f"published to {tname}" if published else "this repo, as committed",
             "found": len(hits), "results": hits[:limit], **({"warnings": warnings} if warnings else {})}
 
 
+NEVER_PUBLISHED = "skipped (never published: `publish <id>`, or --changed --include-new)"
+
+
 def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_run: bool = False,
-                 tag_filter: list[str] | None = None) -> dict:
+                 tag_filter: list[str] | None = None, include_new: bool = False) -> dict:
     """Publish every artefact (or only those whose content or place changed since their last publish),
-    one at a time. A failure is reported and the rest carry on; unpublished artefacts are left alone."""
+    one at a time. A failure is reported and the rest carry on; unpublished artefacts are left alone. With
+    `changed_only`, artefacts never published are left alone too (registered for a preview, say), unless
+    `include_new`: publishing something for the first time is asked for by name, or with --all."""
     cfg = repo.config()
     _tname, tcfg = target_for(cfg, target)
     last: dict[str, dict] = {}
     for e in repo.log():
-        if e.get("action") in ("publish", "move", "retag", "rollback", "unpublish"):
+        if e.get("action") in ("publish", "move", "retag", "rollback", "unpublish", "restore"):
             last[e["id"]] = e
     rows, failed = [], 0
     known: dict[str, str] | None = None
@@ -2549,8 +2610,11 @@ def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_
         if not has_tags(art, tag_filter):
             continue
         e = last.get(aid)
-        if e and e.get("action") == "unpublish":
+        if e and e.get("action") in ("unpublish", "restore"):  # restored: back in the registry, still off the site
             rows.append({"id": aid, "action": "skipped (unpublished)"})
+            continue
+        if changed_only and not e and not include_new:
+            rows.append({"id": aid, "action": NEVER_PUBLISHED})
             continue
         try:
             src = repo.root / locate(repo, aid, art)
@@ -2768,14 +2832,81 @@ def unpublish(repo: Repo, aid: str, target: str | None = None) -> dict:
         raise Fail(f"{aid} is not published on this target")
     for name in meta.get("files", []):
         b.delete(key(addr, name))
+    b.delete(text_key(addr))  # what it says goes too: an unpublished artefact isn't found by its content
     at = now()
-    meta.update({"current": None, "files": [], "updated": at, "unpublished": True})
+    meta.update({"current": None, "files": [], "updated": at, "unpublished": True, "text": None})
     write_node(b, addr, meta)
     update_parents(b, addr, {"kind": "artefact", "title": meta.get("title", aid), "updated": at,
-                             "current": None, "unpublished": True})
+                             "current": None, "unpublished": True, "text": None})
     repo.append_log({"id": aid, "action": "unpublish", "target": tname, "address": addr, "at": at,
                      "by": os.environ.get("SDLC_AGENT", "cli")})
     return {"id": aid, "action": "unpublished", "kept_versions": len(meta["versions"])}
+
+
+def delete(repo: Repo, aid: str, target: str | None = None, dry_run: bool = False) -> dict:
+    """Delete an artefact: take it off the site (as unpublish), mark its record deleted so the viewer shows it in
+    its Deleted area (its versions kept, and its registry entry, for `restore`), and take it out of the registry.
+    Its files in git are left as they are."""
+    cfg, art, tname, tcfg, _src, addr = resolve(repo, aid, target)
+    b = backend(tcfg)
+    meta = read_json(b, node_key(addr))
+    plan = {"id": aid, "address": addr, "registry": "entry removed", "site": "unpublished" if meta and not
+            meta.get("unpublished") else ("already unpublished" if meta else "never published"),
+            "files_in_git": f"left as they are ({art.get('source', f'artefacts/{aid}')}); `git rm` them if wanted"}
+    if dry_run:
+        return {**plan, "action": "would-delete"}
+    at = now()
+    if meta:
+        for name in meta.get("files", []):
+            b.delete(key(addr, name))
+        b.delete(text_key(addr))
+        meta.update({"current": None, "files": [], "updated": at, "unpublished": True, "text": None,
+                     "deleted": at, "entry": art})
+        write_node(b, addr, meta)
+        update_parents(b, addr, {"kind": "artefact", "title": meta.get("title", aid), "updated": at, "current": None,
+                                 "unpublished": True, "text": None, "deleted": at})
+    del cfg["artefacts"][aid]
+    save_yaml(repo.config_path, cfg)
+    repo.append_log({"id": aid, "action": "delete", "target": tname, "address": addr, "at": at,
+                     "by": os.environ.get("SDLC_AGENT", "cli")})
+    return {**plan, "action": "deleted", "kept_versions": len((meta or {}).get("versions", [])),
+            "next": "commit artefacts.yaml and the publish log; `restore <id>` brings it back"}
+
+
+def restore(repo: Repo, ref: str, target: str | None = None) -> dict:
+    """Bring back a deleted artefact: its registry entry, as it was, and its record off the Deleted list. It comes
+    back unpublished: `publish <id>` puts it online again. `ref` is its id (as the log knows it) or its address."""
+    cfg = repo.config()
+    tname, tcfg = target_for(cfg, target)
+    addr = ref if "/" in ref else next((e["address"] for e in reversed(repo.log())
+                                         if e.get("id") == ref and e.get("action") == "delete"), None)
+    if not addr:
+        raise Fail(f"no deleted artefact {ref!r} in this repo's log — give its address (group/project/…/id)")
+    b = backend(tcfg)
+    meta = read_json(b, node_key(addr))
+    if not meta or not meta.get("deleted"):
+        raise Fail(f"{addr} is not deleted on {tname}")
+    entry = meta.get("entry") or {"title": meta.get("title"), "source": meta.get("location"), "kind": meta.get("artefact_kind")}
+    aid = addr.rsplit("/", 1)[-1] if "/" in ref else ref
+    if aid in cfg["artefacts"]:
+        raise Fail(f"{aid} is registered again already; give the deleted one another id by hand, or leave it")
+    if not repo.committed(entry.get("source") or ""):
+        moved = follow_renames(repo, entry.get("source") or "")
+        if not moved or not repo.committed(moved):
+            raise Fail(f"{aid}: its files ({entry.get('source')}) are no longer in git — restore them first "
+                       f"(git checkout <commit> -- {entry.get('source')}), commit, then restore")
+        entry["source"] = moved
+    cfg["artefacts"][aid] = entry
+    save_yaml(repo.config_path, cfg)
+    at = now()
+    meta.pop("entry", None)
+    meta.update({"deleted": None, "updated": at})
+    write_node(b, addr, meta)
+    update_parents(b, addr, {"kind": "artefact", "title": meta.get("title", aid), "updated": at, "deleted": None})
+    repo.append_log({"id": aid, "action": "restore", "target": tname, "address": addr, "at": at,
+                     "by": os.environ.get("SDLC_AGENT", "cli")})
+    return {"id": aid, "action": "restored", "address": addr, "state": "unpublished",
+            "next": "commit artefacts.yaml and the publish log; `publish <id>` puts it online again"}
 
 
 def url_for(tcfg: dict, addr: str, viewer: bool = False) -> str:
@@ -3059,7 +3190,7 @@ def status(repo: Repo, tag_filter: list[str] | None = None) -> list[dict]:
             row["state"], commit, digest = "uncommitted", None, None
             row["problem"] = str(exc).splitlines()[0]
         e = last.get(aid)
-        if not e or e.get("action") == "unpublish":
+        if not e or e.get("action") in ("unpublish", "restore"):
             row["published"] = "never" if not e else "unpublished"
         elif digest and e.get("content_sha256") == digest:
             row["published"] = f"current ({e['commit']})"
@@ -3829,6 +3960,14 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("serve", help="serve a dir target over http so its viewer works (local trials)")
     s.add_argument("--target")
     s.add_argument("--port", type=int)
+    s = sub.add_parser("delete", help="take an artefact off the site and out of the registry; it shows in the "
+                       "viewer's Deleted area, versions kept, until `restore` (files in git are left alone)")
+    s.add_argument("id")
+    s.add_argument("--target")
+    s.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("restore", help="bring a deleted artefact back into the registry (unpublished)")
+    s.add_argument("ref", help="its id, or its address")
+    s.add_argument("--target")
     for name in ("publish", "versions", "unpublish", "open"):
         s = sub.add_parser(name)
         s.add_argument("id", nargs="?" if name in ("open", "publish") else None)
@@ -3838,6 +3977,8 @@ def main(argv: list[str] | None = None) -> int:
             s.add_argument("--all", action="store_true", help="every artefact, one at a time")
             s.add_argument("--changed", action="store_true", help="only those changed or moved since their last publish")
             s.add_argument("--tag", action="append", help="with --all/--changed: only artefacts with this tag")
+            s.add_argument("--include-new", action="store_true",
+                           help="with --changed: also those never published (left out otherwise)")
             s.add_argument("--preview", action="store_true",
                            help="with --dry-run: build into a temp folder and serve it on localhost (nothing published)")
             s.add_argument("--port", type=int, help="the preview's port (default: a free one)")
@@ -3959,7 +4100,7 @@ def dispatch(a):
         if a.all or a.changed:
             if a.id:
                 raise Fail("give an id, or --all / --changed, not both")
-            return publish_many(repo, a.changed, a.target, a.dry_run, a.tag)
+            return publish_many(repo, a.changed, a.target, a.dry_run, a.tag, a.include_new)
         if not a.id:
             raise Fail("publish which? give an id, or --all / --changed")
         return publish(repo, a.id, a.target, a.dry_run)
@@ -3980,6 +4121,10 @@ def dispatch(a):
         return rollback(repo, a.id, a.commit, a.target)
     if a.cmd == "unpublish":
         return unpublish(repo, a.id, a.target)
+    if a.cmd == "delete":
+        return delete(repo, a.id, a.target, a.dry_run)
+    if a.cmd == "restore":
+        return restore(repo, a.ref, a.target)
     if a.cmd == "serve":
         return serve(a.target, a.port)
     if a.cmd == "open":
