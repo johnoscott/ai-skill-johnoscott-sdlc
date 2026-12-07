@@ -687,6 +687,20 @@
       if (look) want.push({ kind: "look", key: look });
       let keep = 0;
       while (keep < layers.length && keep < want.length && layers[keep].kind === want[keep].kind && layers[keep].key === want[keep].key) keep++;
+      // Quick Look stepping to another item: swap the panel's contents in place, so it doesn't close and reopen
+      const last = layers[layers.length - 1];
+      if (last && last.kind === "look" && keep === layers.length - 1 && want.length === layers.length && want[keep].kind === "look") {
+        const fresh = lookNode(look), pop = last.node.querySelector(".popup");
+        if (fresh && pop) {
+          const was = pop.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
+          const np = fresh.querySelector(".popup");
+          pop.replaceChildren(...np.childNodes);
+          pop.setAttribute("aria-label", np.getAttribute("aria-label"));
+          last.node.step = fresh.step; last.key = want[keep].key; keep++;
+          const again = was && [...pop.querySelectorAll("[aria-label]")].find((n) => n.getAttribute("aria-label") === was);
+          if (again) again.focus();
+        }
+      }
       let refocus = null;
       while (layers.length > keep) { const l = layers.pop(); l.node.remove(); refocus = (l.kind === "look" && lookFocus(l.key)) || l.back; }
       for (const w of want.slice(keep)) {
