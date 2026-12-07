@@ -294,6 +294,13 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     Home and the side bar's Starred section. They're kept in the browser (localStorage), not the bucket.
   - A **size slider** in the breadcrumb bar sets the thumbnail size of Home, Cards, List and the
     Carousel's strip, each remembered separately; the Timeline has its own.
+  - **Thumbnail controls**, by the width a thumbnail is drawn: a small one (under 112px: the List, Home, the
+    Carousel's strip, the Timeline's cards at their default sizes) shows a larger copy with its title after 0.3 s of
+    hover; a medium or large one (Cards; the List or Home with the slider up) has a **Quick Look** button (an eye,
+    labelled from 240px). Quick Look shows the artefact live over three quarters of the window, the view dimmed
+    behind it; ← → (or ↑ ↓) step through the items as the view shows them (its sort, grouping and filters), and the
+    view picks each one. **Space** opens it on the focused item, or the one picked in the tree, and closes it, as in
+    Finder. No hover copies on touch screens, where the button is always shown.
   - The side bar has the search, Starred, a **folder tree** with counts, and the tags. Choosing a folder shows only
     what is inside it, in every view (in the address as `?in=`). A folder with its own page (a feature or
     project) also links there (↗). A folder's chevron opens and closes it; its name chooses and opens it, and closes it only when it is
@@ -369,7 +376,8 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   - **Popups are history.** The grid and the preview are in the address (`?group=2026-11-03`,
     `&open=<path>`), each a step in the browser's history. So **Back** or **Esc** closes only the top one:
     the preview returns to its grid, and the grid to the timeline. Forward reopens them, and a link with them opens
-    them. A click outside the grid closes it too. Esc then leaves full screen.
+    them. A click outside the grid closes it too. Esc then leaves full screen. Quick Look is one too (`?look=<path>`):
+    Back closes it, Forward reopens it, and closing puts the focus on the item last shown.
   - **Layout.** It uses the whole page: the heading shrinks to one line, and the timeline fills the
     window's width and the rest of its height. The controls' help is in the ⓘ tooltip. Horizontal, vertical or
     **isometric** (the toggle; remembered; `?dir=h|v|iso`), and a full-screen button.

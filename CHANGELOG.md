@@ -2,6 +2,13 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 017 Thumbnail controls: hover to enlarge, and Quick Look — 2026-12-07
+
+- Small thumbnails (List, Home, the Carousel strip, Timeline cards) show a larger copy with their title after a short hover.
+- Larger thumbnails (Cards; List and Home with the size turned up) have a Quick Look button: the artefact live over three quarters of the window, stepping with ← → / ↑ ↓ through the list as the view shows it, without flashing.
+- Space opens and closes Quick Look on the focused or picked item, as in Finder; it's in the address (`?look=`) and the browser history.
+- On touch screens, no hover copies, and the button is always shown.
+
 ## 013 The artefact page in the VS Code look, and artefacts in the file tree — 2026-12-07
 
 - An artefact's own page: a top bar with Back (to the view you came from) and the breadcrumbs, the status bar, VS Code headings, table and buttons.
