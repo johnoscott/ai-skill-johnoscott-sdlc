@@ -99,7 +99,7 @@ in the child, under its own project name.
 | `describe <id> "text"` | A description: commentary shown with the artefact and searchable. |
 | `created <id> <date>` | Sets when it was created: where the timeline places it. |
 | `share <id>` | A signed, expiring link for someone without an account. |
-| `search "<words>" [--published]` | Finds artefacts by what they say: this repo's, or everything published. |
+| `search "<words>" [--published]` | Finds artefacts by what they say: this repo's, or everything published. Takes the viewer's syntax (`name:`, `tag:`, `kind:pdf`, `after:2026-01-31`, `"a phrase"`, `-word`…). |
 
 A content change makes a new version. A change of tags, description, place or date updates the
 record without one.

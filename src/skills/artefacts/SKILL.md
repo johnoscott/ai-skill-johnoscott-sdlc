@@ -356,8 +356,13 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   them as `would-index`, and `publish --all` (or `--changed`) fills it in without a new version.
   - **For an agent:** `SCRIPT search "<words>" [--json]` searches this repo's artefacts as committed (no network);
     `--published [--target T]` searches everything published to the target, every project, from the kept texts.
-    Every word must match; results are ranked (title first, then how often the words occur), each with its id or
-    address, title, URL and a snippet. Reach for it before reading artefacts one by one.
+    It takes the viewer's syntax: a plain word matches the details or the text; `name:`, `tag:` (or `#x`),
+    `folder:`, `kind:` (md, html, pdf), `text:` (content only), `desc:`, `file:`, `feature:`, `commit:`,
+    `is:unpublished` (with `--published`), `after:`/`before:` (created, `YYYY-MM-DD`) search one field; `"a phrase"`;
+    `-word` or `-tag:x` leaves out what matches. `is:starred` is ignored with a warning (stars belong to the viewer's
+    signed-in person). Every term must hold; results are ranked (title first, then how often the words occur), each
+    with its id or address, title, URL and a snippet. Reach for it before reading artefacts one by one, e.g.
+    `SCRIPT --json search 'kind:pdf after:2026-11-01 billing'`.
 - **Created dates.** Each artefact keeps when it was created as `created:` in `artefacts.yaml`.
   - `adopt` sets it from git: the author date of the commit that first added its files, followed through
     renames and archive moves. `new` sets it to now. `publish` fills it in if it's missing.

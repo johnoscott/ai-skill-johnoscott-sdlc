@@ -2372,29 +2372,106 @@ def _snippet(text: str, words: list[str], width: int = 180) -> str:
     return ("…" if a else "") + " ".join(text[a:z].split()) + ("…" if z < len(text) else "")
 
 
-def _rank(words: list[str], title: str, details: str, tags: list[str], text: str) -> int | None:
-    """None unless every word matches (a #tag word its tags; any other word the details or the text); else a score:
-    title matches first, then how often the words occur in the text."""
-    score, low_title, low_det, low_text = 0, title.lower(), details.lower(), text.lower()
-    for w in words:
-        m = re.match(r"^(?:#|tag:)(.+)$", w)
-        if m:
-            if m.group(1) not in tags:
-                return None
-            continue
-        if w not in low_det and w not in low_text:
+# The search syntax, the viewer's (Gmail's): a word is searched for anywhere (details and what it says); "field:value"
+# one field; "two words" a phrase; -word leaves out what matches; #name is tag:name. An unknown "x:" is just a word.
+SEARCH_OPS = {"name": "name", "title": "name", "tag": "tag", "folder": "folder", "in": "folder", "kind": "kind",
+              "type": "kind", "text": "text", "content": "text", "desc": "desc", "description": "desc", "file": "file",
+              "feature": "feature", "commit": "commit", "is": "is", "after": "after", "before": "before"}
+KIND_LABELS = {"md": "markdown", "html": "html page", "pdf": "pdf"}
+
+
+def search_terms(query: str) -> list[dict]:
+    out = []
+    for m in re.finditer(r'(-)?(?:([a-z]+):)?(?:"([^"]*)"?|(\S+))', query, re.I):
+        op = m.group(2).lower() if m.group(2) else None
+        val = (m.group(3) if m.group(3) is not None else m.group(4) or "").lower()
+        if op and op not in SEARCH_OPS:
+            val, op = f"{op}:{val}", None
+        elif op:
+            op = SEARCH_OPS[op]
+        if not op and re.fullmatch(r"[a-z]+:", val) and val[:-1] in SEARCH_OPS:
+            continue  # "name:" with nothing after it
+        if not op and len(val) > 1 and val.startswith("#"):
+            op, val = "tag", val[1:]
+        if val:
+            out.append({"neg": bool(m.group(1)), "op": op, "val": val})
+    return out
+
+
+def _term_hits(t: dict, r: dict) -> bool:
+    op, v = t["op"], t["val"]
+    low = lambda *xs: " ".join(str(x) for x in xs if x).lower()  # noqa: E731
+    if op == "tag":
+        return v in [x.lower() for x in r["tags"]]
+    if op == "text":
+        return v in r["low_text"]
+    if op == "name":
+        return v in low(r["title"], r["name"])
+    if op == "folder":
+        return v in low(r["folder"], r["location"])
+    if op == "kind":
+        return v in low(KIND_LABELS.get(r["kind"] or "", ""), r["kind"])
+    if op == "desc":
+        return v in low(r["description"])
+    if op == "file":
+        return v in low(r["location"])
+    if op == "feature":
+        f = str(r["feature"] or "")
+        if v.isdigit() and re.match(r"\d+", f):
+            return int(re.match(r"\d+", f).group()) == int(v)
+        return bool(f) and v in f.lower()
+    if op == "commit":
+        return low(r["commit"]).startswith(v)
+    if op == "is":
+        return {"unpublished": bool(r["unpublished"]), "published": not r["unpublished"]}.get(v, False)
+    if op in ("after", "before"):
+        day, want = (r["created"] or "")[:10], v.replace("/", "-")
+        return bool(day) and (day >= want if op == "after" else day < want)
+    return v in r["low_details"] or v in r["low_text"]
+
+
+def _rank(terms: list[dict], r: dict) -> int | None:
+    """None unless every term holds (a -term must not); else a score: title matches first, then the details, then
+    how often the words occur in the text."""
+    score = 0
+    for t in terms:
+        hit = _term_hits(t, r)
+        if hit == t["neg"]:
             return None
-        score += (100 if w in low_title else 0) + (10 if w in low_det else 0) + min(low_text.count(w), 50)
+        if not t["neg"] and t["op"] in (None, "name", "text"):
+            v = t["val"]
+            score += (100 if v in r["title"].lower() else 0) + (10 if v in r["low_details"] else 0) + min(r["low_text"].count(v), 50)
+        elif not t["neg"]:
+            score += 10
     return score
 
 
+def _record(name, title, location, kind, description, tags, feature, commit, unpublished, created, text) -> dict:
+    folder = location.rsplit("/", 1)[0] if location and "/" in location else ""
+    details = " ".join(str(x) for x in [title, name, location, folder, feature and f"feature {feature}", commit, kind,
+                                         description, *tags] if x)
+    return {"name": name, "title": title, "location": location, "folder": folder, "kind": kind, "description": description,
+            "tags": tags, "feature": feature, "commit": commit, "unpublished": unpublished, "created": created,
+            "text": text, "low_text": text.lower(), "low_details": details.lower()}
+
+
 def search(repo: Repo, query: str, published: bool = False, target: str | None = None, limit: int = 20) -> dict:
-    """Find artefacts by what they say (and their details), for an agent. By default this repo's registered
-    artefacts as committed (the text a publish indexes), with no network; `published`: everything published to
-    the target, every project, from the texts kept in the bucket."""
-    words = [w for w in query.lower().split() if w]
-    if not words:
-        raise Fail("search for what? give some words (a #tag word matches tags only)")
+    """Find artefacts by what they say and their details, for an agent, with the viewer's syntax (name:, tag:,
+    folder:, kind:, text:, desc:, file:, feature:, commit:, is:, after:, before:, "phrases", -exclude). By default
+    this repo's registered artefacts as committed (the text a publish indexes), with no network; `published`:
+    everything published to the target, every project, from the texts kept in the bucket."""
+    terms = search_terms(query)
+    if not terms:
+        raise Fail('search for what? give some words, or fields such as name:plan, tag:x, kind:pdf, after:2026-01-31')
+    warnings = []
+    if any(t["op"] == "is" and t["val"] == "starred" for t in terms):
+        warnings.append("is:starred is ignored here: stars belong to the person signed in to the viewer")
+        terms = [t for t in terms if not (t["op"] == "is" and t["val"] == "starred")]
+    bad = [t["val"] for t in terms if t["op"] in ("after", "before") and not re.fullmatch(r"\d{4}[-/]\d{2}[-/]\d{2}", t["val"])]
+    if bad:
+        raise Fail(f"after: and before: take a date, YYYY-MM-DD (got {', '.join(bad)})")
+    want_unpub = any(t["op"] == "is" and t["val"] == "unpublished" and not t["neg"] for t in terms)
+    words = [t["val"] for t in terms if not t["neg"] and t["op"] in (None, "text")]
     cfg = repo.config() if not published else None
     try:
         tname, tcfg = target_for(cfg, target)
@@ -2407,16 +2484,19 @@ def search(repo: Repo, query: str, published: bool = False, target: str | None =
         for aid, art in cfg["artefacts"].items():
             try:
                 src = repo.root / locate(repo, aid, art)
-                files, _c, kind, _m, _w = version_files(repo, aid, art, src, cfg, tcfg)
+                files, commit, kind, _m, _w = version_files(repo, aid, art, src, cfg, tcfg)
             except Fail:
                 continue  # not committed (or gone): nothing a publish would index
-            title, tags = art.get("title") or aid, tags_of(art)
-            details = " ".join([aid, title, src.relative_to(repo.root).as_posix(), describe_of(art), kind, *tags])
+            location = src.relative_to(repo.root).as_posix()
+            feat = (feature_of(location) or {}).get("token") or art.get("feature")
+            created = art.get("created") or (created_of(repo, art, location) if any(t["op"] in ("after", "before") for t in terms) else None)
             text = text_of(files)
-            score = _rank(words, title, details, tags, text)
+            r = _record(aid, art.get("title") or aid, location, kind, describe_of(art), tags_of(art), feat, commit,
+                        bool(art.get("unpublished")), created, text)
+            score = _rank(terms, r)
             if score is not None:
                 addr = address_of(repo, cfg, art, aid, tcfg) if tcfg else None
-                hits.append({"id": aid, "title": title, "address": addr, "score": score,
+                hits.append({"id": aid, "title": r["title"], "address": addr, "score": score, "source": location,
                              "url": url_for(tcfg, addr) if addr else None, "snippet": _snippet(text, words)})
     else:
         b = backend(tcfg)
@@ -2429,26 +2509,28 @@ def search(repo: Repo, query: str, published: bool = False, target: str | None =
                 sub = key(path, name)
                 if ch.get("kind") == "node":
                     todo.append(sub)
-                elif not ch.get("unpublished"):
+                elif want_unpub or not ch.get("unpublished"):
                     found.append((sub, ch))
         from concurrent.futures import ThreadPoolExecutor
 
         def one(item):
             addr, ch = item
-            raw = b.get(ch["text"]) if ch.get("text") else None
+            raw = b.get(ch["text"]) if ch.get("text") and not ch.get("unpublished") else None
             return addr, ch, (raw or b"").decode("utf-8", "replace")
         with ThreadPoolExecutor(8) as pool:
             for addr, ch, text in pool.map(one, found):
-                tags = ch.get("tags") or []
-                title = ch.get("title") or addr.rsplit("/", 1)[-1]
-                details = " ".join([addr, title, ch.get("location") or "", ch.get("description") or "", ch.get("type") or "", *tags])
-                score = _rank(words, title, details, tags, text)
+                name = addr.rsplit("/", 1)[-1]
+                r = _record(name, ch.get("title") or name, ch.get("location") or ch.get("source") or "", ch.get("type"),
+                            ch.get("description") or "", ch.get("tags") or [], ch.get("feature"), ch.get("current"),
+                            bool(ch.get("unpublished")), ch.get("created") or ch.get("made") or ch.get("updated"), text)
+                r["low_details"] = (r["low_details"] + " " + addr.lower())
+                score = _rank(terms, r)
                 if score is not None:
-                    hits.append({"address": addr, "title": title, "score": score, "url": url_for(tcfg, addr),
-                                 "snippet": _snippet(text, words)})
+                    hits.append({"address": addr, "title": r["title"], "score": score, "url": url_for(tcfg, addr),
+                                 **({"unpublished": True} if r["unpublished"] else {}), "snippet": _snippet(text, words)})
     hits.sort(key=lambda h: (-h["score"], h["title"].lower()))
     return {"query": query, "where": f"published to {tname}" if published else "this repo, as committed",
-            "found": len(hits), "results": hits[:limit]}
+            "found": len(hits), "results": hits[:limit], **({"warnings": warnings} if warnings else {})}
 
 
 def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_run: bool = False,
@@ -3791,7 +3873,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--force", action="store_true", help="replace the target's viewer even if it was built later")
     s = sub.add_parser("search", help="find artefacts by what they say (and their details): this repo, or --published")
-    s.add_argument("query", help='the words; every one must match; "#tag" matches tags only')
+    s.add_argument("query", help='the words, every one must match; as in the viewer, name:, tag: (#x), folder:, kind:, '
+                   'text:, desc:, file:, feature:, commit:, is:unpublished, after:/before: YYYY-MM-DD, "a phrase", -leave-out')
     s.add_argument("--published", action="store_true", help="search everything published to the target, every project")
     s.add_argument("--target")
     s.add_argument("--limit", type=int, default=20)
