@@ -1,6 +1,6 @@
 ---
 name: artefacts
-description: Publish and share pages, documents and PDFs from files under source control to the user's own storage (e.g. a Cloudflare R2 bucket, private behind signed links), with every version kept and browsable. Use when the user invokes {%cmd artefacts%}, or asks to publish, share, version or roll back a page, document, report or PDF — instead of the agent vendor's own publishing service.
+description: Publish and share pages, documents and PDFs from files under source control to the user's own storage (e.g. a Cloudflare R2 bucket, private behind signed links), with every version kept and browsable. Use when the user invokes {%cmd artefacts%}, or asks to publish, share, version or roll back a page, document, report or PDF — instead of the agent vendor's own publishing service. Also use it for any question or change about this repo's artefacts, such as what artefacts there are and where they would be published, previewing one locally before publishing, finding one by what it says, tagging, moving, unpublishing, deleting or restoring one.
 display_name: Artefacts
 short_description: Publish committed files to your own storage, every version kept
 default_prompt: Use {%cmd artefacts%} to publish this repo's artefacts to my own storage.
@@ -13,6 +13,7 @@ Publish **artefacts** from this repo to storage the user owns. Usage: `{%cmd art
 `{%cmd artefacts%} check [id|path]`, `{%cmd artefacts%} vendor <page>`, `{%cmd artefacts%} tag <id> <tag>…`,
 `{%cmd artefacts%} publish <id>|--all|--changed`, `{%cmd artefacts%} urls`,
 `{%cmd artefacts%} versions <id>`, `{%cmd artefacts%} rollback <id> <commit>`, `{%cmd artefacts%} unpublish <id>`,
+`{%cmd artefacts%} delete <id>`, `{%cmd artefacts%} restore <id>`,
 `{%cmd artefacts%} open [id]`, `{%cmd artefacts%} signin`, `{%cmd artefacts%} share <id> [--ttl 7d]`, `{%cmd artefacts%} link`, `{%cmd artefacts%} serve` (local targets), `{%cmd artefacts%} search "<words>"`.
 
 **The rule.** An artefact is a file or folder under `artefacts/` (at the ledger root: the workspace
@@ -34,6 +35,25 @@ and the publish log is committed in the child.
 `uv run <this skill's folder>/scripts/artefacts.py <command>` from the repo, and add `--json` when you need to
 read the result. Below, `SCRIPT` stands for that command. Never write to the bucket, the viewer
 pages or `artefacts/publish-log.jsonl` any other way.
+
+**Never edit `artefacts/artefacts.yaml` or the publish log by hand.** Every change has a command:
+
+| The user wants | Do |
+|---|---|
+| to know what artefacts there are, and where they go | `SCRIPT status` (and `SCRIPT --json setup status` for the target) |
+| a new page or document | `SCRIPT new <id> [--kind md\|html\|pdf] [--template …]`, write it, commit, `publish <id>` |
+| an existing committed file or folder published as it is (a PDF, a page, Markdown, anywhere in the repo) | `SCRIPT adopt <path>`, commit, `publish <id>` |
+| to see it before publishing | commit, then `SCRIPT publish <id> --dry-run --preview` (or `--all`): never a home-made server |
+| a tag or a description | `SCRIPT tag` / `SCRIPT describe`, commit, `publish <id>` (no new version) |
+| it moved | `git mv` and commit: the next publish follows it (same address, no new version) |
+| it off the site, kept registered | `SCRIPT unpublish <id>` |
+| it gone | `SCRIPT delete <id>` (`--dry-run` first; run it when the user asked to delete that artefact, else ask): off the site and out of the registry, into the viewer's Deleted area, versions kept; its files in git stay (ask before `git rm`). `SCRIPT restore <id>` undoes it |
+| to find one | `SCRIPT search '<words or fields>'` (below) |
+
+**Batches need a dry run and a yes.** Before `publish --all` or `publish --changed`, run it with `--dry-run`,
+show the list, and publish only after the user says yes, unless they asked for exactly that batch in so many
+words ("publish everything that changed"). `--changed` leaves alone artefacts never published (registered only
+for a preview, say); `--include-new` adds them.
 
 ## 0. Setup, the first time (and whenever something is missing)
 
@@ -134,7 +154,14 @@ in headless Chrome, 1200×800, in light mode with reduced motion, and keeps that
 - A slideshow's thumbnail is its first slide, or the `<figure data-thumbnail>`.
 - `<meta name="artefact:thumbnail" content="poster.png">` uses an image in the artefact instead.
 
-### Pages that already live in feature folders: adopt
+### Files that already exist: adopt
+
+**Anywhere in the repo:** `SCRIPT --json adopt <path…>` registers a committed page, Markdown file, PDF, or a
+folder of them, **where it is** (`source:` its path, the kind from its extension, the title from its `<title>`
+or first `#` heading, else its name; the id from its file or folder name). Commit `artefacts.yaml`, then
+publish it. Paths in feature folders are handled as below.
+
+**In feature folders:**
 
 A page (or a set of pages) written inside a feature folder, `changes/NNN-*/`, is published **where it
 lives**, never copied: `SCRIPT --json adopt <path…>`, or `--from-index <file listing paths>`, or
@@ -250,7 +277,7 @@ artefacts are left alone. `--tag <tag>` limits a batch to artefacts with that ta
 Each row's `action`:
 - **On a real run:** `published` (a new version), `moved` (same content, new folder: no version),
   `retagged` (only its tags changed: no version), `unchanged`, `failed` (with the `error`; a page that
-  isn't self-contained fails here), or `skipped (unpublished)`.
+  isn't self-contained fails here), `skipped (unpublished)`, or (with `--changed`) `skipped (never published …)`.
 - **On a dry run:** `would-publish`, `would-move`, `would-retag`, `would-redate` (only its created or
   made date differs from the record: no version), `unchanged`, or `blocked` (not self-contained, with its
   `errors`). The totals under `to_publish` leave out the blocked ones.
@@ -265,14 +292,25 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   published it, and the URL of each. It reads the bucket, not git, so it shows exactly what readers
   can reach.
 - `SCRIPT rollback <id> <commit>` makes an older version current again. Nothing is deleted.
-- `SCRIPT unpublish <id>` removes the current copy only. **Every version stays in the bucket** (locked,
-  when retention is on). Say this when the user asks to "delete" something: deleting versions means
-  removing the lock rule in the Cloudflare dashboard first, on purpose.
+- Publishing again after `unpublish` or `restore`, with content an earlier version already holds, makes that
+  version current again (`republished`, `same_as` its commit; dry run `would-republish`): no copy of it.
+- `SCRIPT unpublish <id>` removes the current copy (and its indexed text) only. **Every version stays in the
+  bucket** (locked, when retention is on). It stays registered, shown as unpublished.
+- `SCRIPT delete <id>` (try `--dry-run` first) unpublishes it, takes it out of `artefacts.yaml` and marks its
+  record deleted: the viewer shows it struck through where it was (or hides it there: the eye in the side bar's
+  Deleted section) and lists it in the **Deleted** area. Its versions stay, and its registry entry is kept in
+  the record, so `SCRIPT restore <id>` (or its address) brings it back, unpublished, into the registry. Its
+  files in git are left alone: ask before removing them. Commit the registry and the log after either.
+- Deleting versions themselves means removing the lock rule in the Cloudflare dashboard first, on purpose: say
+  so when the user asks to delete "everything".
 
 ## 4. Status, links, viewer
 
 - `SCRIPT status`: each artefact, whether its source is committed, and whether the published version is
-  current, behind or never published. Offer to publish the ones that are behind.
+  current, behind or never published. Offer to publish the ones that are behind. This is the answer to "what
+  artefacts are there?": not reading the YAML.
+- **A folder target** (a local trial) has no web address: `urls` gives folder paths. To show it in a browser,
+  run `SCRIPT serve` in the background and give its `http://localhost:…/_/` address.
 - `SCRIPT link` recreates feature symlinks (e.g. after `{%cmd ship%}` archived a feature folder).
 - `SCRIPT --json urls`: every artefact's URL and viewer, `by_id` and `by_source` (each repo path, every page
   of a folder artefact included), so a repo's own index can link to the published pages.
@@ -356,8 +394,13 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   them as `would-index`, and `publish --all` (or `--changed`) fills it in without a new version.
   - **For an agent:** `SCRIPT search "<words>" [--json]` searches this repo's artefacts as committed (no network);
     `--published [--target T]` searches everything published to the target, every project, from the kept texts.
-    Every word must match; results are ranked (title first, then how often the words occur), each with its id or
-    address, title, URL and a snippet. Reach for it before reading artefacts one by one.
+    It takes the viewer's syntax: a plain word matches the details or the text; `name:`, `tag:` (or `#x`),
+    `folder:`, `kind:` (md, html, pdf), `text:` (content only), `desc:`, `file:`, `feature:`, `commit:`,
+    `is:unpublished` or `is:deleted` (with `--published`), `after:`/`before:` (created, `YYYY-MM-DD`) search one field; `"a phrase"`;
+    `-word` or `-tag:x` leaves out what matches. `is:starred` is ignored with a warning (stars belong to the viewer's
+    signed-in person). Every term must hold; results are ranked (title first, then how often the words occur), each
+    with its id or address, title, URL and a snippet. Reach for it before reading artefacts one by one, e.g.
+    `SCRIPT --json search 'kind:pdf after:2026-11-01 billing'`.
 - **Created dates.** Each artefact keeps when it was created as `created:` in `artefacts.yaml`.
   - `adopt` sets it from git: the author date of the commit that first added its files, followed through
     renames and archive moves. `new` sets it to now. `publish` fills it in if it's missing.

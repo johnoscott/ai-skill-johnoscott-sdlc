@@ -190,9 +190,9 @@ def test_batch_carries_on_past_a_failure_and_exits_non_zero(deck):
     art.adopt(r, [], None, True, False)
     commit(r.root, "adopt")
     write(r.root, "changes/700-SHARING/700.90-SAMPLE.html", "<h1>edited, not committed</h1>")
-    out = art.publish_many(fresh(r), changed_only=True)
+    out = art.publish_many(fresh(r), changed_only=True, include_new=True)
     assert out["failed"] == 1 and out["ok"] is False and out["counts"]["published"] == 3
-    assert art.main(["-C", str(r.root), "--json", "publish", "--changed"]) == 1
+    assert art.main(["-C", str(r.root), "--json", "publish", "--changed", "--include-new"]) == 1
     assert art.main(["-C", str(r.root), "--json", "publish", "--changed", "x"]) == 1
 
 
@@ -583,7 +583,7 @@ def test_tags_are_kept_shown_filtered_and_change_no_version(deck):
     assert [row["id"] for row in art.status(fresh(r), ["wizard"])] == ["i531-pages"]
     assert list(art.urls(fresh(r), None, ["wizard"])["by_id"]) == ["i531-pages"]
     commit(r.root, "tags")
-    first = art.publish_many(fresh(r), changed_only=True)
+    first = art.publish_many(fresh(r), changed_only=True, include_new=True)
     assert first["failed"] == 0
     addr = "acme/widget-app/i531-pages"
     meta = json.loads((bucket / addr / "_/index.json").read_text())
@@ -765,7 +765,7 @@ def test_records_carry_when_each_version_was_made(deck):
     r, bucket = deck
     art.adopt(r, [], None, True, False)
     commit(r.root, "adopt")
-    art.publish_many(fresh(r), changed_only=True)
+    art.publish_many(fresh(r), changed_only=True, include_new=True)
     addr = "acme/widget-app/i531-pages"
     meta = json.loads((bucket / addr / "_/index.json").read_text())
     want = git(r.root, "show", "-s", "--format=%aI", meta["current"])
@@ -794,7 +794,7 @@ def test_created_is_stored_for_each_artefact(deck):
     shown = art.created(fresh(r), "i531-pages")
     assert shown["created"] == "2025-03-01T09:30:00Z" and shown["stored"] and shown["from_git"] == first
     commit(r.root, "adopt")
-    art.publish_many(fresh(r), changed_only=True)
+    art.publish_many(fresh(r), changed_only=True, include_new=True)
     addr = "acme/widget-app/i531-pages"
     meta = json.loads((bucket / addr / "_/index.json").read_text())
     assert meta["created"] == "2025-03-01T09:30:00Z"
@@ -807,7 +807,7 @@ def test_created_is_stored_for_each_artefact(deck):
     assert len(json.loads((bucket / addr / "_/index.json").read_text())["versions"]) == 1
 
 
-def test_publish_fills_in_a_missing_created(deck):
+def test_publish_works_out_a_missing_created_without_touching_the_registry(deck):
     r, bucket = deck
     art.adopt(r, [], None, True, False)
     cfg = r.config()
@@ -816,8 +816,11 @@ def test_publish_fills_in_a_missing_created(deck):
     commit(r.root, "adopt")
     art.publish(fresh(r), "i531-pages", dry_run=True)
     assert "created" not in fresh(r).config()["artefacts"]["i531-pages"]  # a dry run writes nothing
+    before = r.config_path.read_text()
     art.publish(fresh(r), "i531-pages")
-    assert fresh(r).config()["artefacts"]["i531-pages"]["created"]
+    # 019: publish works the date out from git for the record, and leaves the registry as it was (no dirty tree)
+    assert r.config_path.read_text() == before
+    assert json.loads((bucket / "acme/widget-app/i531-pages/_/index.json").read_text())["created"]
 
 
 def test_viewer_updates_the_viewer_pages_only(deck):
@@ -837,7 +840,7 @@ def test_dry_run_reports_a_created_date_change(deck):
     commit(r.root, "adopt")
     art.publish(fresh(r), "i531-pages")
     assert art.publish(fresh(r), "i531-pages", dry_run=True)["action"] == "unchanged"
-    assert {x["action"] for x in art.publish_many(fresh(r), True, dry_run=True)["artefacts"]} <= {"unchanged", "would-publish"}
+    assert {x["action"] for x in art.publish_many(fresh(r), True, dry_run=True)["artefacts"]} <= {"unchanged", "would-publish", art.NEVER_PUBLISHED}
     cfg = r.config()
     cfg["artefacts"]["i531-pages"]["created"] = "2020-01-02T00:00:00Z"
     art.save_yaml(r.config_path, cfg)

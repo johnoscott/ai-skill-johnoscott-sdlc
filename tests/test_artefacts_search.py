@@ -91,3 +91,44 @@ def test_search_finds_artefacts_by_what_they_say(env):  # noqa: F811
     pub = art.search(r, "narwhal", published=True)
     assert [h["address"] for h in pub["results"]] == ["acme/widget-app/b", "acme/widget-app/a"]
     assert "narwhal cluster" in pub["results"][1]["snippet"]
+
+
+def test_search_terms_parse_like_the_viewer():
+    t = art.search_terms('name:Plan -#old "two Words" kind:pdf http://x.io in:docs name:')
+    assert t == [{"neg": False, "op": "name", "val": "plan"}, {"neg": True, "op": "tag", "val": "old"},
+                 {"neg": False, "op": None, "val": "two words"}, {"neg": False, "op": "kind", "val": "pdf"},
+                 {"neg": False, "op": None, "val": "http://x.io"}, {"neg": False, "op": "folder", "val": "docs"}]
+
+
+def test_search_understands_the_viewers_syntax(env):  # noqa: F811
+    r, _bucket = env
+    art.new(r, "rollout", None, "md", "Rollout plan")
+    (r.dir / "rollout" / "index.md").write_text("# Rollout plan\n\nMove the billing service first, then the ledger.\n")
+    art.new(r, "billing", None, "md", "Billing notes")
+    (r.dir / "billing" / "index.md").write_text("# Billing notes\n\nThe ledger is old.\n")
+    commit(r.root, "two")
+    r = art.Repo(r.root)
+    cfg = r.config()
+    cfg["artefacts"]["rollout"]["tags"] = ["plan"]
+    cfg["artefacts"]["rollout"]["created"] = "2026-03-01"
+    cfg["artefacts"]["billing"]["created"] = "2026-05-01"
+    art.save_yaml(r.config_path, cfg)
+    ids = lambda q, **kw: [h.get("id") or h["address"].rsplit("/", 1)[-1] for h in art.search(r, q, **kw)["results"]]  # noqa: E731
+    assert ids("name:billing") == ["billing"]  # in the title only: the rollout plan *says* billing
+    assert sorted(ids("billing")) == ["billing", "rollout"]
+    assert sorted(ids("text:billing")) == ["billing", "rollout"] and ids("text:service") == ["rollout"]
+    assert ids("ledger -name:billing") == ["rollout"]
+    assert ids('"billing service"') == ["rollout"]
+    assert ids("tag:plan") == ["rollout"] and ids("#plan") == ["rollout"] and ids("-#plan ledger") == ["billing"]
+    assert ids("kind:markdown ledger") and ids("kind:pdf") == []
+    assert ids("after:2026-04-01") == ["billing"] and ids("before:2026-04-01") == ["rollout"]
+    assert ids("folder:artefacts name:rollout") == ["rollout"]
+    res = art.search(r, "is:starred ledger")
+    assert res["warnings"] and res["found"] == 2
+    with pytest.raises(art.Fail, match="YYYY-MM-DD"):
+        art.search(r, "after:yesterday")
+    art.publish(r, "rollout")
+    art.publish(r, "billing")
+    art.unpublish(r, "billing")
+    assert ids("ledger", published=True) == ["rollout"]  # unpublished ones are left out
+    assert ids("is:unpublished", published=True) == ["billing"]

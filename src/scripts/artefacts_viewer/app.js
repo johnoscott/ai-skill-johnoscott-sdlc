@@ -47,6 +47,8 @@
     "square-plus": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 12h8"/><path d="M12 8v8"/>',
     "square-minus": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 12h8"/>',
     folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+    "trash-2": '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>',
+    "eye-off": '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>',
     eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
     moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
@@ -109,6 +111,8 @@
     pdf: { label: "PDF", ext: ".pdf", color: "#c0392b", glyph: "PDF" },
     folder: { label: "Folder", ext: "", color: "#8a8577", glyph: "" },
   };
+  // an artefact off the site: unpublished ("gone"), and maybe deleted too (struck through)
+  const goneCls = (c) => `${c.unpublished || c.deleted ? " gone" : ""}${c.deleted ? " deleted" : ""}`;
   const typeOf = (c) => TYPES[c.type] || (c.kind === "artefact" ? TYPES.html : TYPES.folder);
   function icon(t, size = 56) {
     const svg = (inner) => {
@@ -360,7 +364,7 @@
         case "feature": return c.feature != null && (/^\d+$/.test(t.val) && /^\d+/.test(String(c.feature))
           ? parseInt(c.feature, 10) === parseInt(t.val, 10) : String(c.feature).toLowerCase().includes(t.val));
         case "commit": return lc(c.current).startsWith(t.val);
-        case "is": return t.val === "starred" ? stars.has(r.bpath) : t.val === "unpublished" ? !!c.unpublished
+        case "is": return t.val === "starred" ? stars.has(r.bpath) : t.val === "deleted" ? !!c.deleted : t.val === "unpublished" ? !!c.unpublished
           : t.val === "published" ? !c.unpublished : false;
         case "after": return !!bornOf(c) && bornOf(c).slice(0, 10) >= dayOf(t.val);
         case "before": return !!bornOf(c) && bornOf(c).slice(0, 10) < dayOf(t.val);
@@ -404,7 +408,7 @@
       show();
     };
     let rows = [], t = tree([]), flat = [], scope = t, scopeOk = [];  // scope: the folder chosen in the sidebar
-    const current = (c) => c.unpublished ? "unpublished" : el("code", {}, (c.current || "—").slice(0, 7));
+    const current = (c) => c.deleted ? "deleted" : c.unpublished ? "unpublished" : el("code", {}, (c.current || "—").slice(0, 7));
     document.title = `${node.title || "Artefacts"} · Artefacts`;
 
     // Sorting: every list heading sorts (click again to reverse); cards in a folder follow it too. Remembered.
@@ -443,7 +447,7 @@
       onclick: (e) => { e.preventDefault(); e.stopPropagation(); openLook(r.bpath, e.currentTarget); } },
       ico("eye", 16), el("span", { class: "ql-l" }, "Quick Look"));
     const lookPic = (r, cls) => { const p = picture(r.c, cls); p.append(qlBtn(r)); return p; };
-    const card = (r) => el("a", { class: `card${r.c.unpublished ? " gone" : ""}`, href: href(r), "data-p": r.bpath, "data-ql": "", title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name },
+    const card = (r) => el("a", { class: `card${goneCls(r.c)}`, href: href(r), "data-p": r.bpath, "data-ql": "", title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name },
       el("div", { class: "pic" }, lookPic(r), starBtn(r.bpath)),
       el("div", { class: "meta" },
         el("strong", {}, r.c.title || r.name),
@@ -531,9 +535,31 @@
     // folders one level down, each with its count. Clicking one narrows the list to everything inside it; a
     // folder with its own page (a feature or project node) also links there (↗). In the address as ?in=.
     let inDir = (URLQ.get("in") || "").split("|").filter(Boolean);
+    // Deleted artefacts (artefacts.py delete): off the site, out of the registry, versions kept. They stand where they
+    // were, marked, unless hidden there (remembered); the side bar's Deleted area lists them all (?deleted).
+    const HIDE_DEL_KEY = "sdlc-artefacts-hide-deleted";
+    let hideDel = (() => { try { return localStorage.getItem(HIDE_DEL_KEY) === "1"; } catch { return false; } })();
+    let delOnly = URLQ.has("deleted");
+    const setParam = (k, on) => {
+      try {
+        const u = new URL(location.href);
+        if (on) u.searchParams.set(k, ""); else u.searchParams.delete(k);
+        if (on) u.searchParams.delete("in");
+        history.replaceState(history.state, "", u.href.replace(`${k}=&`, `${k}&`).replace(new RegExp(`${k}=$`), k));
+      } catch { /* file: pages */ }
+    };
     // "All Starred" (the first row of Starred): every view shows only the starred artefacts, like a folder; ?starred
     let starOnly = URLQ.has("starred");
+    const setDelOnly = (on) => {
+      delOnly = on; picked = null; pos = 0;
+      if (on && starOnly) { starOnly = false; setParam("starred", false); }
+      setParam("deleted", on);
+      if (on) inDir = [];
+      if (narrow()) setNav(false);
+      show();
+    };
     const setStarOnly = (on) => {
+      if (on && delOnly) { delOnly = false; setParam("deleted", false); }
       starOnly = on; picked = null; pos = 0;
       try {
         const u = new URL(location.href);
@@ -602,7 +628,7 @@
         el("thead", {}, el("tr", {}, el("th", { class: "st" }, ""), el("th", { class: "ico" }, ""), ...["name", "file", "current", "created", "updated"].map(heading))),
         ...gs.map(({ head, items }) => el("tbody", {},
           head,
-          sorted(items).map((r) => el("tr", { class: r.c.unpublished ? "gone" : "", "data-p": r.bpath, "data-ql": "" },
+          sorted(items).map((r) => el("tr", { class: goneCls(r.c).trim(), "data-p": r.bpath, "data-ql": "" },
             el("td", { class: "st" }, starBtn(r.bpath)),
             el("td", { class: "ico" }, lookPic(r, "tiny")),
             el("td", { class: "name" }, el("div", { class: "nline" }, el("a", { href: href(r) }, r.c.title || r.name), tag(r.c)),
@@ -780,7 +806,7 @@
               splitKey(key).dim ? el("span", { class: "tag" }, splitKey(key).val) : null),
             el("div", { class: "navs" }, closeBtn())),
           el("div", { class: "sheet-body" }, el("div", { class: "cards" }, items.map((r) =>
-            el("button", { type: "button", class: `card${r.c.unpublished ? " gone" : ""}`, title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name,
+            el("button", { type: "button", class: `card${goneCls(r.c)}`, title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name,
               onclick: () => navigate({ open: r.bpath }) },
               picture(r.c), el("div", { class: "meta" }, el("strong", {}, r.c.title || r.name),
                 el("div", { class: "line" }, suffix(r.c)),
@@ -1296,7 +1322,7 @@
           for (const t of ts) parts.push(el("div", { class: "tl-dot", style: at(pos(t), axisAt) }));
           if (cl.items.length === 1) {
             const r = cl.items[0];
-            parts.push(el("button", { type: "button", class: `tl-card lay-${tl.lay}${r.c.unpublished ? " gone" : ""}`, style, "data-p": r.bpath,
+            parts.push(el("button", { type: "button", class: `tl-card lay-${tl.lay}${goneCls(r.c)}`, style, "data-p": r.bpath,
               title: [r.folder, r.c.title || r.name, when(timeOf(r)), r.c.description].filter(Boolean).join("\n"),
               onclick: () => navigate({ open: r.bpath }) },
               picture(r.c, "tl-pic"),
@@ -1522,7 +1548,7 @@
       const t = Date.parse(iso), days = t >= d0 ? 0 : Math.floor((d0 - t) / 864e5) + 1;
       return days === 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? "This week" : days < 31 ? "This month" : "Earlier";
     };
-    const recentItem = (r) => el("a", { class: `recent${r.c.unpublished ? " gone" : ""}`, href: href(r), "data-p": r.bpath, "data-ql": "" },
+    const recentItem = (r) => el("a", { class: `recent${goneCls(r.c)}`, href: href(r), "data-p": r.bpath, "data-ql": "" },
       lookPic(r, "tiny"),
       el("div", { class: "rmeta" }, el("div", { class: "rtitle" }, r.c.title || r.name),
         el("div", { class: "rsub" }, r.folder ? el("span", { class: "mono" }, r.folder) : null, suffix(r.c)), snip(r, "snip small")),
@@ -1624,7 +1650,8 @@
       document.body.classList.toggle("tl-wide", v === "timeline");
       const ts = terms();
       if (wantsText()) loadTexts();
-      const found = all.filter((r) => ts.every((t) => matches(r, t)) && (!starOnly || stars.has(r.bpath)));
+      const found = all.filter((r) => ts.every((t) => matches(r, t)) && (!starOnly || stars.has(r.bpath))
+        && (delOnly ? !!r.c.deleted : !(hideDel && r.c.deleted)));
       const counts = new Map();
       for (const r of all) for (const tg of tagsOf(r.c)) counts.set(tg, (counts.get(tg) || 0) + 1);
       tagBar.replaceChildren(...[...counts.keys()].sort().map((tg) =>
@@ -1647,7 +1674,7 @@
       sbUpdated.title = node.updated ? when(node.updated) : "";
       paintNav();
       paintWhere();
-      paintStarred();
+      paintStarred(); paintDeleted();
       paintSize();
       paintAct();
       if (v !== "timeline") tlApi = null;
@@ -1765,6 +1792,31 @@
       el("summary", {}, el("span", { class: "st" }, title), el("span", { class: "n" })), ...kids);
     const starList = el("div", { class: "slist" });
     const starSec = section("Starred", starList);
+    const delList = el("div", { class: "slist" });
+    const delSec = section("Deleted", delList);
+    delSec.classList.add("delsec");
+    const hideDelBtn = el("button", { type: "button", class: "secact", onclick: (e) => {
+      e.preventDefault(); e.stopPropagation(); hideDel = !hideDel;
+      try { localStorage.setItem(HIDE_DEL_KEY, hideDel ? "1" : "0"); } catch { /* private mode */ }
+      paintDeleted(); show();
+    } });
+    delSec.querySelector("summary").insertBefore(hideDelBtn, delSec.querySelector("summary .n"));
+    function paintDeleted() {
+      const list = all.filter((r) => r.c.deleted).sort((a, b) => String(b.c.deleted).localeCompare(String(a.c.deleted)));
+      delSec.hidden = !list.length && !delOnly;
+      delSec.querySelector(".n").textContent = list.length ? String(list.length) : "";
+      const tip = hideDel ? "Show deleted artefacts where they were" : "Hide deleted artefacts where they were (they stay listed here)";
+      hideDelBtn.title = tip; hideDelBtn.setAttribute("aria-label", tip); hideDelBtn.setAttribute("aria-pressed", String(hideDel));
+      hideDelBtn.classList.toggle("on", hideDel);
+      hideDelBtn.replaceChildren(ico(hideDel ? "eye-off" : "eye", 15));
+      const allRow = el("div", { class: `nrow srow sall${delOnly ? " sel" : ""}`, style: "--d:0" },
+        el("button", { type: "button", class: "nlabel", "aria-current": delOnly ? "true" : null, title: "Show only the deleted artefacts, in every view",
+          onclick: () => setDelOnly(!delOnly) },
+          el("span", { class: "sicon" }, ico("trash-2", 14)), el("span", { class: "nl" }, "All Deleted"), el("span", { class: "n" }, String(list.length))));
+      delList.replaceChildren(allRow, ...list.map((r) => el("div", { class: "nrow srow deleted", style: "--d:0" },
+        el("a", { class: "nlabel", href: href(r), title: `${r.folder ? `${r.folder} / ` : ""}${r.c.title || r.name}: deleted ${short(r.c.deleted)}` },
+          el("span", { class: "sicon" }, icon(typeOf(r.c), 13)), el("span", { class: "nl" }, r.c.title || r.name)))));
+    }
     const tagSection = section("Tags", tagBar);
     // the Tags header's clear button, shown while any tag is chosen
     const clearTags = el("button", { type: "button", class: "secact", title: "Clear the chosen tags", "aria-label": "Clear the chosen tags",
@@ -1782,7 +1834,7 @@
         el("a", { class: "nlabel", href: href(r), title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name },
           el("span", { class: "sicon" }, icon(typeOf(r.c), 13)), el("span", { class: "nl" }, r.c.title || r.name)),
         starBtn(r.bpath)))
-        : [el("p", { class: "muted small hint" }, "Star an artefact (☆) to pin it here.")]));
+        : [el("p", { class: "muted small hint" }, "Star an artefact (", ico("star", 11), ") to pin it here.")]));
     }
     starWatch.add(() => { paintStarred(); sbStars.replaceChildren(ico("star", 12, "fill"), ` ${all.filter((r) => stars.has(r.bpath)).length}`); if (view === "home" || starOnly) show(); });
     // the status bar
@@ -1837,7 +1889,7 @@
       }
       if (first) requestAnimationFrame(() => first.scrollIntoView({ block: "nearest", inline: "nearest" }));
     };
-    const fileRow = (r, depth, labels) => el("div", { class: `nrow frow${r.c.unpublished ? " gone" : ""}${picked === r.bpath ? " sel" : ""}`, style: `--d:${depth}` },
+    const fileRow = (r, depth, labels) => el("div", { class: `nrow frow${goneCls(r.c)}${picked === r.bpath ? " sel" : ""}`, style: `--d:${depth}` },
       el("span", { class: "chev none" }),
       el("button", { type: "button", class: "nlabel", title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name,
         "aria-current": picked === r.bpath ? "true" : null, onclick: () => pickFile(r, labels) },
@@ -1856,7 +1908,7 @@
       filesBtn.setAttribute("aria-pressed", String(treeFiles));
       filesBtn.title = filesBtn.ariaLabel = treeFiles ? "Hide the artefacts in the tree" : "Show the artefacts in the tree";
     };
-    const pickDir = (labels) => { pos = 0; picked = null; if (starOnly) { starOnly = false; try { const u = new URL(location.href); u.searchParams.delete("starred"); history.replaceState(history.state, "", u); } catch { /* file: pages */ } } setIn(labels); if (narrow()) setNav(false); contentEl.scrollTo({ top: 0 }); };
+    const pickDir = (labels) => { pos = 0; picked = null; if (delOnly) { delOnly = false; setParam("deleted", false); } if (starOnly) { starOnly = false; try { const u = new URL(location.href); u.searchParams.delete("starred"); history.replaceState(history.state, "", u); } catch { /* file: pages */ } } setIn(labels); if (narrow()) setNav(false); contentEl.scrollTo({ top: 0 }); };
     // Which folders are open is kept explicitly (remembered): the top level at first, then whatever the chevrons,
     // the folder names and the expand / collapse buttons leave. Choosing a folder opens the way to it.
     const SEP = "\u0001";
@@ -1904,9 +1956,9 @@
           isOpen ? files.map((r) => fileRow(r, depth + 1, labels)) : null];
       };
       navTree.replaceChildren(
-        el("div", { class: `nrow root${scopeOk.length || starOnly ? "" : " sel"}`, style: "--d:0" },
+        el("div", { class: `nrow root${scopeOk.length || starOnly || delOnly ? "" : " sel"}`, style: "--d:0" },
           el("span", { class: "chev none" }),
-          el("button", { type: "button", class: "nlabel", "aria-current": scopeOk.length || starOnly ? null : "true", onclick: () => pickDir([]) },
+          el("button", { type: "button", class: "nlabel", "aria-current": scopeOk.length || starOnly || delOnly ? null : "true", onclick: () => pickDir([]) },
             el("span", { class: "nl" }, "Everything"), el("span", { class: "n" }, String(count(t)))),
           el("span", { class: "nacts" },
             el("button", { type: "button", class: "nact", title: "Expand every folder", "aria-label": "Expand every folder",
@@ -1930,18 +1982,19 @@
       names.forEach((p, i) => {
         if (i) bits.push(el("span", { class: "sep" }, "/"));
         const mine = i === names.length - 1;
-        bits.push(mine && (scopeOk.length || starOnly) ? el("button", { type: "button", class: "wlink", title: "Show everything here", onclick: () => pickDir([]) }, p)
+        bits.push(mine && (scopeOk.length || starOnly || delOnly) ? el("button", { type: "button", class: "wlink", title: "Show everything here", onclick: () => pickDir([]) }, p)
           : mine ? el("strong", {}, p) : el("a", { href: viewerOf(parts.slice(0, i).join("/")) }, p));
       });
       if (starOnly) bits.push(el("span", { class: "sep" }, "/"), el("strong", {}, ico("star", 12, "fill"), " All Starred"));
+      if (delOnly) bits.push(el("span", { class: "sep" }, "/"), el("strong", {}, ico("trash-2", 12), " All Deleted"));
       if (scopeOk.length) {
         scopeOk.forEach((label, i) => bits.push(el("span", { class: "sep" }, "/"), i === scopeOk.length - 1
           ? el("strong", {}, label) : el("button", { type: "button", class: "wlink", onclick: () => pickDir(scopeOk.slice(0, i + 1)) }, label)));
       }
       where.replaceChildren(...bits);
-      const title = starOnly ? "All Starred" : scopeOk.length ? scopeOk[scopeOk.length - 1] : node.title || "Artefacts";
+      const title = delOnly ? "All Deleted" : starOnly ? "All Starred" : scopeOk.length ? scopeOk[scopeOk.length - 1] : node.title || "Artefacts";
       titleEl.textContent = title;
-      sbWhere.textContent = [...parts, ...scopeOk, ...(starOnly ? ["All Starred"] : [])].join(" / ") || "Artefacts";
+      sbWhere.textContent = [...parts, ...scopeOk, ...(starOnly ? ["All Starred"] : []), ...(delOnly ? ["All Deleted"] : [])].join(" / ") || "Artefacts";
       document.title = `${title} · Artefacts`;
     }
     // ☰ in the tab bar shows and hides the side bar (no activity bar: Home is a tab, search is "/")
@@ -2074,7 +2127,7 @@
         el("div", { class: "tb-left" }, navButton, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts")),
         el("div", { class: "searchbox" }, el("span", { class: "s-ic", "aria-hidden": "true" }, ico("search", 15)), search, optBtn, kbd(`${MOD}F`), drop),
         tabsBar),
-      el("aside", { class: "sidenav" }, starSec, folderSec, tagSection),
+      el("aside", { class: "sidenav" }, starSec, folderSec, tagSection, delSec),
       el("div", { class: "scrim", onclick: () => setNav(false) }),
       contentEl,
       sash,
@@ -2193,7 +2246,7 @@
       el("div", { class: "sb-left" },
         el("span", { class: "sb-where" }, a.path || PATH),
         el("span", {}, `${versions.length} version${versions.length === 1 ? "" : "s"}`),
-        a.unpublished ? el("span", {}, "unpublished") : a.current ? el("span", { title: "The current version" }, ico("git-commit-horizontal", 14), ` ${a.current.slice(0, 7)}`) : null),
+        a.deleted ? el("span", {}, "deleted") : a.unpublished ? el("span", {}, "unpublished") : a.current ? el("span", { title: "The current version" }, ico("git-commit-horizontal", 14), ` ${a.current.slice(0, 7)}`) : null),
       el("div", { class: "sb-right" },
         el("span", {}, kind.label),
         a.updated ? el("span", { title: when(a.updated) }, `published ${ago(a.updated) || when(a.updated)}`) : null));
@@ -2204,7 +2257,8 @@
       a.description ? el("p", { class: "lede" }, a.description) : null,
       el("div", { class: "infoline" },
         el("p", { class: "muted" },
-          a.unpublished ? "Unpublished (every version below is still kept). " : null,
+          a.deleted ? `Deleted ${short(a.deleted)}: off the site and out of the registry; every version below is still kept, and \`artefacts.py restore\` brings it back. `
+            : a.unpublished ? "Unpublished (every version below is still kept). " : null,
           `${typeOf({ type: a.artefact_kind, kind: "artefact" }).label}${a.location || a.source ? ` · ${a.location || a.source}` : ""} · ${versions.length} version${versions.length === 1 ? "" : "s"} · updated ${when(a.updated)}`,
           a.feature ? ` · feature ${a.feature}` : "",
           ...(Array.isArray(a.tags) ? a.tags : []).map((t) => el("a", { class: "tag t",

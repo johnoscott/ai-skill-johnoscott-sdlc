@@ -418,3 +418,13 @@ artefacts:
       puts every screen in one row.'
     tags:
     - template
+  agent-trial-019-artefacts:
+    title: 'Agent trial: the artefacts skill (019)'
+    source: artefacts/agent-trial-019-artefacts
+    kind: md
+    created: '2026-12-07T21:34:41Z'
+    tags:
+    - agent-trial
+    description: 'A fresh agent given 19 plain-word prompts about artefacts (create,
+      preview, update, search, roll back, remove): how it did, and what 019 fixed
+      in response.'

@@ -897,3 +897,9 @@ body.cd-thumb .card .snip, body.cd-name .card .snip { display: none; }
 .s-ic .ic, .sd-ic .ic { vertical-align: 0; }
 #sbStars .ic, .statusbar .ic { vertical-align: -1px; }
 body.index .btn, .modal-bar .btn, .hero .btn { gap: 6px; }
+
+/* deleted artefacts (artefacts.py delete): struck through where they stand; listed in the side bar's Deleted area */
+.deleted strong, .deleted .nl, .deleted .ttl, .card.deleted .name, tr.deleted td:nth-child(2) a { text-decoration: line-through; text-decoration-color: var(--muted); }
+.card.deleted, tr.deleted, .recent.deleted, .tl-card.deleted { opacity: .5; }
+details.sec > summary .secact.on { color: var(--fg); background: var(--sel); }
+.delsec .srow.sall .sicon { color: var(--muted); }

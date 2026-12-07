@@ -2,6 +2,15 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 019 Agents search and manage artefacts on their own — 2026-12-08
+
+- `artefacts.py search` takes the viewer's syntax (`name:`, `tag:`/`#`, `folder:`, `kind:`, `text:`, `desc:`, `file:`, `feature:`, `commit:`, `is:unpublished`/`is:deleted`, `after:`/`before:`, phrases, `-exclude`), locally and with `--published`.
+- `adopt` registers any committed page, Markdown file, PDF or folder in place; a `git mv` is followed on the next publish; a first publish no longer writes into `artefacts.yaml`.
+- `publish --changed` leaves never-published artefacts alone (`--include-new` adds them); publishing again content an earlier version holds makes that version current (`republished`), no copy.
+- `unpublish` also removes the indexed text. New `delete` and `restore`: the viewer strikes deleted artefacts through where they stand, lists them in a side-bar Deleted area, and can hide them.
+- The skill's description names the everyday questions; a "never by hand" table maps each request to its command; batches need a dry run and a yes.
+- Tested by a fresh agent in a peer session: 14 pass, 5 partial, then 8 of 8 after the fixes (the trial is published as an artefact).
+
 ## 014 Search what artefacts say — 2026-12-07
 
 - Each publish keeps the current version's text beside it (a page's visible and alt text, Markdown, a PDF's text); `publish --all` fills it in for artefacts published before, without new versions.

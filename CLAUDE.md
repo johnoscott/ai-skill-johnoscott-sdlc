@@ -21,6 +21,12 @@ make dev                            # local preview: this repo's artefacts at ht
   `src/scripts/artefacts_viewer/`, so an edit shows on a reload. Update the live site (`artefacts.py viewer`)
   only when the owner asks.
 
+- **Record every test or trial, and its results, as an artefact in this repo, and publish it** (the owner's
+  standing wish, 2026-12-08): agent trials, manual test runs, review results. One Markdown artefact per trial
+  (`artefacts.py new <id> --kind md`, tagged `agent-trial` or `test`), with how it was run, the prompts or steps,
+  a results table and what it led to; add a re-run to the same artefact and republish. Publishing it is part of
+  the request: no separate yes needed for these.
+
 - **Edit `src/`, never `dist/`** — `dist/` is regenerated on every build/install and is gitignored.
 - **Vendor facts live only in `sdlc/vendors.py`.** A skill body never hard-codes `/x` or `$x`: use
   `{%cmd x%}`, `{%skill x%}`, `{%rules%}`, and `{%if <vendor>%}` for genuinely vendor-specific text.

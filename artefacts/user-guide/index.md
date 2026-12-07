@@ -91,15 +91,17 @@ in the child, under its own project name.
 | `new <id> [--kind md\|html\|pdf]` | Starts an artefact in `artefacts/<id>/`. |
 | `new <id> --template <name>` | Starts from a template: `page`, `slides`, `mockup-lofi` or `mockup-hifi`, in the project's house style. |
 | `restyle <id>` | Takes the project's current house style (`artefacts/house.css`) into a template artefact. |
-| `adopt <path…>` | Publishes pages where they already live in feature folders, following later moves. |
+| `adopt <path…>` | Registers committed files where they already are: a page, Markdown, a PDF or a folder, anywhere in the repo (and pages in feature folders). Later moves (`git mv`) are followed. |
 | `check [<id>]` | Tests that a page is self-contained, including what its scripts fetch. |
 | `vendor <page>` | Copies what a page loads from outside it into the page, pinned. |
-| `publish <id>` / `publish --changed [--dry-run]` | Publishes. Only committed content is ever published. |
+| `publish <id>` / `publish --changed [--dry-run]` | Publishes. Only committed content is ever published. `--changed` leaves alone artefacts never published (`--include-new` adds them). |
+| `unpublish <id>` | Takes it off the site; it stays registered and every version is kept. |
+| `delete <id> [--dry-run]` / `restore <id>` | Takes it off the site and out of the registry, into the viewer's Deleted area (versions kept, files in git left alone); `restore` brings it back, ready to publish. |
 | `tag <id> <tag>…` | Tags show in the viewer and filter it (`#tag`). |
 | `describe <id> "text"` | A description: commentary shown with the artefact and searchable. |
 | `created <id> <date>` | Sets when it was created: where the timeline places it. |
 | `share <id>` | A signed, expiring link for someone without an account. |
-| `search "<words>" [--published]` | Finds artefacts by what they say: this repo's, or everything published. |
+| `search "<words>" [--published]` | Finds artefacts by what they say: this repo's, or everything published. Takes the viewer's syntax (`name:`, `tag:`, `kind:pdf`, `after:2026-01-31`, `"a phrase"`, `-word`…). |
 
 A content change makes a new version. A change of tags, description, place or date updates the
 record without one.
@@ -128,6 +130,9 @@ page) and a button that copies its link.
   slide, a play / pause button, and hovering a thumbnail shows its slide), a few figures, recent changes by day, and your
   starred artefacts. Star (☆) anything to pin it there and in the side bar. Signed in, your stars
   follow you to every browser and device; on a local preview they stay in the browser.
+- **Deleted** artefacts stay where they were, struck through and dimmed. The side bar's **Deleted** section
+  lists them, with **All Deleted** to see only those, and an eye button that hides them everywhere else.
+  Search finds them with `is:deleted`.
 - A **size slider** sets the thumbnail size in Home, Cards, List and the Carousel, each remembered.
 
 - **Timeline** (the default). Artefacts placed in time over a calendar of months, weeks and days,
