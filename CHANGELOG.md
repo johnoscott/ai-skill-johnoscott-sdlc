@@ -2,6 +2,14 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 014 Search what artefacts say — 2026-12-07
+
+- Each publish keeps the current version's text beside it (a page's visible and alt text, Markdown, a PDF's text); `publish --all` fills it in for artefacts published before, without new versions.
+- The viewer's search matches inside the content too, with a snippet marking where.
+- The search moved to a title bar, centred on the content, with the view tabs on its left. Focusing it lists recent searches; its "Search by" form writes Gmail-style queries: `name:`, `tag:`/`#`, `folder:`, `kind:`, `text:`, `desc:`, `file:`, `feature:`, `commit:`, `is:starred`, `after:`/`before:`, `"phrases"`, `-exclude`.
+- The viewer's icons are Lucide's, inlined, replacing the text glyphs.
+- `artefacts.py search "<words>" [--published] [--json]` lets agents find artefacts by what they say.
+
 ## 015 Stars that follow you — 2026-12-07
 
 - Signed in, your stars follow you to every browser and device: the Worker keeps each person's stars in the bucket (`/_prefs`), merged so the later star or unstar wins; the browser keeps a copy for offline and local previews. Share links can't read or save them.
