@@ -473,6 +473,92 @@ def update_parents(b, addr: str, summary: dict) -> None:
         write_node(b, path, node)
 
 
+# ----------------------------------------------------------------- the feed (020)
+# Every action that changes what the site shows adds one event to `feed.json` beside the index of the node that
+# holds the artefact (its project, in the default layout): newest first, the newest FEED_MAX kept. The viewer's
+# Feed view and its notifications read these files. Each repo writes only its own projects' files.
+FEED_MAX = 500
+PUBLISH_EVENTS = ("published", "republished", "rolled-back")
+
+
+def feed_key(addr: str) -> str:
+    return key(addr.rsplit("/", 1)[0] if "/" in addr else "", "_", "feed.json")
+
+
+_AUTHORS: dict[str, str] = {}
+
+
+def author_of(repo: "Repo | None", commit: str | None = None) -> str:
+    """Who made it: the commit's git author, else this repo's `git config user.name`."""
+    if repo is None:
+        return ""
+    k = commit or ""
+    if k not in _AUTHORS:
+        out = run("git", "-C", str(repo.root), "log", "-1", "--format=%an", commit, check=False).stdout.strip() if commit else ""
+        _AUTHORS[k] = out or run("git", "-C", str(repo.root), "config", "user.name", check=False).stdout.strip()
+    return _AUTHORS[k]
+
+
+def _event(meta: dict, addr: str, action: str, at: str, commit: str | None, by: str, author: str, **extra) -> dict:
+    vs = meta.get("versions") or []
+    n = next((i + 1 for i, v in enumerate(vs) if commit and v["commit"] == commit), None)
+    v = vs[n - 1] if n else {}
+    ev = {"at": at, "action": action, "address": addr, "id": addr.rsplit("/", 1)[-1], "title": meta.get("title"),
+          "kind": meta.get("artefact_kind"), "location": meta.get("location") or meta.get("source"), "commit": commit,
+          "version": n, "subject": v.get("subject"), "author": author, "by": by, "tags": meta.get("tags") or [],
+          "thumb": v.get("thumb") or meta.get("thumb"), **extra}
+    return {k: v for k, v in ev.items() if v not in (None, "", [])} | {"action": action, "at": at}
+
+
+def feed_history(b, parent: str, repo: "Repo | None" = None) -> list[dict]:
+    """A feed made from what the records below `parent` already hold: each version as published, each move,
+    a deletion or unpublishing. For a node with no feed yet, so the Feed starts with the history."""
+    node = read_json(b, node_key(parent)) or {}
+    out = []
+    for name, ch in (node.get("children") or {}).items():
+        if ch.get("kind") != "artefact":
+            continue
+        addr = key(parent, name) if parent else name
+        meta = read_json(b, node_key(addr))
+        if not meta:
+            continue
+        for v in meta.get("versions") or []:
+            out.append(_event(meta, addr, "published", v["at"], v["commit"], v.get("by") or "cli", author_of(repo, v["commit"])))
+        for m in meta.get("moves") or []:
+            out.append(_event(meta, addr, "moved", m["at"], m.get("commit"), "cli", author_of(repo, m.get("commit")),
+                              to=m.get("to"), **{"from": m.get("from")}))
+        last = (meta.get("versions") or [{}])[-1].get("commit")
+        if meta.get("deleted"):
+            out.append(_event(meta, addr, "deleted", meta["deleted"], last, "cli", author_of(repo)))
+        elif meta.get("unpublished") and meta.get("updated"):
+            out.append(_event(meta, addr, "unpublished", meta["updated"], last, "cli", author_of(repo)))
+    # the same second (a batch, or a test): the later version first, and a move or removal after its publish
+    rank = {"moved": 1, "unpublished": 2, "deleted": 2}
+    out.sort(key=lambda e: (e["at"], rank.get(e["action"], 0), e.get("version") or 0), reverse=True)
+    return out[:FEED_MAX]
+
+
+def feed_add(b, addr: str, ev: dict, repo: "Repo | None" = None) -> None:
+    k = feed_key(addr)
+    feed = read_json(b, k)
+    if not feed:  # the first event: start from the history the records hold (without this event, if it's there)
+        parent = addr.rsplit("/", 1)[0] if "/" in addr else ""
+        same = lambda e: (e["address"], e["action"], e.get("commit")) == (ev["address"], ev["action"], ev.get("commit"))  # noqa: E731
+        feed = {"v": 1, "events": [e for e in feed_history(b, parent, repo) if not same(e)]}
+    feed["events"] = sorted([ev, *feed["events"]], key=lambda e: e["at"], reverse=True)[:FEED_MAX]
+    feed["updated"] = ev["at"]
+    b.put(k, (json.dumps(feed, indent=1, sort_keys=True) + "\n").encode(), "application/json; charset=utf-8")
+
+
+def record_event(repo: "Repo", b, addr: str, action: str, commit: str | None = None, at: str | None = None,
+                 by: str = "", **extra) -> dict:
+    meta = read_json(b, node_key(addr)) or {}
+    ev = _event(meta, addr, action, at or now(), commit or meta.get("current"), by or os.environ.get("SDLC_AGENT", "cli"),
+                author_of(repo, commit if action in PUBLISH_EVENTS else None), **extra)
+    feed_add(b, addr, ev, repo)
+    return ev
+
+
 def viewer_files() -> dict[str, bytes]:
     """The viewer's pages, as uploaded: its folder's files, without the build stamp (dotfiles)."""
     return {p.name: p.read_bytes() for p in sorted(VIEWER_SRC.glob("*")) if p.is_file() and not p.name.startswith(".")}
@@ -2289,6 +2375,23 @@ def version_files(repo: Repo, aid: str, art: dict, src: Path, cfg: dict | None =
 
 
 def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = False, by: str = "") -> dict:
+    """Publish one artefact (see _publish), and add what happened to its project's feed."""
+    res = _publish(repo, aid, target, dry_run, by)
+    was_tags = res.pop("_was_tags", None)
+    if not dry_run and res.get("action") in ("published", "republished", "moved", "retagged", "described"):
+        _tn, tcfg = target_for(repo.config(), res.get("target"))
+        extra = {}
+        if res["action"] == "moved":
+            extra = {"from": res.get("from"), "to": res.get("source")}
+        if res["action"] == "retagged" and was_tags is not None:
+            meta = read_json(backend(tcfg), node_key(res["address"])) or {}
+            now_tags = meta.get("tags") or []
+            extra = {"added": [t for t in now_tags if t not in was_tags], "removed": [t for t in was_tags if t not in now_tags]}
+        record_event(repo, backend(tcfg), res["address"], res["action"], res.get("commit"), by=by, **extra)
+    return res
+
+
+def _publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = False, by: str = "") -> dict:
     cfg, art, tname, tcfg, src, addr = resolve(repo, aid, target)
     location = src.relative_to(repo.root).as_posix()
     files, commit, kind, source, warn = version_files(repo, aid, art, src, cfg, tcfg)
@@ -2303,7 +2406,8 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
     moved = bool(meta.get("current") and was and was != location)
     feat = (feature_of(location) or {}).get("token") or art.get("feature")
     tags = tags_of(art)
-    retag = sorted(meta.get("tags") or []) != tags
+    was_tags = list(meta.get("tags") or [])
+    retag = sorted(was_tags) != tags
     desc = describe_of(art)  # its commentary, shown with it in the viewer
     redesc = (meta.get("description") or "") != desc
     made = commit_date(repo.root, commit)  # when the current version was made
@@ -2345,7 +2449,8 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
                                  **({"from": was} if moved else {}), "source": location, "commit": commit,
                                  "content_sha256": digest, "at": at, "tags": tags,
                                  "by": by or os.environ.get("SDLC_AGENT", "cli")})
-                return {**result, "action": "moved" if moved else "retagged", **({"from": was} if moved else {})}
+                return {**result, "action": "moved" if moved else "retagged", **({"from": was} if moved else {}),
+                        **({"_was_tags": was_tags} if not moved else {})}
             if redesc:
                 return {**result, "action": "described"}
             return {**result, "action": "unchanged", "added": "text" if notext else "record"}
@@ -2833,6 +2938,7 @@ def rollback(repo: Repo, aid: str, commit: str, target: str | None = None) -> di
                              "text": meta.get("text")})
     repo.append_log({"id": aid, "action": "rollback", "target": tname, "address": addr, "commit": v["commit"],
                      "content_sha256": v["sha256"], "at": at, "tags": meta.get("tags") or [], "by": os.environ.get("SDLC_AGENT", "cli")})
+    record_event(repo, b, addr, "rolled-back", v["commit"], at)
     return {"id": aid, "action": "rolled-back", "commit": v["commit"], "url": url_for(tcfg, addr)}
 
 
@@ -2852,6 +2958,7 @@ def unpublish(repo: Repo, aid: str, target: str | None = None) -> dict:
                              "current": None, "unpublished": True, "text": None})
     repo.append_log({"id": aid, "action": "unpublish", "target": tname, "address": addr, "at": at,
                      "by": os.environ.get("SDLC_AGENT", "cli")})
+    record_event(repo, b, addr, "unpublished", meta["versions"][-1]["commit"] if meta.get("versions") else None, at)
     return {"id": aid, "action": "unpublished", "kept_versions": len(meta["versions"])}
 
 
@@ -2877,6 +2984,8 @@ def delete(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fals
         write_node(b, addr, meta)
         update_parents(b, addr, {"kind": "artefact", "title": meta.get("title", aid), "updated": at, "current": None,
                                  "unpublished": True, "text": None, "deleted": at})
+    if meta:
+        record_event(repo, b, addr, "deleted", meta["versions"][-1]["commit"] if meta.get("versions") else None, at)
     del cfg["artefacts"][aid]
     save_yaml(repo.config_path, cfg)
     repo.append_log({"id": aid, "action": "delete", "target": tname, "address": addr, "at": at,
@@ -2917,8 +3026,28 @@ def restore(repo: Repo, ref: str, target: str | None = None) -> dict:
     update_parents(b, addr, {"kind": "artefact", "title": meta.get("title", aid), "updated": at, "deleted": None})
     repo.append_log({"id": aid, "action": "restore", "target": tname, "address": addr, "at": at,
                      "by": os.environ.get("SDLC_AGENT", "cli")})
+    record_event(repo, b, addr, "restored", meta["versions"][-1]["commit"] if meta.get("versions") else None, at)
     return {"id": aid, "action": "restored", "address": addr, "state": "unpublished",
             "next": "commit artefacts.yaml and the publish log; `publish <id>` puts it online again"}
+
+
+def feed(repo: Repo, target: str | None = None, rebuild: bool = False, dry_run: bool = False, limit: int = 20) -> dict:
+    """This project's feed: its newest events; with `rebuild`, made again from what its records hold (a fresh start
+    for a feed that's missing or wrong; the events records don't keep, such as tag changes, are lost)."""
+    cfg = repo.config()
+    tname, tcfg = target_for(cfg, target)
+    parent = "/".join(p for p in (cfg.get("group"), cfg.get("project")) if p)
+    b = backend(tcfg)
+    k = key(parent, "_", "feed.json")
+    if rebuild:
+        events = feed_history(b, parent, repo)
+        if not dry_run:
+            b.put(k, (json.dumps({"v": 1, "events": events, "updated": now()}, indent=1, sort_keys=True) + "\n").encode(),
+                  "application/json; charset=utf-8")
+        return {"target": tname, "feed": k, "action": "would-rebuild" if dry_run else "rebuilt", "events": len(events),
+                "newest": events[:limit]}
+    have = read_json(b, k) or {"events": []}
+    return {"target": tname, "feed": k, "events": len(have["events"]), "newest": have["events"][:limit]}
 
 
 def url_for(tcfg: dict, addr: str, viewer: bool = False) -> str:
@@ -3977,6 +4106,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("id")
     s.add_argument("--target")
     s.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("feed", help="this project's feed (what the viewer's Feed shows); --rebuild makes it from the records")
+    s.add_argument("--target")
+    s.add_argument("--rebuild", action="store_true")
+    s.add_argument("--dry-run", action="store_true")
+    s.add_argument("-n", "--limit", type=int, default=20)
     s = sub.add_parser("restore", help="bring a deleted artefact back into the registry (unpublished)")
     s.add_argument("ref", help="its id, or its address")
     s.add_argument("--target")
@@ -4137,6 +4271,8 @@ def dispatch(a):
         return delete(repo, a.id, a.target, a.dry_run)
     if a.cmd == "restore":
         return restore(repo, a.ref, a.target)
+    if a.cmd == "feed":
+        return feed(repo, a.target, a.rebuild, a.dry_run, a.limit)
     if a.cmd == "serve":
         return serve(a.target, a.port)
     if a.cmd == "open":
