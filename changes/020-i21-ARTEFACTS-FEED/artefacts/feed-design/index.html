@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>020 design: the Feed and notifications</title>
+<meta name="description" content="A proposed design for the artefacts viewer's Feed view and in-page notifications: a working mock in the viewer's own look, what the feed records, and the choices left to the owner.">
+<style>
+:root { --bg:#ffffff; --fg:#3b3b3b; --muted:#717171; --line:#e5e5e5; --card:#ffffff; --accent:#007acc; --accent-soft:#e5f1fb;
+  --side:#f3f3f3; --tabs:#f3f3f3; --sel:#e4e6f1; --hover:#e8e8e8; --status:#007acc; --input:#ffffff; --input-line:#cecece;
+  --pub:#2e9d57; --chg:#b08800; --gone:#c74e39; --back:#3794ff; }
+:root[data-theme="dark"] { color-scheme: dark; --bg:#1e1e1e; --fg:#cccccc; --muted:#9d9d9d; --line:#3c3c3c; --card:#252526;
+  --accent:#3794ff; --accent-soft:#04395e; --side:#252526; --tabs:#252526; --sel:#37373d; --hover:#2a2d2e; --input:#3c3c3c; --input-line:#3c3c3c;
+  --pub:#4ec27a; --chg:#d7ba7d; --gone:#f48771; --back:#6cb6ff; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+.ic { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
+.ic.s12 { width:12px; height:12px; } .ic.s14 { width:14px; height:14px; } .ic.s20 { width:20px; height:20px; }
+button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; }
+
+/* the framing page */
+.intro { max-width:1180px; margin:0 auto; padding:28px 24px 8px; }
+.intro h1 { font-size:22px; margin:0 0 6px; }
+.intro p { color:var(--muted); margin:0; max-width:860px; }
+.intro .bar { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
+.pill { border:1px solid var(--line); border-radius:4px; padding:5px 10px; background:var(--card); }
+.pill:hover { background:var(--hover); }
+.pill.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+
+/* the mock window */
+.win { position:relative; max-width:1180px; height:720px; margin:18px auto; border:1px solid var(--line); border-radius:8px; overflow:hidden;
+  display:grid; grid-template-columns:240px 1fr; grid-template-rows:38px 1fr 22px; box-shadow:0 10px 40px rgba(0,0,0,.25); }
+.titlebar { grid-column:1 / -1; display:grid; grid-template-columns:240px max-content 1fr 110px; align-items:center; background:var(--tabs); border-bottom:1px solid var(--line); }
+.tb-left { display:flex; align-items:center; gap:10px; padding:0 12px; font-weight:600; font-size:11px; letter-spacing:.06em; text-transform:uppercase; }
+.tabs { display:flex; height:38px; }
+.tab { width:40px; display:grid; place-items:center; color:var(--muted); border-bottom:2px solid transparent; position:relative; }
+.tab:hover { color:var(--fg); }
+.tab.on { color:var(--fg); border-bottom-color:var(--accent); background:var(--bg); }
+.tab .new { position:absolute; top:7px; right:7px; width:7px; height:7px; border-radius:50%; background:var(--accent); }
+.search { justify-self:center; width:min(600px, 92%); display:flex; align-items:center; gap:8px; height:26px; padding:0 10px; border-radius:6px;
+  background:var(--input); border:1px solid var(--input-line); color:var(--muted); }
+.tb-right { display:flex; justify-content:flex-end; gap:4px; padding-right:10px; }
+.iconbtn { position:relative; width:28px; height:28px; display:grid; place-items:center; border-radius:5px; color:var(--muted); }
+.iconbtn:hover, .iconbtn.on { background:var(--hover); color:var(--fg); }
+.badge { position:absolute; top:1px; right:0; min-width:15px; height:15px; padding:0 4px; border-radius:8px; background:var(--accent); color:#fff;
+  font-size:10px; font-weight:600; line-height:15px; text-align:center; }
+
+aside { background:var(--side); border-right:1px solid var(--line); overflow:auto; }
+.sec { padding:8px 0 4px; border-bottom:1px solid var(--line); }
+.sec h4 { margin:0; padding:0 12px 4px; font-size:11px; text-transform:uppercase; letter-spacing:.06em; display:flex; justify-content:space-between; }
+.row { display:flex; align-items:center; gap:8px; padding:3px 12px 3px 16px; }
+.row:hover { background:var(--hover); }
+.row.sel { background:var(--sel); }
+.row .n { margin-left:auto; color:var(--muted); font-size:11px; }
+
+main { overflow:auto; background:var(--bg); }
+.crumbs { padding:8px 20px; border-bottom:1px solid var(--line); color:var(--muted); display:flex; justify-content:space-between; align-items:center; }
+.toolbar { display:flex; align-items:center; gap:16px; padding:10px 20px; flex-wrap:wrap; }
+.seg { display:inline-flex; border-radius:4px; overflow:hidden; background:var(--sel); }
+.seg button { padding:4px 10px; color:var(--fg); }
+.seg button.on { background:var(--accent); color:#fff; }
+.seg button .c { color:var(--muted); margin-left:4px; font-size:11px; }
+.seg button.on .c { color:#dfefff; }
+.toggle { display:inline-flex; align-items:center; gap:6px; color:var(--muted); }
+.toggle.on { color:var(--fg); }
+.toolbar .right { margin-left:auto; display:flex; gap:10px; align-items:center; }
+.link { color:var(--accent); }
+
+.feed { padding:0 20px 28px; }
+.day { display:flex; align-items:baseline; gap:10px; margin:16px 0 4px; font-weight:600; }
+.day small { color:var(--muted); font-weight:400; }
+.since { display:flex; align-items:center; gap:10px; color:var(--accent); font-size:11px; text-transform:uppercase; letter-spacing:.06em; margin:10px 0 2px; }
+.since::before, .since::after { content:""; flex:1; height:1px; background:var(--accent); opacity:.6; }
+.ev { display:grid; grid-template-columns:14px 28px 64px 1fr auto; gap:12px; align-items:center; padding:8px 10px; border-radius:6px; position:relative; }
+.ev:hover { background:var(--hover); }
+.ev .dot { width:8px; height:8px; border-radius:50%; background:var(--accent); }
+.ev.read .dot { visibility:hidden; }
+.chip { width:28px; height:28px; border-radius:50%; display:grid; place-items:center; }
+.chip.pub { color:var(--pub); background:color-mix(in srgb, var(--pub) 18%, transparent); }
+.chip.chg { color:var(--chg); background:color-mix(in srgb, var(--chg) 18%, transparent); }
+.chip.gone { color:var(--gone); background:color-mix(in srgb, var(--gone) 18%, transparent); }
+.chip.back { color:var(--back); background:color-mix(in srgb, var(--back) 18%, transparent); }
+.thumb { width:64px; height:40px; border-radius:3px; border:1px solid var(--line); position:relative; overflow:hidden; }
+.thumb i { position:absolute; inset:7px 9px auto 9px; height:5px; border-radius:2px; background:currentColor; opacity:.45; }
+.thumb i + i { top:16px; right:22px; opacity:.25; } .thumb i + i + i { top:24px; right:14px; }
+.thumb.k-html { color:#3794ff; background:color-mix(in srgb, #3794ff 10%, var(--card)); }
+.thumb.k-md { color:#c586c0; background:color-mix(in srgb, #c586c0 10%, var(--card)); }
+.thumb.k-pdf { color:#e2724f; background:color-mix(in srgb, #e2724f 10%, var(--card)); }
+.what { min-width:0; }
+.what .l1 { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.what .l1 b { font-weight:600; }
+.what .l1 .verb { color:var(--muted); }
+.what .l2 { color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:flex; gap:8px; align-items:center; }
+.what code { font:11px ui-monospace, Menlo, monospace; background:var(--sel); padding:0 4px; border-radius:3px; }
+.what .tagx { border:1px solid var(--line); border-radius:9px; padding:0 6px; font-size:11px; }
+.what .tagx.add { color:var(--pub); } .what .tagx.rem { color:var(--gone); text-decoration:line-through; }
+.when { color:var(--muted); font-size:12px; text-align:right; white-space:nowrap; }
+.acts { position:absolute; right:10px; top:50%; transform:translateY(-50%); display:none; gap:2px; background:var(--hover); padding-left:8px; }
+.ev:hover .acts { display:flex; } .ev:hover .when { visibility:hidden; }
+.more { margin-left:52px; color:var(--accent); font-size:12px; padding:2px 10px; }
+.gone-t { text-decoration:line-through; color:var(--muted); }
+.empty { color:var(--muted); padding:40px; text-align:center; }
+
+.statusbar { grid-column:1 / -1; background:var(--status); color:#fff; display:flex; align-items:center; gap:16px; padding:0 10px; font-size:12px; }
+.statusbar .r { margin-left:auto; display:flex; gap:14px; align-items:center; }
+
+/* notifications: cards, as Dozable's dashboard has them */
+.stack { position:absolute; top:44px; right:10px; width:340px; display:flex; flex-direction:column; gap:8px; z-index:5; }
+.stack.solid { background:color-mix(in srgb, var(--bg) 85%, transparent); padding:8px; border-radius:8px; }
+.ncard { background:var(--card); border:1px solid var(--line); border-left:3px solid var(--pub); border-radius:6px; padding:10px 12px 12px; position:relative;
+  box-shadow:0 6px 18px rgba(0,0,0,.3); overflow:hidden; animation:in .25s ease; }
+.ncard.gone { border-left-color:var(--gone); } .ncard.back { border-left-color:var(--back); } .ncard.chg { border-left-color:var(--chg); }
+@keyframes in { from { transform:translateX(30px); opacity:0; } }
+.ncard .t { display:flex; gap:8px; align-items:center; font-weight:600; padding-right:18px; }
+.ncard .b { color:var(--muted); margin:3px 0 8px; font-size:12px; }
+.ncard .x { position:absolute; top:8px; right:8px; color:var(--muted); }
+.ncard .btns { display:flex; gap:6px; }
+.ncard .btns button { border:1px solid var(--line); border-radius:4px; padding:2px 8px; font-size:12px; }
+.ncard .btns button.p { background:var(--accent); border-color:var(--accent); color:#fff; }
+.ncard .life { position:absolute; left:0; bottom:0; height:2px; background:var(--accent); width:100%; transform-origin:left; }
+.stack .head { display:none; justify-content:space-between; color:var(--muted); font-size:12px; padding:0 2px; }
+.stack.solid .head { display:flex; }
+
+/* the design notes */
+.notes { max-width:1180px; margin:0 auto; padding:8px 24px 60px; display:grid; grid-template-columns:1fr 1fr; gap:18px 28px; }
+.notes section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 18px; }
+.notes section.wide { grid-column:1 / -1; }
+.notes h2 { font-size:15px; margin:0 0 8px; }
+.notes p, .notes li { color:var(--fg); }
+.notes ul, .notes ol { padding-left:20px; margin:6px 0; }
+.notes li { margin:3px 0; }
+.notes code { font:12px ui-monospace, Menlo, monospace; background:var(--sel); padding:1px 4px; border-radius:3px; }
+.notes pre { font:12px/1.5 ui-monospace, Menlo, monospace; background:var(--sel); padding:10px 12px; border-radius:6px; overflow:auto; margin:8px 0; }
+.notes table { border-collapse:collapse; width:100%; font-size:12.5px; }
+.notes td, .notes th { border-bottom:1px solid var(--line); padding:5px 6px; text-align:left; vertical-align:top; }
+.q { border-left:3px solid var(--accent); padding-left:10px; margin:10px 0; }
+.q b { display:block; }
+.q .rec { color:var(--pub); }
+@media (max-width:900px) { .notes { grid-template-columns:1fr; } .win { grid-template-columns:1fr; } aside { display:none; } .titlebar { grid-template-columns:auto max-content 1fr auto; } }
+</style>
+</head>
+<body>
+<div class="intro">
+  <h1>020 design: the Feed and notifications</h1>
+  <p>A proposal for you to look at before anything is built. The window below is a working mock in the viewer's own look,
+  with sample events. Click the filters, hover a row, click the bell, or make an event arrive. The design notes and the
+  choices left to you are under it.</p>
+  <div class="bar">
+    <button class="pill primary" id="sim">Simulate a publish arriving</button>
+    <button class="pill" id="simdel">Simulate a delete arriving</button>
+    <button class="pill" id="theme">Light / dark</button>
+  </div>
+</div>
+
+<div class="win" id="win">
+  <header class="titlebar">
+    <div class="tb-left"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg> Artefacts</div>
+    <nav class="tabs">
+      <button class="tab" title="Home ⌘1"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
+      <button class="tab" title="Cards ⌘2"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg></button>
+      <button class="tab" title="List ⌘3"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/></svg></button>
+      <button class="tab" title="Carousel ⌘4"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 3v18"/><rect width="12" height="18" x="6" y="3" rx="2"/><path d="M22 3v18"/></svg></button>
+      <button class="tab" title="Timeline ⌘5"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h8"/><path d="M12 16h6"/><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M8 11h7"/></svg></button>
+      <button class="tab on" title="Feed ⌘6"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></svg><span class="new" id="tabnew"></span></button>
+    </nav>
+    <div class="search"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg> <span>Search artefacts (⌘F)</span><span style="margin-left:auto"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/></svg></span></div>
+    <div class="tb-right">
+      <button class="iconbtn" id="bell" title="Notifications"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg><span class="badge" id="badge">3</span></button>
+      <button class="iconbtn" title="Theme"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg></button>
+    </div>
+  </header>
+
+  <aside>
+    <div class="sec"><h4>Starred <span>2</span></h4>
+      <div class="row"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></svg> All Starred <span class="n">2</span></div>
+      <div class="row">User guide</div>
+    </div>
+    <div class="sec"><h4>Folders</h4>
+      <div class="row sel">Everything <span class="n">41</span></div>
+      <div class="row">johnoscott <span class="n">41</span></div>
+      <div class="row" style="padding-left:28px">ai-skill-johnoscott-sdlc <span class="n">39</span></div>
+      <div class="row" style="padding-left:28px">deck-factory <span class="n">2</span></div>
+    </div>
+    <div class="sec"><h4>Tags</h4>
+      <div class="row" style="flex-wrap:wrap;gap:4px"><span class="pill" style="padding:0 6px">#agent-trial</span><span class="pill" style="padding:0 6px">#template</span><span class="pill" style="padding:0 6px">#guide</span></div>
+    </div>
+    <div class="sec"><h4>Deleted <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></svg></h4>
+      <div class="row"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg> All Deleted <span class="n">1</span></div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="crumbs"><span>Artefacts / Everything / <b style="color:var(--fg)">Feed</b></span><span id="crumbcount"></span></div>
+    <div class="toolbar">
+      <div class="seg" id="filters"></div>
+      <button class="toggle" id="staronly"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></svg> Starred only</button>
+      <div class="right">
+        <button class="link" id="markread"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/></svg> Mark all read</button>
+      </div>
+    </div>
+    <div class="feed" id="feed"></div>
+  </main>
+
+  <div class="stack" id="stack"><div class="head"><span id="stackcount"></span><button class="link" id="dismissall">Dismiss all</button></div></div>
+
+  <footer class="statusbar">
+    <span><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg> johnoscott / Feed</span><span id="sbcount"></span>
+    <span class="r"><span id="sbnew"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg> 3 new</span><span>Published 2 minutes ago</span></span>
+  </footer>
+</div>
+
+<div class="notes">
+  <section class="wide">
+    <h2>In one paragraph</h2>
+    <p>Every action that changes what the site shows writes one <b>event</b> to a small feed file beside the project's
+    index in the bucket. The viewer reads those files and shows them as a sixth view, <b>Feed</b> (⌘6), newest first and
+    grouped by day, with a line marking what's new since your last visit. While a viewer tab is open it checks for new
+    events every minute. New ones arrive as <b>cards</b> in the top right, the way Dozable's dashboard shows them, and as
+    a count on a <b>bell</b>. Nothing needs setting up, and it works on every target, local folders included. Web Push
+    (021) later reads the same events.</p>
+  </section>
+
+  <section>
+    <h2>What an event is</h2>
+    <p>One line per action, written by <code>artefacts.py</code> when it acts. The publish log in git stays as it is;
+    this is the copy readers of the site can see.</p>
+    <pre>{"at": "2026-12-08T09:14:02Z", "action": "published",
+ "address": "johnoscott/ai-skill-johnoscott-sdlc/user-guide",
+ "title": "SDLC skill pack: user guide", "kind": "md",
+ "version": 7, "commit": "a2be62f",
+ "subject": "docs(019): the user guide — delete/restore",
+ "by": "claude-code", "tags": ["guide"], "thumb": "…/_/thumb-a2be62f.png"}</pre>
+    <table>
+      <tr><th>Action</th><th>Shown as</th></tr>
+      <tr><td><code>published</code>, <code>republished</code></td><td>green upload: "published v7", with the commit message</td></tr>
+      <tr><td><code>rolled-back</code></td><td>blue history: "rolled back to v3"</td></tr>
+      <tr><td><code>moved</code>, <code>retagged</code>, <code>described</code></td><td>amber: "moved to <i>folder</i>", "+#tag −#tag", "new description" (no new version)</td></tr>
+      <tr><td><code>unpublished</code>, <code>deleted</code></td><td>red: title struck through</td></tr>
+      <tr><td><code>restored</code></td><td>blue: "restored (unpublished)"</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>Where it lives</h2>
+    <ul>
+      <li><code>&lt;group&gt;/&lt;project&gt;/_/feed.json</code>: the project's newest <b>500</b> events. Each repo writes
+        only its own file, so two repos publishing at once never collide.</li>
+      <li>The viewer at any level (the site, a group, a project) reads the feed files below it and merges them. It already
+        walks the same project indexes.</li>
+      <li><b>Day one isn't empty:</b> the first write builds the file from what each record already holds (every version's
+        date and commit, every move), so the Feed starts with the history.</li>
+      <li>Checking for new events is one small conditional request per project per minute, made only while the tab is
+        visible (an unchanged file answers 304).</li>
+      <li>What's "new" is remembered per browser (the time you last looked). Signed in, it is kept with your stars, so it
+        follows you across devices.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>The Feed view</h2>
+    <ul>
+      <li>It follows everything the other views follow: the folder chosen in the side bar, the search box (so
+        <code>tag:guide</code> narrows the feed), starred-only and the hidden-deleted switch.</li>
+      <li>Filters: <b>All · Published · Changed · Removed</b>, with counts.</li>
+      <li>A row: unread dot, action, thumbnail, <b>title</b> and what happened, then the commit message, folder, who
+        and when. Hover a row for <b>Open</b>, <b>Versions</b> and <b>Copy link</b>.</li>
+      <li>Several publishes of one artefact in a row (an afternoon of edits) fold into one row, "published 4 times", which
+        opens to show each one.</li>
+      <li>The Feed tab gets a blue dot when it has unread events.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Notifications</h2>
+    <ul>
+      <li><b>Cards</b>, top right, newest on top, as in Dozable: a publish goes by itself after 8 seconds, with a strip
+        counting down; a delete or unpublish stays until closed. Pointing at the stack pauses every countdown and shows
+        <b>Dismiss all</b>.</li>
+      <li>The <b>bell</b> counts what's unread; clicking it shows or hides the cards, and its column ends in <b>Open
+        Feed</b>.</li>
+      <li>Only events made <b>since the tab opened</b> pop up as cards. Older unread ones are counted on the bell and marked
+        in the Feed, and don't pop up.</li>
+      <li>Your own publishes from this browser are left out. The viewer can't tell, since publishing happens in a terminal,
+        so in practice you'll see your own too (see the choices below).</li>
+    </ul>
+  </section>
+
+  <section class="wide">
+    <h2>Choices for you</h2>
+    <div class="q"><b>1. Where the Feed tab goes.</b> Last, as ⌘6, so the shortcuts you know don't move; or second, after
+      Home. <span class="rec">Suggested: last (⌘6).</span></div>
+    <div class="q"><b>2. Notification styles.</b> Dozable offers Cards, Pills and Bell only. Start with Cards and Bell only
+      (a setting in the viewer's menu), and add Pills if you want them. <span class="rec">Suggested: Cards (default) and Bell
+      only.</span></div>
+    <div class="q"><b>3. What pops up.</b> Everything; only starred artefacts; or off (count on the bell only).
+      <span class="rec">Suggested: everything by default, with starred-only and off in the same setting.</span></div>
+    <div class="q"><b>4. Your own publishes.</b> Show them like any other (they confirm the publish reached the site), or
+      hide events whose <code>by</code> matches a name you set. <span class="rec">Suggested: show them; a hiding switch can
+      come with 021.</span></div>
+    <div class="q"><b>5. Home.</b> Home's "recent changes by day" could become the first rows of the Feed, so the two tell
+      the same story. <span class="rec">Suggested: yes, with a "See all in Feed" link.</span></div>
+    <div class="q"><b>6. Who made it.</b> Today <code>by</code> is the agent or <code>cli</code>. Adding the git author's
+      name ("Johno, via claude-code") reads better in a shared feed. <span class="rec">Suggested: yes.</span></div>
+  </section>
+</div>
+
+<script>
+const IC = {"house": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/>", "layout-grid": "<rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\"/>", "list": "<path d=\"M3 12h.01\"/><path d=\"M3 18h.01\"/><path d=\"M3 6h.01\"/><path d=\"M8 12h13\"/><path d=\"M8 18h13\"/><path d=\"M8 6h13\"/>", "gallery-horizontal": "<path d=\"M2 3v18\"/><rect width=\"12\" height=\"18\" x=\"6\" y=\"3\" rx=\"2\"/><path d=\"M22 3v18\"/>", "chart-gantt": "<path d=\"M10 6h8\"/><path d=\"M12 16h6\"/><path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/><path d=\"M8 11h7\"/>", "panel-left": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M9 3v18\"/>", "trash-2": "<path d=\"M3 6h18\"/><path d=\"M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6\"/><path d=\"M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2\"/><line x1=\"10\" x2=\"10\" y1=\"11\" y2=\"17\"/><line x1=\"14\" x2=\"14\" y1=\"11\" y2=\"17\"/>", "eye-off": "<path d=\"M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49\"/><path d=\"M14.084 14.158a3 3 0 0 1-4.242-4.242\"/><path d=\"M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143\"/><path d=\"m2 2 20 20\"/>", "git-commit-horizontal": "<circle cx=\"12\" cy=\"12\" r=\"3\"/><line x1=\"3\" x2=\"9\" y1=\"12\" y2=\"12\"/><line x1=\"15\" x2=\"21\" y1=\"12\" y2=\"12\"/>", "external-link": "<path d=\"M15 3h6v6\"/><path d=\"M10 14 21 3\"/><path d=\"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6\"/>", "file-text": "<path d=\"M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z\"/><path d=\"M14 2v4a2 2 0 0 0 2 2h4\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>", "sliders-horizontal": "<path d=\"M21 4h-7\"/><path d=\"M10 4H3\"/><path d=\"M21 12h-9\"/><path d=\"M8 12H3\"/><path d=\"M21 20h-5\"/><path d=\"M12 20H3\"/><path d=\"M14 2v4\"/><path d=\"M8 10v4\"/><path d=\"M16 18v4\"/>", "bell": "<path d=\"M10.268 21a2 2 0 0 0 3.464 0\"/><path d=\"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326\"/>", "rss": "<path d=\"M4 11a9 9 0 0 1 9 9\"/><path d=\"M4 4a16 16 0 0 1 16 16\"/><circle cx=\"5\" cy=\"19\" r=\"1\"/>", "upload": "<path d=\"M12 3v12\"/><path d=\"m17 8-5-5-5 5\"/><path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\"/>", "folder-input": "<path d=\"M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1\"/><path d=\"M2 13h10\"/><path d=\"m9 16 3-3-3-3\"/>", "tag": "<path d=\"M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z\"/><circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\"/>", "pencil": "<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/><path d=\"m15 5 4 4\"/>", "rotate-ccw": "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/>", "history": "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M12 7v5l4 2\"/>", "star": "<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\"/>", "search": "<circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/>", "x": "<path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/>", "sun": "<circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2\"/><path d=\"M12 20v2\"/><path d=\"m4.93 4.93 1.41 1.41\"/><path d=\"m17.66 17.66 1.41 1.41\"/><path d=\"M2 12h2\"/><path d=\"M20 12h2\"/><path d=\"m6.34 17.66-1.41 1.41\"/><path d=\"m19.07 4.93-1.41 1.41\"/>", "check-check": "<path d=\"M18 6 7 17l-5-5\"/><path d=\"m22 10-7.5 7.5L13 16\"/>"};
+const ico = (n, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[n]}</svg>`;
+const ACT = {
+  published: ["pub", "upload", (e) => `published <b>v${e.v}</b>`], republished: ["pub", "upload", (e) => `back online as <b>v${e.v}</b>`],
+  "rolled-back": ["back", "history", (e) => `rolled back to <b>v${e.v}</b>`], moved: ["chg", "folder-input", (e) => `moved to <code>${e.to}</code>`],
+  retagged: ["chg", "tag", (e) => `tags ${e.add.map((t) => `<span class="tagx add">#${t}</span>`).join(" ")} ${(e.rem || []).map((t) => `<span class="tagx rem">#${t}</span>`).join(" ")}`],
+  described: ["chg", "pencil", () => `new description`], unpublished: ["gone", "eye-off", () => `unpublished`],
+  deleted: ["gone", "trash-2", () => `deleted`], restored: ["back", "rotate-ccw", () => `restored <span class="verb">(not yet online)</span>`],
+};
+const GROUP = { published: "Published", republished: "Published", "rolled-back": "Published", moved: "Changed", retagged: "Changed",
+  described: "Changed", unpublished: "Removed", deleted: "Removed", restored: "Changed" };
+const P = "ai-skill-johnoscott-sdlc";
+const now = Date.now(), H = 3600e3;
+let EV = [
+  { t: now - 2 * 60e3, a: "published", title: "SDLC skill pack: user guide", k: "md", v: 7, c: "a2be62f", s: "docs(019): the user guide — adopt any file, delete/restore, the Deleted area", by: "claude-code", p: P, star: true },
+  { t: now - 9 * 60e3, a: "published", title: "Agent trial: the artefacts skill (019)", k: "md", v: 2, c: "b1fe4c1", s: "feat(019): republish reuses an unchanged version; the trial re-run", by: "claude-code", p: P },
+  { t: now - 50 * 60e3, a: "retagged", title: "Agent trial: the artefacts skill (019)", k: "md", add: ["agent-trial"], rem: [], by: "claude-code", p: P },
+  { t: now - 3.2 * H, a: "deleted", title: "Template: slideshow", k: "html", by: "cli", p: P },
+  { t: now - 3.5 * H, a: "moved", title: "Architecture overview", k: "pdf", to: "docs/design/", by: "claude-code", p: "deck-factory" },
+  { t: now - 26 * H, a: "published", title: "Agent trial: the artefacts skill (019)", k: "md", v: 1, c: "8d5255c", s: "artefacts: the 019 agent trial — prompts, results, transcript", by: "claude-code", p: P },
+  { t: now - 26.2 * H, a: "published", title: "SDLC skill pack: user guide", k: "md", v: 6, c: "e40c2a1", s: "docs(014): search syntax, the title bar, recent searches", by: "claude-code", p: P, star: true, fold: 3 },
+  { t: now - 27 * H, a: "described", title: "Template: hi-fi mockups", k: "html", by: "cli", p: P },
+  { t: now - 28 * H, a: "rolled-back", title: "Rollout summary", k: "md", v: 3, by: "claude-code", p: "deck-factory" },
+  { t: now - 50 * H, a: "restored", title: "Status site", k: "html", by: "cli", p: P },
+  { t: now - 51 * H, a: "unpublished", title: "Q3 meeting notes", k: "md", by: "claude-code", p: P },
+];
+let seen = now - 60 * 60e3; // "your last visit": an hour ago
+let filter = "All", starOnly = false;
+const ago = (t) => { const m = Math.round((now - t) / 60e3); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }); };
+const dayOf = (t) => { const d = new Date(t), today = new Date(now); const diff = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / 864e5);
+  return diff === 0 ? "Today" : diff === 1 ? "Yesterday" : d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "short" }); };
+function rows() { return EV.filter((e) => (filter === "All" || GROUP[e.a] === filter) && (!starOnly || e.star)).sort((a, b) => b.t - a.t); }
+function paint() {
+  const counts = { All: EV.length }; EV.forEach((e) => (counts[GROUP[e.a]] = (counts[GROUP[e.a]] || 0) + 1));
+  document.getElementById("filters").innerHTML = ["All", "Published", "Changed", "Removed"].map((f) => `<button class="${f === filter ? "on" : ""}" data-f="${f}">${f}<span class="c">${counts[f] || 0}</span></button>`).join("");
+  const list = rows(); let html = "", day = "", sinceDone = false;
+  for (const e of list) {
+    const d = dayOf(e.t);
+    if (!sinceDone && e.t <= seen && list.some((x) => x.t > seen)) { html += `<div class="since">New since your last visit ↑</div>`; sinceDone = true; }
+    if (d !== day) { html += `<div class="day">${d} <small>${list.filter((x) => dayOf(x.t) === d).length} events</small></div>`; day = d; }
+    const [cls, icon, verb] = ACT[e.a], gone = cls === "gone";
+    html += `<div class="ev ${e.t > seen ? "" : "read"}"><span class="dot"></span><span class="chip ${cls}">${ico(icon, "s14")}</span>
+      <span class="thumb k-${e.k}"><i></i><i></i><i></i></span>
+      <div class="what"><div class="l1"><b class="${gone ? "gone-t" : ""}">${e.title}</b> <span class="verb">${verb(e)}</span>${e.fold ? ` <span class="verb">· and ${e.fold - 1} more</span>` : ""}</div>
+      <div class="l2">${e.c ? `${ico("git-commit-horizontal", "s12")}<code>${e.c}</code> ${e.s}` : ""}<span>${e.p}</span><span>· ${e.by}</span></div></div>
+      <span class="when">${ago(e.t)}</span>
+      <span class="acts"><button class="iconbtn" title="Open">${ico("external-link", "s14")}</button><button class="iconbtn" title="Versions">${ico("history", "s14")}</button><button class="iconbtn" title="Copy link">${ico("file-text", "s14")}</button></span></div>`;
+    if (e.fold) html += `<div class="more">Show all ${e.fold} publishes</div>`;
+  }
+  document.getElementById("feed").innerHTML = html || `<div class="empty">Nothing here yet.</div>`;
+  const unread = EV.filter((e) => e.t > seen).length;
+  const b = document.getElementById("badge"); b.textContent = unread; b.style.display = unread ? "" : "none";
+  document.getElementById("tabnew").style.display = unread ? "" : "none";
+  document.getElementById("sbnew").innerHTML = `${ico("bell", "s12")} ${unread} new`;
+  document.getElementById("crumbcount").textContent = `${list.length} events`;
+  document.getElementById("sbcount").textContent = `${list.length} events · 2 projects`;
+}
+document.getElementById("filters").onclick = (ev) => { const f = ev.target.closest("[data-f]"); if (f) { filter = f.dataset.f; paint(); } };
+document.getElementById("staronly").onclick = (ev) => { starOnly = !starOnly; ev.currentTarget.classList.toggle("on", starOnly); paint(); };
+document.getElementById("markread").onclick = () => { seen = Date.now() + 1; paint(); };
+document.getElementById("theme").onclick = () => { const r = document.documentElement; r.dataset.theme = r.dataset.theme === "dark" ? "light" : "dark"; };
+
+// cards
+const stack = document.getElementById("stack");
+let shown = true, paused = false;
+function card(e, life) {
+  const [cls, icon, verb] = ACT[e.a];
+  const el = document.createElement("div"); el.className = `ncard ${cls}`;
+  el.innerHTML = `<button class="x" title="Dismiss">${ico("x", "s12")}</button><div class="t">${ico(icon, "s14")} ${e.title}</div>
+    <div class="b">${verb(e).replace(/<[^>]+>/g, "")}${e.s ? ` · ${e.s}` : ""}<br>${e.p} · ${e.by} · just now</div>
+    <div class="btns"><button class="p">Open</button><button>Show in Feed</button></div>${life ? `<span class="life"></span>` : ""}`;
+  el.querySelector(".x").onclick = () => { el.remove(); count(); };
+  stack.insertBefore(el, stack.children[1]);
+  if (life) { let left = life; const bar = el.querySelector(".life");
+    const tick = setInterval(() => { if (paused) return; left -= 100; bar.style.transform = `scaleX(${Math.max(0, left / life)})`; if (left <= 0) { clearInterval(tick); el.remove(); count(); } }, 100); }
+  count();
+}
+function count() { const n = stack.querySelectorAll(".ncard").length; document.getElementById("stackcount").textContent = `${n} notification${n === 1 ? "" : "s"}`; }
+stack.onmouseenter = () => { paused = true; stack.classList.add("solid"); };
+stack.onmouseleave = () => { paused = false; stack.classList.remove("solid"); };
+document.getElementById("dismissall").onclick = () => { stack.querySelectorAll(".ncard").forEach((n) => n.remove()); count(); };
+document.getElementById("bell").onclick = (ev) => { shown = !shown; stack.style.display = shown ? "" : "none"; ev.currentTarget.classList.toggle("on", !shown); };
+function arrive(e) { e.t = Date.now(); EV.unshift(e); paint(); if (!shown) { shown = true; stack.style.display = ""; } card(e, ACT[e.a][0] === "gone" ? 0 : 8000); }
+let n = 8;
+document.getElementById("sim").onclick = () => arrive({ a: "published", title: "Feed design (020)", k: "html", v: ++n - 7, c: "f00d" + n, s: "design(020): the Feed and notifications", by: "claude-code", p: P });
+document.getElementById("simdel").onclick = () => arrive({ a: "deleted", title: "Old status page", k: "html", by: "cli", p: P });
+paint();
+card(EV[0], 0);
+</script>
+</body>
+</html>
