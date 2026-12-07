@@ -130,9 +130,24 @@ def git_root(start: Path) -> Path:
     return Path(out.stdout.strip())
 
 
+def own_ledger(top: Path) -> bool:
+    """A repo inside a workspace that keeps its own artefacts ledger: its sdlc.yaml says
+    `artefacts: {ledger: here}`. Its registry and publish log then live in its own artefacts/, and "committed"
+    means committed in its own git. Its feature ledger (changes/) is still the workspace's."""
+    try:
+        cfg = load_yaml(top / "sdlc.yaml")
+    except (Fail, OSError, yaml.YAMLError):
+        return False
+    a = cfg.get("artefacts")
+    return isinstance(a, dict) and a.get("ledger") == "here"
+
+
 def ledger_root(start: Path) -> Path:
-    """The workspace root when there is one above (it holds the ledger), else the git repo."""
+    """The workspace root when there is one above (it holds the ledger), else the git repo; a repo that keeps its
+    own artefacts ledger (`own_ledger`) is its own root, workspace or not."""
     top = git_root(start)
+    if own_ledger(top):
+        return top
     for d in [top, *top.parents]:
         if (d / "workspace.yaml").is_file():
             return d

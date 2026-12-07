@@ -80,6 +80,10 @@ an account.
 Then, once per repo: `artefacts.py init` names the project (from the git remote) and its group (the
 remote's owner). Every published address is `<group>/<project>/<id>`, so check the names first.
 
+In a workspace the artefacts live at the workspace's root. A child repo can keep its own instead: put
+`artefacts: {ledger: here}` in the child's `sdlc.yaml` and run `init` there. It then publishes what's committed
+in the child, under its own project name.
+
 ### Make and publish
 
 | Command | What it does |
