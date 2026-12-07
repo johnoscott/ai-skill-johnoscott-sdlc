@@ -130,9 +130,24 @@ def git_root(start: Path) -> Path:
     return Path(out.stdout.strip())
 
 
+def own_ledger(top: Path) -> bool:
+    """A repo inside a workspace that keeps its own artefacts ledger: its sdlc.yaml says
+    `artefacts: {ledger: here}`. Its registry and publish log then live in its own artefacts/, and "committed"
+    means committed in its own git. Its feature ledger (changes/) is still the workspace's."""
+    try:
+        cfg = load_yaml(top / "sdlc.yaml")
+    except (Fail, OSError, yaml.YAMLError):
+        return False
+    a = cfg.get("artefacts")
+    return isinstance(a, dict) and a.get("ledger") == "here"
+
+
 def ledger_root(start: Path) -> Path:
-    """The workspace root when there is one above (it holds the ledger), else the git repo."""
+    """The workspace root when there is one above (it holds the ledger), else the git repo; a repo that keeps its
+    own artefacts ledger (`own_ledger`) is its own root, workspace or not."""
     top = git_root(start)
+    if own_ledger(top):
+        return top
     for d in [top, *top.parents]:
         if (d / "workspace.yaml").is_file():
             return d
@@ -457,35 +472,87 @@ def update_parents(b, addr: str, summary: dict) -> None:
         write_node(b, path, node)
 
 
-def ensure_viewer(b) -> None:
-    files = {p.name: p.read_bytes() for p in sorted(VIEWER_SRC.glob("*")) if p.is_file()}
+def viewer_files() -> dict[str, bytes]:
+    """The viewer's pages, as uploaded: its folder's files, without the build stamp (dotfiles)."""
+    return {p.name: p.read_bytes() for p in sorted(VIEWER_SRC.glob("*")) if p.is_file() and not p.name.startswith(".")}
+
+
+def viewer_stamp() -> str:
+    """When this copy of the viewer was last changed (ISO time), so a publish never puts an older viewer over a
+    newer one. An installed pack carries it in `.built.json` (written by the build); a source checkout asks git,
+    and a viewer with uncommitted changes counts as changed now. Empty when neither knows."""
+    built = VIEWER_SRC / ".built.json"
+    if built.is_file():
+        try:
+            return json.loads(built.read_text()).get("at") or ""
+        except ValueError:
+            return ""
+    dirty = run("git", "status", "--porcelain", "--", ".", cwd=VIEWER_SRC, check=False)
+    if dirty.returncode != 0:
+        return ""
+    if dirty.stdout.strip():
+        return now()
+    last = run("git", "log", "-1", "--format=%cI", "--", ".", cwd=VIEWER_SRC, check=False)
+    return iso_utc(last.stdout.strip()) if last.returncode == 0 and last.stdout.strip() else ""
+
+
+def iso_utc(t: str) -> str:
+    """An ISO time in UTC with a Z, so two stamps compare as strings."""
+    try:
+        return dt.datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return ""
+
+
+def viewer_newer_live(current: dict | None, stamp: str) -> bool:
+    """True when the target already has a viewer built later than this one: leave it alone."""
+    live = (current or {}).get("built") or ""
+    return bool(live) and (not stamp or live > stamp)
+
+
+def ensure_viewer(b, force: bool = False) -> str:
+    """Bring the target's viewer up to this pack's, unless the target's is newer. Says what it did."""
+    files = viewer_files()
     if not files:
-        return
-    version = tree_hash(files)
+        return "none"
+    version, stamp = tree_hash(files), viewer_stamp()
     current = read_json(b, "_viewer/version.json")
     if current and current.get("sha256") == version:
-        return
+        return "unchanged"
+    if not force and viewer_newer_live(current, stamp):
+        return "kept-newer"
     for name, data in files.items():
         b.put(key("_viewer", name), data, ctype(name))
-    b.put("_viewer/version.json", json.dumps({"sha256": version, "at": now()}).encode(), "application/json")
+    b.put("_viewer/version.json", json.dumps({"sha256": version, "built": stamp, "at": now()}).encode(), "application/json")
+    return "updated"
 
 
-def viewer(target: str | None = None, dry_run: bool = False) -> dict:
+def viewer(target: str | None = None, dry_run: bool = False, force: bool = False) -> dict:
     """Bring a target's viewer (the shared `_viewer/` pages every index uses) up to this pack's version,
-    without publishing anything else. Publishing does this too; this is for a viewer-only change."""
+    without publishing anything else. Publishing does this too; this is for a viewer-only change. A target
+    whose viewer was built later than this one is left alone (an older install must not undo a newer viewer)
+    unless `force`."""
     tname, tcfg = target_for(None, target)
-    files = {p.name: p.read_bytes() for p in sorted(VIEWER_SRC.glob("*")) if p.is_file()}
-    version = tree_hash(files)
+    files = viewer_files()
+    version, stamp = tree_hash(files), viewer_stamp()
     b = backend(tcfg)
-    current = (read_json(b, "_viewer/version.json") or {}).get("sha256")
-    out = {"target": tname, "files": sorted(files), "sha256": version, "was": current,
+    cur = read_json(b, "_viewer/version.json") or {}
+    current = cur.get("sha256")
+    out = {"target": tname, "files": sorted(files), "sha256": version, "built": stamp, "was": current,
+           "was_built": cur.get("built"),
            "url": (tcfg.get("base_url") or "").rstrip("/") + "/" if tcfg.get("base_url") else None}
     if current == version:
         return {**out, "action": "unchanged"}
+    if not force and viewer_newer_live(cur, stamp):
+        return {**out, "action": "kept-newer",
+                "note": "the target's viewer was built later than this one; --force replaces it anyway"}
     if dry_run:
         return {**out, "action": "would-update"}
-    ensure_viewer(b)
-    return {**out, "action": "updated"}
+    action = ensure_viewer(b, force)
+    after = (read_json(b, "_viewer/version.json") or {}).get("sha256")  # read it back: an upload can be lost
+    if after != version:
+        raise Fail(f"the viewer upload didn't stick: the target reports {after}, not {version}")
+    return {**out, "action": action}
 
 
 def put_tree(b, prefix: str, files: dict[str, bytes]) -> None:
@@ -2255,10 +2322,28 @@ def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_
     return out
 
 
-def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, serve_it: bool = True) -> dict:
+def link_viewer(folder: Path) -> list[str]:
+    """Point a local copy's `_viewer/` files at the viewer's source, so an edit shows on the next reload with
+    nothing republished (a dev preview). Returns the files linked."""
+    d = folder / "_viewer"
+    d.mkdir(parents=True, exist_ok=True)
+    done = []
+    for name in viewer_files():
+        dest = d / name
+        if dest.exists() or dest.is_symlink():
+            dest.unlink()
+        dest.symlink_to((VIEWER_SRC / name).resolve())
+        done.append(name)
+    return done
+
+
+def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, serve_it: bool = True,
+            into: str | None = None, dev: bool = False) -> dict:
     """Publish into a fresh temporary folder and serve it on localhost, so the owner sees the pages and
     the nested index before anything goes to the real target. The registry, the log and the target are
-    not touched; links between artefacts use the real target's layout, so they resolve as they will."""
+    not touched; links between artefacts use the real target's layout, so they resolve as they will.
+    `into` keeps the copy in that folder (emptied first, kept afterwards); `dev` also links its viewer to the
+    viewer's source, so viewer changes show on a reload (`make dev`)."""
     global PREVIEW
     cfg = repo.config()
     try:
@@ -2266,7 +2351,16 @@ def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, s
     except Fail:
         real = {}
     port = port or free_port()
-    folder = Path(tempfile.mkdtemp(prefix="artefacts-preview-"))
+    if into:
+        folder = Path(into).expanduser().resolve()
+        if folder.exists() and any(folder.iterdir()):
+            if not (folder / ".artefacts-preview").is_file():  # only ever empty a folder a preview made
+                raise Fail(f"{folder} isn't empty and isn't a preview's folder: give a new or empty one")
+            shutil.rmtree(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / ".artefacts-preview").write_text("a local preview copy (publish --preview --into); emptied on each run\n")
+    else:
+        folder = Path(tempfile.mkdtemp(prefix="artefacts-preview-"))
     PREVIEW = {"backend": "dir", "path": str(folder), "layout": real.get("layout") or DEFAULT_LAYOUT,
                "base_url": f"http://localhost:{port}"}
     repo.readonly = True
@@ -2286,18 +2380,22 @@ def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, s
         if row.get("action") == "published":
             row["action"] = "previewed"
         row.pop("url", None)
+    if dev:
+        link_viewer(folder)
     result = {"preview": url, "artefacts": rows, "failed": failed, **({"ok": False} if failed else {})}
     if not serve_it:
         return {**result, "folder": str(folder)}
-    print(f"preview at {url}  (nothing published; Ctrl-C or kill to stop; the copy is deleted then)",
-          file=sys.stderr, flush=True)
+    print(f"preview at {url}  (nothing published; Ctrl-C or kill to stop; "
+          + (f"the copy stays in {folder}" if into else "the copy is deleted then") + ")"
+          + ("; the viewer is linked to its source: edit, then reload" if dev else ""), file=sys.stderr, flush=True)
     try:
         subprocess.run([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1",
                         "-d", str(folder)], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except KeyboardInterrupt:
         pass
     finally:
-        shutil.rmtree(folder, ignore_errors=True)
+        if not into:
+            shutil.rmtree(folder, ignore_errors=True)
     return result
 
 
@@ -3434,6 +3532,9 @@ def main(argv: list[str] | None = None) -> int:
             s.add_argument("--preview", action="store_true",
                            help="with --dry-run: build into a temp folder and serve it on localhost (nothing published)")
             s.add_argument("--port", type=int, help="the preview's port (default: a free one)")
+            s.add_argument("--into", help="with --preview: keep the copy in this folder (emptied first)")
+            s.add_argument("--dev", action="store_true",
+                           help="with --preview: link the copy's viewer to its source, so viewer edits show on a reload")
     s = sub.add_parser("adopt", help="register pages where they live in feature folders (no copy); safe to repeat")
     s.add_argument("paths", nargs="*", help="pages or folders (repo paths, or paths under changes/)")
     s.add_argument("--from-index", help="a file listing page paths, e.g. changes/000-INDEX/ARTEFACTS.md")
@@ -3461,6 +3562,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("viewer", help="update a target's viewer pages only (after a viewer-only change)")
     s.add_argument("--target")
     s.add_argument("--dry-run", action="store_true")
+    s.add_argument("--force", action="store_true", help="replace the target's viewer even if it was built later")
     s = sub.add_parser("urls", help="every artefact's URL, by id and by repo path")
     s.add_argument("--target")
     s.add_argument("--tag", action="append", help="only artefacts with this tag")
@@ -3497,7 +3599,7 @@ def dispatch(a):
     if a.cmd == "signin":
         return signin(a.target, a.ttl, a.show)
     if a.cmd == "viewer":
-        return viewer(a.target, a.dry_run)
+        return viewer(a.target, a.dry_run, a.force)
     repo = Repo(ledger_root(a.repo))
     if a.cmd == "share":
         return share(repo, a.id, a.ttl, a.target)
@@ -3528,7 +3630,7 @@ def dispatch(a):
                 raise Fail("--preview goes with --dry-run: publish --all --dry-run --preview")
             if a.changed:
                 raise Fail("--preview shows every artefact: use --all or an id, not --changed")
-            return preview(repo, a.id, a.target, a.port)
+            return preview(repo, a.id, a.target, a.port, into=a.into, dev=a.dev)
         if a.all or a.changed:
             if a.id:
                 raise Fail("give an id, or --all / --changed, not both")

@@ -2,6 +2,34 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 018 A child repo's own artefacts ledger — 2026-12-07
+
+- In a workspace, a child repo whose `sdlc.yaml` says `artefacts: {ledger: here}` keeps its own artefacts: its registry and publish log live in the child, "committed" means committed in the child's git, and it publishes under its own project name (`<group>/<child>/<id>`), never colliding with the workspace's. The group page lists both.
+- `sdlc doctor` accepts the `artefacts` key in `sdlc.yaml`.
+
+## 017 Thumbnail controls: hover to enlarge, and Quick Look — 2026-12-07
+
+- Small thumbnails (List, Home, the Carousel strip, Timeline cards) show a larger copy with their title after a short hover.
+- Larger thumbnails (Cards; List and Home with the size turned up) have a Quick Look button: the artefact live over three quarters of the window, stepping with ← → / ↑ ↓ through the list as the view shows it, without flashing.
+- Space opens and closes Quick Look on the focused or picked item, as in Finder; it's in the address (`?look=`) and the browser history.
+- On touch screens, no hover copies, and the button is always shown.
+
+## 013 The artefact page in the VS Code look, and artefacts in the file tree — 2026-12-07
+
+- An artefact's own page: a top bar with Back (to the view you came from) and the breadcrumbs, the status bar, VS Code headings, table and buttons.
+- The folder tree can list artefacts as files with their type icons; a click selects one in the current view, hover gives ↗ and copy-link. Folder rows open and close like VS Code's explorer, with expand-all / collapse-all on hover.
+- The side bar's head (☰, name, search) is always shown; the side bar is resizable; the activity bar is gone; Thumbnails is renamed Cards.
+- Keys: ⌘1–⌘5 for the views, ⌘F to search, ⌘\ for the side bar; holding ⌘ shows them.
+- Home's hero steps through the last ten changes by itself, with a timer line, play / pause and hover-to-show.
+- All Starred narrows every view to the starred artefacts; a tag click chooses one tag, Shift-click adds, ✕ clears.
+- Cards: Details (Thumbnail / Name / Details), Group by (Folder / None / Tag / Day), Sort by (shared with the List). The List: Group by Folder / None / Tag / Day.
+- The Carousel's title, description and date sit above the live preview.
+
+### Fixed
+
+- A publish from an older installed pack no longer reverts a newer live viewer: viewer copies carry a build stamp, a later-built viewer is kept (`viewer --force` overrides), and `viewer` reads the upload back.
+- `ledger.py where` prints no YAML anchors.
+
 ## 012 A generic pack: any git repo, or a workspace of repos — 2026-12-06
 
 - `ledger.py`: shape, next number, sync, status, gate, archive, bump, configured commands and hooks.

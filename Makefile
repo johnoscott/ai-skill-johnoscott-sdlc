@@ -2,8 +2,9 @@
 VENDOR ?= claude
 SCOPE  ?= user
 PROJECT ?= .
+DEV_PORT ?= 8790
 
-.PHONY: build test lint install uninstall status doctor
+.PHONY: build test lint install uninstall status doctor dev
 
 build:            ## render dist/<vendor>/ for every vendor
 	uv run sdlc build -v all
@@ -25,3 +26,6 @@ status:
 
 doctor:           ## make doctor PROJECT=~/Developer/foo
 	uv run sdlc doctor --project-dir $(PROJECT)
+
+dev:              ## preview locally: this repo's artefacts in .dev/preview with the viewer linked to src/ (edit, reload)
+	uv run src/scripts/artefacts.py publish --all --dry-run --preview --into .dev/preview --dev --port $(DEV_PORT)

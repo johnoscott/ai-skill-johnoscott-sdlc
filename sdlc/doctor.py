@@ -35,7 +35,7 @@ OK, INFO, WARN, ERROR = "ok", "info", "warn", "error"
 CLAUDE_BUILTIN_CLASHES = ("ship", "run")
 
 # sdlc.yaml's top-level keys (docs/proposals/generic.md); anything else is probably a typo.
-CONFIG_KEYS = {"github", "numbers", "commands", "version", "gates", "hooks", "archive", "owner"}
+CONFIG_KEYS = {"github", "numbers", "commands", "version", "gates", "hooks", "archive", "owner", "artefacts"}
 LEDGER_FILES = ("changes", "CHANGELOG.md", "BACKLOG.md", "ROADMAP.md")
 CONCEPTS = render.REPO_ROOT / "CONCEPTS.md"
 
