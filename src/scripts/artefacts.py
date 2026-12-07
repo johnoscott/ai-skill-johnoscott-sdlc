@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["pyyaml>=6", "markdown-it-py>=3"]
+# dependencies = ["pyyaml>=6", "markdown-it-py>=3", "pypdf>=4"]
 # ///
 """artefacts — publish files under source control to storage you own, with every version kept.
 
@@ -64,6 +64,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
+from html.parser import HTMLParser
 
 HERE = Path(__file__).resolve().parent
 VIEWER_SRC = HERE / "artefacts_viewer"
@@ -2056,6 +2057,113 @@ def thumb_key(addr: str, commit: str) -> str:
     return key(addr, "_", "thumbs", f"{commit}.png")
 
 
+# ----------------------------------------------------------------- what an artefact says (014: content search)
+
+TEXT_MAX = 512 * 1024  # characters of text kept per artefact
+
+
+def text_key(addr: str) -> str:
+    return key(addr, "_", "text.txt")
+
+
+class _Text(HTMLParser):
+    """An HTML page's visible text, and its images' alt text: not scripts, styles or templates."""
+    SKIP = {"script", "style", "noscript", "template", "head"}
+    BLOCK = {"p", "div", "li", "tr", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6", "br", "section", "article",
+             "header", "footer", "pre", "blockquote", "figcaption", "dt", "dd", "title"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out, self.skip, self.title = [], 0, []
+        self._in_title = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "title":
+            self._in_title = True
+        elif tag in self.SKIP:
+            self.skip += 1
+        elif tag == "img":
+            alt = dict(attrs).get("alt")
+            if alt and not self.skip:
+                self.out.append(f" {alt} ")
+        if tag in self.BLOCK:
+            self.out.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self._in_title = False
+        elif tag in self.SKIP and self.skip:
+            self.skip -= 1
+        if tag in self.BLOCK:
+            self.out.append("\n")
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title.append(data)
+        elif not self.skip:
+            self.out.append(data)
+
+
+def html_text(data: bytes) -> str:
+    p = _Text()
+    try:
+        p.feed(data.decode("utf-8", "replace"))
+        p.close()
+    except Exception:  # noqa: BLE001 — a page we can't parse simply has no text
+        return ""
+    return "".join(p.title).strip() + "\n" + "".join(p.out)
+
+
+def md_text(data: bytes) -> str:
+    t = data.decode("utf-8", "replace")
+    t = re.sub(r"```.*?\n", "\n", t)                      # fences (the code inside is kept)
+    t = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", t)        # images: their alt text
+    t = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", t)         # links: their words
+    t = re.sub(r"^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+", "", t, flags=re.M)
+    return re.sub(r"[*_`~]{1,3}", "", t)
+
+
+def pdf_text(data: bytes) -> str:
+    try:
+        from pypdf import PdfReader
+    except ImportError:  # not installed here: a PDF is found by its details only
+        return ""
+    try:
+        import io
+        return "\n".join((page.extract_text() or "") for page in PdfReader(io.BytesIO(data)).pages)
+    except Exception:  # noqa: BLE001 — a damaged or encrypted PDF has no text for us
+        return ""
+
+
+def text_of(files: dict[str, bytes]) -> str:
+    """What an artefact says, for search: its pages' visible text, its Markdown as written, its PDFs' text. A
+    page rendered from Markdown beside it (x.md and x.html) counts once."""
+    parts = []
+    names = sorted(files)
+    mds = {n.rsplit(".", 1)[0] for n in names if n.lower().endswith(".md")}
+    for n in names:
+        low = n.lower()
+        if low.endswith(".md"):
+            parts.append(md_text(files[n]))
+        elif low.endswith((".html", ".htm")) and n.rsplit(".", 1)[0] not in mds:
+            parts.append(html_text(files[n]))
+        elif low.endswith(".pdf"):
+            parts.append(pdf_text(files[n]))
+    text = re.sub(r"[ \t\r\f\v]+", " ", "\n".join(parts))
+    text = re.sub(r"\s*\n\s*", "\n", text).strip()
+    return text[:TEXT_MAX]
+
+
+def put_text(b, addr: str, files: dict[str, bytes]) -> str | None:
+    """Write an artefact's text beside it; its key, or None (and nothing kept) when it says nothing."""
+    text = text_of(files)
+    if not text:
+        b.delete(text_key(addr))
+        return None
+    b.put(text_key(addr), text.encode("utf-8"), "text/plain; charset=utf-8")
+    return text_key(addr)
+
+
 def address_of(repo: Repo, cfg: dict, art: dict, aid: str, tcfg: dict) -> str:
     """An artefact's address on a target: from fixed things only, never from where its files are now."""
     first = next((e for e in repo.log() if e.get("id") == aid and e.get("action") == "publish"), None)
@@ -2152,15 +2260,18 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
     summary = lambda at, cur, thumb: {  # noqa: E731 — the parent folders' line for this artefact
         "kind": "artefact", "title": title, "updated": at, "current": cur, "unpublished": False, "feature": feat,
         "type": kind, "source": source, "location": location, "unit": art.get("unit"), "thumb": thumb, "tags": tags,
-        "made": made, "created": born, **({"description": desc} if desc else {})}
+        "made": made, "created": born, "text": meta.get("text"), **({"description": desc} if desc else {})}
     if not dry_run and relocated(art, location) and not repo.readonly:
         save_yaml(repo.config_path, cfg)
     if meta.get("current") and meta.get("sha256") == digest and not meta.get("unpublished"):
+        notext = "text" not in meta  # published before content search (014): fill it in, no new version
         if dry_run:
             redate = meta.get("made") != made or meta.get("created") != born
             return {**result, "action": "would-move" if moved else ("would-retag" if retag else (
-                "would-describe" if redesc else ("would-redate" if redate else "unchanged")))}
-        if moved or retag or redesc or not meta.get("location") or meta.get("made") != made or meta.get("created") != born:
+                "would-describe" if redesc else ("would-redate" if redate else ("would-index" if notext else "unchanged"))))}
+        if notext:
+            meta["text"] = put_text(b, addr, files)
+        if moved or retag or redesc or notext or not meta.get("location") or meta.get("made") != made or meta.get("created") != born:
             # the same content, somewhere new: no new version; the record and the folder pages follow it
             at = now()
             if moved:
@@ -2184,7 +2295,7 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
                 return {**result, "action": "moved" if moved else "retagged", **({"from": was} if moved else {})}
             if redesc:
                 return {**result, "action": "described"}
-            return {**result, "action": "unchanged", "added": "record"}
+            return {**result, "action": "unchanged", "added": "text" if notext else "record"}
         if meta.get("thumb") and meta.get("source"):
             ensure_viewer(b)
             return {**result, "action": "unchanged"}
@@ -2234,6 +2345,7 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
         meta["versions"].append(version)
     if moved:
         meta.setdefault("moves", []).append({"from": was, "to": location, "at": at, "commit": commit})
+    meta["text"] = put_text(b, addr, files)
     meta.update({"title": title, "artefact_kind": kind, "feature": feat, "project": cfg.get("project"),
                  "current": commit, "sha256": digest, "files": sorted(files), "updated": at, "unpublished": False,
                  "source": source, "location": location, "unit": art.get("unit"), "thumb": thumb, "tags": tags,
@@ -2247,6 +2359,96 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
              "tags": tags}
     repo.append_log(entry)
     return {**result, "action": "published", **({"from": was} if moved else {})}
+
+
+def _snippet(text: str, words: list[str], width: int = 180) -> str:
+    """A line of the text around the first word found in it, for showing where it matched."""
+    low = text.lower()
+    hits = [i for i in (low.find(w) for w in words) if i >= 0]
+    if not hits:
+        return ""
+    i = min(hits)
+    a, z = max(0, i - width // 3), min(len(text), i + width)
+    return ("…" if a else "") + " ".join(text[a:z].split()) + ("…" if z < len(text) else "")
+
+
+def _rank(words: list[str], title: str, details: str, tags: list[str], text: str) -> int | None:
+    """None unless every word matches (a #tag word its tags; any other word the details or the text); else a score:
+    title matches first, then how often the words occur in the text."""
+    score, low_title, low_det, low_text = 0, title.lower(), details.lower(), text.lower()
+    for w in words:
+        m = re.match(r"^(?:#|tag:)(.+)$", w)
+        if m:
+            if m.group(1) not in tags:
+                return None
+            continue
+        if w not in low_det and w not in low_text:
+            return None
+        score += (100 if w in low_title else 0) + (10 if w in low_det else 0) + min(low_text.count(w), 50)
+    return score
+
+
+def search(repo: Repo, query: str, published: bool = False, target: str | None = None, limit: int = 20) -> dict:
+    """Find artefacts by what they say (and their details), for an agent. By default this repo's registered
+    artefacts as committed (the text a publish indexes), with no network; `published`: everything published to
+    the target, every project, from the texts kept in the bucket."""
+    words = [w for w in query.lower().split() if w]
+    if not words:
+        raise Fail("search for what? give some words (a #tag word matches tags only)")
+    cfg = repo.config() if not published else None
+    try:
+        tname, tcfg = target_for(cfg, target)
+    except Fail:
+        if published:
+            raise
+        tname, tcfg = None, None
+    hits = []
+    if not published:
+        for aid, art in cfg["artefacts"].items():
+            try:
+                src = repo.root / locate(repo, aid, art)
+                files, _c, kind, _m, _w = version_files(repo, aid, art, src, cfg, tcfg)
+            except Fail:
+                continue  # not committed (or gone): nothing a publish would index
+            title, tags = art.get("title") or aid, tags_of(art)
+            details = " ".join([aid, title, src.relative_to(repo.root).as_posix(), describe_of(art), kind, *tags])
+            text = text_of(files)
+            score = _rank(words, title, details, tags, text)
+            if score is not None:
+                addr = address_of(repo, cfg, art, aid, tcfg) if tcfg else None
+                hits.append({"id": aid, "title": title, "address": addr, "score": score,
+                             "url": url_for(tcfg, addr) if addr else None, "snippet": _snippet(text, words)})
+    else:
+        b = backend(tcfg)
+        found: list[tuple[str, dict]] = []
+        todo = [""]
+        while todo:  # walk the folder indexes down from the root
+            path = todo.pop()
+            node = read_json(b, node_key(path)) or {}
+            for name, ch in (node.get("children") or {}).items():
+                sub = key(path, name)
+                if ch.get("kind") == "node":
+                    todo.append(sub)
+                elif not ch.get("unpublished"):
+                    found.append((sub, ch))
+        from concurrent.futures import ThreadPoolExecutor
+
+        def one(item):
+            addr, ch = item
+            raw = b.get(ch["text"]) if ch.get("text") else None
+            return addr, ch, (raw or b"").decode("utf-8", "replace")
+        with ThreadPoolExecutor(8) as pool:
+            for addr, ch, text in pool.map(one, found):
+                tags = ch.get("tags") or []
+                title = ch.get("title") or addr.rsplit("/", 1)[-1]
+                details = " ".join([addr, title, ch.get("location") or "", ch.get("description") or "", ch.get("type") or "", *tags])
+                score = _rank(words, title, details, tags, text)
+                if score is not None:
+                    hits.append({"address": addr, "title": title, "score": score, "url": url_for(tcfg, addr),
+                                 "snippet": _snippet(text, words)})
+    hits.sort(key=lambda h: (-h["score"], h["title"].lower()))
+    return {"query": query, "where": f"published to {tname}" if published else "this repo, as committed",
+            "found": len(hits), "results": hits[:limit]}
 
 
 def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_run: bool = False,
@@ -2283,13 +2485,14 @@ def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_
                 b = backend(tcfg)
                 meta = read_json(b, node_key(address_of(repo, cfg, art, aid, tcfg))) or {}
                 redesc = (meta.get("description") or "") != describe_of(art)
-                stale = redesc or meta.get("made") != commit_date(repo.root, _commit) or meta.get("created") != created_of(repo, art, location)
-                if not stale:
+                notext = bool(meta) and "text" not in meta  # published before content search: index it
+                redate = meta.get("made") != commit_date(repo.root, _commit) or meta.get("created") != created_of(repo, art, location)
+                if not (redesc or notext or redate):
                     rows.append({"id": aid, "action": "unchanged", "source": location})
                     continue
                 if dry_run:
-                    rows.append({"id": aid, "action": "would-describe" if redesc else "would-redate", "source": location,
-                                 "files": 0, "size": 0})
+                    rows.append({"id": aid, "action": "would-describe" if redesc else ("would-redate" if redate else "would-index"),
+                                 "source": location, "files": 0, "size": 0})
                     continue
             if dry_run:
                 errs = []
@@ -2305,11 +2508,11 @@ def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_
                              **({"errors": errs} if errs else {}), **({"warnings": warn} if warn else {})})
                 continue
             r = publish(repo, aid, target, by=os.environ.get("SDLC_AGENT", ""))
-            rows.append({k: r[k] for k in ("id", "action", "source", "url", "warnings", "from") if k in r})
+            rows.append({k: r[k] for k in ("id", "action", "added", "source", "url", "warnings", "from") if k in r})
         except Fail as exc:
             failed += 1
             rows.append({"id": aid, "action": "failed", "error": str(exc).splitlines()[0]})
-    todo = [r for r in rows if r["action"] in ("would-publish", "would-move", "would-retag", "would-describe", "would-redate")]
+    todo = [r for r in rows if r["action"] in ("would-publish", "would-move", "would-retag", "would-describe", "would-redate", "would-index")]
     out = {"artefacts": rows, "failed": failed,
            "counts": {a: sum(1 for r in rows if r["action"] == a) for a in dict.fromkeys(r["action"] for r in rows)}}
     if dry_run and any(r["action"] == "blocked" for r in rows):
@@ -2460,6 +2663,7 @@ def rollback(repo: Repo, aid: str, commit: str, target: str | None = None) -> di
         b.delete(key(addr, stale))
     put_tree(b, addr, files)
     at = now()
+    meta["text"] = put_text(b, addr, files)
     meta.update({"current": v["commit"], "sha256": v["sha256"], "files": v["files"], "updated": at, "unpublished": False,
                  "thumb": v.get("thumb")})
     write_node(b, addr, meta)
@@ -2467,7 +2671,8 @@ def rollback(repo: Repo, aid: str, commit: str, target: str | None = None) -> di
                              "current": v["commit"], "unpublished": False, "thumb": v.get("thumb"),
                              "type": meta.get("artefact_kind"), "source": meta.get("source"),
                              "location": meta.get("location"), "unit": meta.get("unit"), "feature": meta.get("feature"),
-                             "tags": meta.get("tags") or [], "made": v.get("made"), "created": meta.get("created")})
+                             "tags": meta.get("tags") or [], "made": v.get("made"), "created": meta.get("created"),
+                             "text": meta.get("text")})
     repo.append_log({"id": aid, "action": "rollback", "target": tname, "address": addr, "commit": v["commit"],
                      "content_sha256": v["sha256"], "at": at, "tags": meta.get("tags") or [], "by": os.environ.get("SDLC_AGENT", "cli")})
     return {"id": aid, "action": "rolled-back", "commit": v["commit"], "url": url_for(tcfg, addr)}
@@ -3585,6 +3790,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--target")
     s.add_argument("--dry-run", action="store_true")
     s.add_argument("--force", action="store_true", help="replace the target's viewer even if it was built later")
+    s = sub.add_parser("search", help="find artefacts by what they say (and their details): this repo, or --published")
+    s.add_argument("query", help='the words; every one must match; "#tag" matches tags only')
+    s.add_argument("--published", action="store_true", help="search everything published to the target, every project")
+    s.add_argument("--target")
+    s.add_argument("--limit", type=int, default=20)
     s = sub.add_parser("worker", help="redeploy the Worker that serves a target with this pack's code (after a Worker change)")
     s.add_argument("--target")
     s.add_argument("--zone", help="the Cloudflare zone (default: the host's last two labels)")
@@ -3628,6 +3838,8 @@ def dispatch(a):
         return viewer(a.target, a.dry_run, a.force)
     if a.cmd == "worker":
         return worker(a.target, a.yes, a.zone)
+    if a.cmd == "search" and a.published:
+        return search(Repo(a.repo), a.query, True, a.target, a.limit)
     repo = Repo(ledger_root(a.repo))
     if a.cmd == "share":
         return share(repo, a.id, a.ttl, a.target)
@@ -3650,6 +3862,8 @@ def dispatch(a):
         return describe(repo, a.id, a.text, a.clear)
     if a.cmd == "created":
         return created(repo, a.id, a.date, a.auto)
+    if a.cmd == "search":
+        return search(repo, a.query, False, a.target, a.limit)
     if a.cmd == "link":
         return link(repo)
     if a.cmd == "publish":

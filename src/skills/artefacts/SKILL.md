@@ -13,7 +13,7 @@ Publish **artefacts** from this repo to storage the user owns. Usage: `{%cmd art
 `{%cmd artefacts%} check [id|path]`, `{%cmd artefacts%} vendor <page>`, `{%cmd artefacts%} tag <id> <tag>…`,
 `{%cmd artefacts%} publish <id>|--all|--changed`, `{%cmd artefacts%} urls`,
 `{%cmd artefacts%} versions <id>`, `{%cmd artefacts%} rollback <id> <commit>`, `{%cmd artefacts%} unpublish <id>`,
-`{%cmd artefacts%} open [id]`, `{%cmd artefacts%} signin`, `{%cmd artefacts%} share <id> [--ttl 7d]`, `{%cmd artefacts%} link`, `{%cmd artefacts%} serve` (local targets).
+`{%cmd artefacts%} open [id]`, `{%cmd artefacts%} signin`, `{%cmd artefacts%} share <id> [--ttl 7d]`, `{%cmd artefacts%} link`, `{%cmd artefacts%} serve` (local targets), `{%cmd artefacts%} search "<words>"`.
 
 **The rule.** An artefact is a file or folder under `artefacts/` (at the ledger root: the workspace
 root, or the repo), **published from a commit, to a bucket the user owns**. It is never published
@@ -339,6 +339,16 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   - **The Worker.** After a change to the Worker (`artefacts_worker/index.js`), `SCRIPT worker [--target T]`
     says what it would deploy, and `worker --yes` redeploys it with the target's route, bucket and Access
     settings (the signing key, a Worker secret, is kept). It changes the live site: only on the owner's word.
+- **Searching what artefacts say.** Each publish keeps the current version's text beside it
+  (`<address>/_/text.txt`: a page's visible text and alt text, Markdown as written, a PDF's text), named as `text` in
+  its record and its folder's index. The viewer's search matches a word in an artefact's details **or** its text
+  (`#tag` stays tags-only), fetching the texts the first time a search needs them, and shows a snippet with the words
+  marked where they matched the text. Artefacts published before this have no text: `publish --all --dry-run` lists
+  them as `would-index`, and `publish --all` (or `--changed`) fills it in without a new version.
+  - **For an agent:** `SCRIPT search "<words>" [--json]` searches this repo's artefacts as committed (no network);
+    `--published [--target T]` searches everything published to the target, every project, from the kept texts.
+    Every word must match; results are ranked (title first, then how often the words occur), each with its id or
+    address, title, URL and a snippet. Reach for it before reading artefacts one by one.
 - **Created dates.** Each artefact keeps when it was created as `created:` in `artefacts.yaml`.
   - `adopt` sets it from git: the author date of the commit that first added its files, followed through
     renames and archive moves. `new` sets it to now. `publish` fills it in if it's missing.

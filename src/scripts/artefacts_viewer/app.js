@@ -259,9 +259,54 @@
     const hay = (r) => [r.c.title, r.name, r.c.source, r.c.location, r.folder, r.c.feature && `feature ${r.c.feature}`,
       r.c.current, r.c.type, r.c.description, ...tagsOf(r.c)].filter(Boolean).join(" ").toLowerCase();
     // a word "#name" (or "tag:name") must be one of the artefact's tags; any other word is searched for anywhere
+    // What artefacts say (014): each one's text, kept beside it at publish (c.text), fetched the first time a search
+    // has a word that isn't a tag, a few at a time, and kept for the visit. A word matches the details or the text.
+    const texts = new Map();  // bpath → {raw, low}
+    let textsLoading = 0, textsT = 0;
+    const loadTexts = () => {
+      const want = all.filter((r) => r.c.text && !texts.has(r.bpath));
+      if (!want.length || textsLoading) return;
+      textsLoading = want.length;
+      let i = 0;
+      const next = async () => {
+        while (i < want.length) {
+          const r = want[i++];
+          try {
+            const res = await fetch(at(r.c.text), { credentials: "same-origin" });
+            const raw = res.ok ? await res.text() : "";
+            texts.set(r.bpath, { raw, low: raw.toLowerCase() });
+          } catch { texts.set(r.bpath, { raw: "", low: "" }); }
+          textsLoading--;
+          clearTimeout(textsT);
+          textsT = setTimeout(() => show(), textsLoading ? 300 : 0);  // results fill in as the texts arrive
+        }
+      };
+      for (let k = 0; k < 6; k++) next();
+    };
+    const inText = (r, w) => { const t = texts.get(r.bpath); return !!t && t.low.includes(w); };
     const matches = (r, w) => {
       const m = /^(?:#|tag:)(.+)$/.exec(w);
-      return m ? tagsOf(r.c).includes(m[1]) : hay(r).includes(w);
+      return m ? tagsOf(r.c).includes(m[1]) : hay(r).includes(w) || inText(r, w);
+    };
+    // where the words matched in the text: a short line of it, the words marked
+    const snip = (r, cls = "snip") => {
+      const ws = words().filter((w) => !/^(?:#|tag:)/.test(w) && !hay(r).includes(w) && inText(r, w));
+      if (!ws.length) return null;
+      const { raw, low } = texts.get(r.bpath);
+      const i = Math.min(...ws.map((w) => low.indexOf(w)));
+      const a = Math.max(0, i - 50), z = Math.min(raw.length, i + 160);
+      const line = (a ? "…" : "") + raw.slice(a, z).replace(/\s+/g, " ") + (z < raw.length ? "…" : "");
+      const lowLine = line.toLowerCase(), parts = [];
+      let k = 0;
+      while (k < line.length) {
+        let best = -1, len = 0;
+        for (const w of ws) { const j = lowLine.indexOf(w, k); if (j >= 0 && (best < 0 || j < best)) { best = j; len = w.length; } }
+        if (best < 0) { parts.push(line.slice(k)); break; }
+        if (best > k) parts.push(line.slice(k, best));
+        parts.push(el("mark", {}, line.slice(best, best + len)));
+        k = best + len;
+      }
+      return el("div", { class: cls, title: "Where it matched, in what it says" }, ...parts);
     };
     const words = () => q.toLowerCase().split(/\s+/).filter(Boolean);
     const tagOn = (t) => words().includes(`#${t}`) || words().includes(`tag:${t}`);
@@ -324,7 +369,7 @@
         el("strong", {}, r.c.title || r.name),
         el("div", { class: "line" }, suffix(r.c), tag(r.c)),
         el("div", { class: "line muted" }, current(r.c), dated(r.c)),
-        descOf(r.c)));
+        descOf(r.c), snip(r)));
     const dirHead = (s) => el("summary", {},
       icon(TYPES.folder, 18),
       s.href ? el("a", { href: s.href, class: "dname", title: "Open this folder's own page" }, s.label) : el("span", { class: "dname" }, s.label),
@@ -481,7 +526,7 @@
             el("td", { class: "st" }, starBtn(r.bpath)),
             el("td", { class: "ico" }, lookPic(r, "tiny")),
             el("td", { class: "name" }, el("div", { class: "nline" }, el("a", { href: href(r) }, r.c.title || r.name), tag(r.c)),
-              descOf(r.c, "desc small")),
+              descOf(r.c, "desc small"), snip(r, "snip small")),
             el("td", {}, suffix(r.c)),
             el("td", {}, current(r.c)),
             dateCell(bornOf(r.c)),
@@ -513,7 +558,7 @@
         // above the preview: what it is (title, description, date); below it: previous / next, then the strip
         el("div", { class: "caption" },
           el("div", {}, r.folder ? el("span", { class: "muted" }, `${r.folder} / `) : null,
-            starBtn(r.bpath), " ", el("a", { href: href(r) }, el("strong", {}, c.title || r.name)), " ", suffix(c), tag(c), descOf(c, "desc full")),
+            starBtn(r.bpath), " ", el("a", { href: href(r) }, el("strong", {}, c.title || r.name)), " ", suffix(c), tag(c), descOf(c, "desc full"), snip(r)),
           el("span", { class: "muted cdate" }, current(c), dated(c))),
         c.unpublished
           ? el("div", { class: "slide gone" }, picture(c), el("p", { class: "muted" }, "Unpublished: every version is still kept."))
@@ -1400,7 +1445,7 @@
     const recentItem = (r) => el("a", { class: `recent${r.c.unpublished ? " gone" : ""}`, href: href(r), "data-p": r.bpath, "data-ql": "" },
       lookPic(r, "tiny"),
       el("div", { class: "rmeta" }, el("div", { class: "rtitle" }, r.c.title || r.name),
-        el("div", { class: "rsub" }, r.folder ? el("span", { class: "mono" }, r.folder) : null, suffix(r.c))),
+        el("div", { class: "rsub" }, r.folder ? el("span", { class: "mono" }, r.folder) : null, suffix(r.c)), snip(r, "snip small")),
       el("span", { class: "rwhen", title: when(changedAt(r)) }, ago(changedAt(r))),
       starBtn(r.bpath));
     // Home's hero: the last ten changes as a carousel that moves on by itself, one slide every HERO_MS, with their
@@ -1498,6 +1543,7 @@
       for (const k of VIEWS) document.body.classList.toggle(`v-${k}`, k === v);
       document.body.classList.toggle("tl-wide", v === "timeline");
       const ws = words();
+      if (ws.some((w) => !isTagWord(w))) loadTexts();
       const found = all.filter((r) => ws.every((w) => matches(r, w)) && (!starOnly || stars.has(r.bpath)));
       const counts = new Map();
       for (const r of all) for (const tg of tagsOf(r.c)) counts.set(tg, (counts.get(tg) || 0) + 1);
@@ -1515,7 +1561,7 @@
       rows = scopeOk.length ? allRows(scope) : found;
       flat = walk(scope);
       const n = rows.length, f = nFolders(scope);
-      sbCount.textContent = `${n} artefact${n === 1 ? "" : "s"}${q ? ` match “${q}”` : f ? ` · ${f} folder${f === 1 ? "" : "s"}` : ""}`;
+      sbCount.textContent = `${n} artefact${n === 1 ? "" : "s"}${q ? ` match “${q}”` : f ? ` · ${f} folder${f === 1 ? "" : "s"}` : ""}${q && textsLoading ? " · searching contents…" : ""}`;
       sbStars.textContent = `★ ${all.filter((r) => stars.has(r.bpath)).length}`;
       sbUpdated.textContent = node.updated ? `Published ${ago(node.updated)}` : "";
       sbUpdated.title = node.updated ? when(node.updated) : "";

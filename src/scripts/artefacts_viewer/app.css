@@ -829,3 +829,9 @@ body.index .thumb:has(> .qlbtn) { container-type: inline-size; position: relativ
 .thumbpop .tp-t { padding: 6px 8px 0; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .thumbpop .tp-s { padding: 2px 8px 6px; font-size: 11px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .qlbtn { transition: none; } .thumbpop.on { animation: none; } }
+
+/* content search (014): where the words matched in what an artefact says */
+.snip { margin-top: 4px; font-size: 12px; line-height: 1.45; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.snip.small { font-size: 11.5px; -webkit-line-clamp: 2; }
+.snip mark { background: rgb(255 210 87 / .45); color: var(--fg); border-radius: 2px; padding: 0 1px; }
+body.cd-thumb .card .snip, body.cd-name .card .snip { display: none; }

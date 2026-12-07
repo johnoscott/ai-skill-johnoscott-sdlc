@@ -99,6 +99,7 @@ in the child, under its own project name.
 | `describe <id> "text"` | A description: commentary shown with the artefact and searchable. |
 | `created <id> <date>` | Sets when it was created: where the timeline places it. |
 | `share <id>` | A signed, expiring link for someone without an account. |
+| `search "<words>" [--published]` | Finds artefacts by what they say: this repo's, or everything published. |
 
 A content change makes a new version. A change of tags, description, place or date updates the
 record without one.
@@ -163,7 +164,8 @@ artefacts in the order the view shows them, and **Space** opens and closes it, a
 preview, which steps through time, Quick Look follows the list in front of you. On a touch screen the button
 is always shown and a tap opens it.
 
-Search finds words anywhere, including descriptions; `#tag` filters by tag. In the side bar's Tags, a click
+Search finds words anywhere, including descriptions and what the artefacts themselves say (pages, Markdown
+and PDFs), with a snippet showing where; `#tag` filters by tag. In the side bar's Tags, a click
 chooses one tag, Shift-click adds more, and ✕ clears them. The theme button
 switches light and dark, and previews follow it.
 
