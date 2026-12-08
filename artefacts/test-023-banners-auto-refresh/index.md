@@ -34,3 +34,14 @@ page was told it wasn't in front.
 
 **All 6 pass.** Still for the owner: a real macOS banner from the installed app on the live site (it needs the
 browser's permission, which only a person can give).
+
+## Re-run: iPhone and iPad (2026-12-08)
+
+The owner: "BUG: the notifications dont work in ios safari". The cause is a limit of iOS: a Safari tab can't ask
+for notifications, and a Home Screen app shows them only from a service worker for a push. 023's banners can't
+reach iOS, so the fix is Web Push (024). Meanwhile the switch is renamed and explains itself there.
+
+| Check | Expected | Got |
+|---|---|---|
+| iPhone user agent, ⚙ | "Notification banners", switched off and greyed out, with the Home Screen and Web Push explanation | as expected |
+| Mac, ⚙ | "Notification banners", usable | usable, with the permission state |

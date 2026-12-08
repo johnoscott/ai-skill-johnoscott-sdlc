@@ -2313,12 +2313,16 @@
       }
       paintBell();
     }
-    // ---- Settings (023): macOS banners, and Auto-refresh. Behind ⚙ beside the bell; kept in this browser.
+    // ---- Settings (023): notification banners, and Auto-refresh. Behind ⚙ beside the bell; kept in this browser.
     const BANNERS_KEY = "sdlc-artefacts-banners", AUTO_KEY = "sdlc-artefacts-autorefresh";
     const pref = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v === "1"; } catch { return d; } };
     const savePref = (k, v) => { try { localStorage.setItem(k, v ? "1" : "0"); } catch { /* private mode */ } };
     let bannersOn = pref(BANNERS_KEY, false), autoOn = pref(AUTO_KEY, true);
-    const canBanner = () => typeof Notification !== "undefined";
+    // iPhone and iPad: a Safari tab can't ask for notifications at all, and a Home Screen app only shows them from a
+    // service worker, for a push (Web Push, 024): the page's own banners never reach them, so the switch is off there
+    const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    const STANDALONE = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+    const canBanner = () => !IOS && typeof Notification !== "undefined";
     const bannersLive = () => bannersOn && canBanner() && Notification.permission === "granted";
     // A system notification (a macOS banner) for an event, when the viewer isn't in front: behind other windows,
     // or in a background tab. In front, the card is enough. Clicking it brings the viewer forward on that event.
@@ -2387,27 +2391,30 @@
     const setBtn = el("button", { type: "button", class: "setbtn", title: "Settings", "aria-label": "Settings", "aria-haspopup": "dialog",
       "aria-expanded": "false" }, ico("settings", 16));
     const setPop = el("div", { class: "setpop", role: "dialog", "aria-label": "Settings", hidden: "" });
-    const toggle = (label, hint, on, change) => {
+    const toggle = (label, hint, on, change, disabled = false) => {
       const box = el("input", { type: "checkbox", role: "switch" });
-      box.checked = on;
+      box.checked = on; box.disabled = disabled;
       box.addEventListener("change", () => change(box));
       return el("label", { class: "setrow" }, box, el("span", {}, el("strong", {}, label), el("span", { class: "muted" }, hint)));
     };
-    const permText = () => !canBanner() ? "This browser can't show system notifications."
+    const permText = () => IOS ? (STANDALONE
+        ? "Not on iPhone and iPad yet: banners here come with Web Push. Until then, new changes show as cards while the viewer is open."
+        : "On iPhone and iPad, banners need the viewer on your Home Screen (Share → Add to Home Screen) and Web Push, coming next. Until then, new changes show as cards while it's open.")
+      : !canBanner() ? "This browser can't show system notifications."
       : Notification.permission === "denied" ? "Blocked: allow notifications for this site in the browser's settings, then turn this on."
-      : Notification.permission === "granted" ? (bannersOn ? "On: new changes show as macOS banners when the viewer isn't in front." : "Allowed by macOS; off here.")
-      : "Turning it on asks macOS for permission, once.";
+      : Notification.permission === "granted" ? (bannersOn ? "On: new changes show as banners when the viewer isn't in front." : "Allowed; off here.")
+      : "Turning it on asks your permission, once.";
     function paintSettings() {
       setPop.replaceChildren(el("div", { class: "sethead" }, "Settings"),
         el("div", { class: "setsec" }, "Notifications"),
-        toggle("macOS banners", permText(), bannersOn, async (box) => {
+        toggle("Notification banners", permText(), bannersOn && canBanner(), async (box) => {
           if (box.checked && canBanner() && Notification.permission === "default") {
             try { await Notification.requestPermission(); } catch { /* an old Safari: callback form only */ }
           }
           bannersOn = box.checked && canBanner() && Notification.permission === "granted";
           savePref(BANNERS_KEY, bannersOn);
           paintSettings();
-        }),
+        }, !canBanner()),
         el("div", { class: "setsec" }, "Updates"),
         toggle("Auto-refresh", "New artefacts and changes appear without a reload; a new version of the viewer reloads the page when you're idle. Checks every minute.", autoOn, (box) => {
           autoOn = box.checked; savePref(AUTO_KEY, autoOn); applyUpdates(); paintSettings();
