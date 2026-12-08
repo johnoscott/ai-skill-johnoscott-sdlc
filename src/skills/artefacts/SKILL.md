@@ -49,6 +49,7 @@ pages or `artefacts/publish-log.jsonl` any other way.
 | it off the site, kept registered | `SCRIPT unpublish <id>` |
 | it gone | `SCRIPT delete <id>` (`--dry-run` first; run it when the user asked to delete that artefact, else ask): off the site and out of the registry, into the viewer's Deleted area, versions kept; its files in git stay (ask before `git rm`). `SCRIPT restore <id>` undoes it |
 | to find one | `SCRIPT search '<words or fields>'` (below) |
+| to know what happened lately | `SCRIPT feed` (the project's newest events, as the viewer's Feed shows them) |
 
 **Batches need a dry run and a yes.** Before `publish --all` or `publish --changed`, run it with `--dry-run`,
 show the list, and publish only after the user says yes, unless they asked for exactly that batch in so many
@@ -317,7 +318,7 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
 - Each viewer page lists **everything below it, nested by the repo's folders** (where each artefact's files
   live now), with search over the whole subtree. It looks and works like VS Code (its Light+ and Dark+
   themes): a title bar, a side bar, a breadcrumb bar over the view, and a status bar. The title bar, always shown:
-  the side-bar button (shows and hides the side bar) and the name over the side bar; the views (Home, Cards, List, Carousel, Timeline)
+  the side-bar button (shows and hides the side bar) and the name over the side bar; the views (Home, Feed, Cards, List, Carousel, Timeline)
   as tabs from the content's left edge (icons only below 1280px; a second row on a phone); the search, wide, in the
   space to their right. Icons are Lucide's (ISC licence), inlined in `app.js` (`LUCIDE`, `ico()`): add any new one
   there rather than a text glyph. Focusing the
@@ -326,10 +327,21 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   the query, as Gmail does. The query syntax: a word matches anywhere (details or content); `name:`, `tag:` (or
   `#x`), `folder:` (`in:`), `kind:` (`type:`), `text:` (content only), `desc:`, `file:`, `feature:`, `commit:`,
   `is:starred|unpublished|published`, `after:`/`before:` (created, `YYYY-MM-DD`) search one field; `"two words"`
-  is a phrase; `-word` leaves out what matches. Keys: ⌘1–⌘5 (Ctrl elsewhere) the views, ⌘F or `/` the
+  is a phrase; `-word` leaves out what matches. Keys: ⌘1–⌘6 (Ctrl elsewhere) the views, ⌘F or `/` the
   search, ⌘\ the side bar; holding ⌘ for 300 ms shows each key on its control. Drag the side bar's right edge to
   resize it (remembered; double-click resets).
-  The views are **Home**, Cards, List, Carousel and **Timeline**; Home is the default.
+  The views are **Home**, **Feed**, Cards, List, Carousel and **Timeline**; Home is the default.
+  - **Feed** (⌘2) is what happened, newest first, by day: every publish, republish, rollback, move, tag change,
+    description, unpublish, delete and restore. Each command writes its event to `feed.json` beside its project's
+    index (the newest 500; a project's first event brings the history its records hold; `SCRIPT feed --rebuild`
+    makes it again). Shown as a **List** (the title and what happened; the commit and its message; the path and
+    who, "author via agent") or **Posts** (one column, the thumbnail full width), each with its size on the slider;
+    filters All, Published, Changed, Removed, and Starred only; the side bar's folder and the search narrow it.
+    Quick Look on an event opens the version it made (`?look=<path>@<commit>`). A line marks what's new since the
+    last visit; repeated publishes of one artefact fold into one row.
+  - **Notifications**: while a viewer tab is visible it reads the feeds every minute; events made since it opened
+    arrive as cards in the top right (the thumbnail, what happened, Open, Show in Feed; a publish goes after 8 s, a
+    removal stays; pointing pauses them). The bell counts what hasn't been seen in the Feed (in this browser).
   - **Cards** has a bar above it: **Details** (Thumbnail only, with its Name, or all the Details; the title is
     in each card's tooltip), **Group by** Folder (nested, the default), None, Tag (an artefact shows under
     each of its tags; Untagged last) or Day (the day each was created, newest first), and **Sort by** with ▲/▼, the same sort as the List's. Both remembered.

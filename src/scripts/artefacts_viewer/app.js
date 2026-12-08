@@ -52,6 +52,16 @@
     eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
     moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+    "rss": '<path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/>',
+    "upload": '<path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>',
+    "folder-input": '<path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10"/><path d="m9 16 3-3-3-3"/>',
+    "tag": '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>',
+    "pencil": '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
+    "rotate-ccw": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+    "bell": '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
+    "check-check": '<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>',
+    "link": '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    "gallery-vertical-end": '<path d="M7 2h10"/><path d="M5 6h14"/><rect width="18" height="12" x="3" y="10" rx="2"/>',
   };
   const ico = (name, size = 16, cls = "") => {
     const n = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -240,7 +250,7 @@
 
   // Grid (thumbnails) or list, remembered per browser.
   const VIEW_KEY = "sdlc-artefacts-view-v3";  // v3: the default became Home
-  const VIEWS = ["home", "grid", "list", "carousel", "timeline"];
+  const VIEWS = ["home", "feed", "grid", "list", "carousel", "timeline"];  // 020: the Feed is second (⌘2)
   const URLQ = new URLSearchParams(location.search);  // ?view=timeline&dir=v: a link can pick the view
   const getView = () => {
     if (VIEWS.includes(URLQ.get("view"))) return URLQ.get("view");
@@ -257,11 +267,13 @@
     if (!loc && c.source) loc = c.source.startsWith("artefacts/") ? c.source.split("/").slice(0, 2).join("/") : c.source;
     return loc ? loc.split("/").slice(0, -1).map((label) => ({ label })) : [];
   };
+  const feedPaths = new Set();  // 020: the nodes that hold artefacts, each with its feed.json
   async function collect(node, trail = []) {
     const rows = [], subs = [];
     for (const [name, c] of Object.entries(node.children || {})) {
       const bpath = node.path ? `${node.path}/${name}` : name;
       if (c.kind === "artefact") {
+        feedPaths.add(node.path || "");
         const dirs = [...trail, ...locDirs(c)];
         rows.push({ name, c, bpath, dirs, folder: dirs.map((d) => d.label).join("/") });
       } else {
@@ -857,7 +869,8 @@
       return n && (n.matches("a, button") ? n : n.querySelector("a[href]"));  // a List row: its name
     };
     function lookNode(p) {
-      const r = all.find((x) => x.bpath === p);
+      const [bp, ver] = p.split("@");  // a Feed event: <path>@<commit>, the version it made
+      const r = all.find((x) => x.bpath === bp);
       if (!r) return null;
       if (lookList[lookIdx] !== p) {  // a link or a reload: the list on screen, from the first place it's shown
         lookList = lookItems(contentEl).map((n) => n.dataset.p);
@@ -876,7 +889,8 @@
             el("div", { class: "modal-title" }, starBtn(r.bpath), " ",
               r.folder ? el("span", { class: "muted" }, `${r.folder} / `) : null,
               el("strong", {}, c.title || r.name), " ", suffix(c),
-              el("span", { class: "muted" }, (c.created ? ` · created ${when(c.created)}` : "") + ` · changed ${when(c.made || c.updated)}`)),
+              ver ? el("span", { class: "muted" }, ` · ${(() => { const ev = feedEvents.find((e) => e.address === bp && e.commit === ver); return ev && ev.version ? `v${ev.version} · ` : ""; })()}${ver.slice(0, 7)}`)
+                : el("span", { class: "muted" }, (c.created ? ` · created ${when(c.created)}` : "") + ` · changed ${when(c.made || c.updated)}`)),
             el("div", { class: "navs" },
               el("button", { type: "button", class: "nav", title: "Previous (←)", "aria-label": "Previous", onclick: () => step(-1), disabled: !many }, ico("chevron-left", 18)),
               el("span", { class: "pos" }, `${lookIdx + 1} / ${n}`),
@@ -884,9 +898,10 @@
               el("a", { href: href(r), class: "btn" }, "Its page"),
               c.unpublished ? null : el("a", { href: liveUrl(r), class: "btn", target: "_blank", rel: "noopener" }, "Open ", ico("external-link", 13)),
               closeBtn())),
-          c.unpublished
-            ? el("div", { class: "modal-body gone" }, picture(c), el("p", { class: "muted" }, "Unpublished: every version is still kept."))
-            : el("iframe", { class: "modal-body", src: liveUrl(r), title: c.title || r.name })));
+          ver ? el("iframe", { class: "modal-body", src: at("_v", bp, ver) + "/" + (c.type === "pdf" && c.source ? c.source.split("/").pop() : ""), title: `${c.title || r.name}, ${ver}` })
+            : c.unpublished
+              ? el("div", { class: "modal-body gone" }, picture(c), el("p", { class: "muted" }, "Unpublished: every version is still kept."))
+              : el("iframe", { class: "modal-body", src: liveUrl(r), title: c.title || r.name })));
       wrap.step = many ? step : null;
       wrap.look = true;
       return wrap;
@@ -1519,7 +1534,10 @@
       list: { min: 28, max: 160, def: 48, label: "Thumbnail size", css: "--list-thumb" },
       carousel: { min: 56, max: 220, def: 84, label: "Strip thumbnail size", css: "--strip-thumb" },
       home: { min: 32, max: 120, def: 56, label: "Thumbnail size", css: "--home-thumb" },
+      "feed-list": { min: 56, max: 240, def: 96, label: "Thumbnail size", css: "--feed-thumb" },
+      "feed-posts": { min: 360, max: 900, def: 560, label: "Post width", css: "--feed-col" },
     };
+    const sizeKey = () => view === "feed" ? `feed-${feedLayout}` : view;  // the Feed: one size for each layout
     const sizes = (() => { try { const v = JSON.parse(localStorage.getItem(SIZE_KEY) || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; } })();
     const sizeOf = (k) => { const z = SIZES[k], v = Number(sizes[k]); return Number.isFinite(v) && v > 0 ? Math.min(z.max, Math.max(z.min, v)) : z.def; };
     const applySizes = () => { for (const [k, z] of Object.entries(SIZES)) document.body.style.setProperty(z.css, `${sizeOf(k)}px`); };
@@ -1527,17 +1545,17 @@
     const sizeInput = el("input", { type: "range", step: "1", "aria-label": "Thumbnail size" });
     const sizeBox = el("label", { class: "vsize" }, el("span", {}, "Size"), sizeInput);
     sizeInput.addEventListener("input", () => {
-      if (!SIZES[view]) return;
-      sizes[view] = Number(sizeInput.value);
+      if (!SIZES[sizeKey()]) return;
+      sizes[sizeKey()] = Number(sizeInput.value);
       try { localStorage.setItem(SIZE_KEY, JSON.stringify(sizes)); } catch { /* private mode */ }
       applySizes();
     });
     const paintSize = () => {
-      const z = SIZES[view];
+      const z = SIZES[sizeKey()];
       sizeBox.hidden = !z;
       if (!z) return;
-      sizeInput.min = z.min; sizeInput.max = z.max; sizeInput.value = sizeOf(view);
-      sizeBox.title = `${z.label} (remembered for this view)`;
+      sizeInput.min = z.min; sizeInput.max = z.max; sizeInput.value = sizeOf(sizeKey());
+      sizeBox.title = `${z.label} (remembered for this view${view === "feed" ? " and layout" : ""})`;
     };
 
     // Home: a dashboard of what changed. The very latest is the hero; then a few figures, recent changes by
@@ -1678,13 +1696,153 @@
       paintSize();
       paintAct();
       if (v !== "timeline") tlApi = null;
-      const content = rows.length ? (v === "home" ? home() : v === "list" ? list() : v === "carousel" ? carousel() : v === "timeline" ? timeline() : grid()).filter(Boolean) : [];
+      const content = rows.length ? (v === "home" ? home() : v === "feed" ? feedView() : v === "list" ? list() : v === "carousel" ? carousel() : v === "timeline" ? timeline() : grid()).filter(Boolean) : [];
       body.replaceChildren(...(content.length ? content : [el("p", { class: "muted empty" }, `Nothing here matches “${q}”.`)]));
       for (const [k, btn] of Object.entries(buttons)) { btn.setAttribute("aria-selected", String(k === v)); btn.classList.toggle("on", k === v); }
       if (picked) markPicked();
     };
+    // ---- The Feed (020): what happened to the artefacts in view, newest first, from each project's feed.json.
+    // List (three lines a row) or Posts (one column, the thumbnail full width), each with its size on the slider.
+    // An event's artefact must be in view (the side bar's folder, the search, starred-only, hidden deleted).
+    const FEED_LAYOUT_KEY = "sdlc-artefacts-feed-layout", FEED_SEEN_KEY = "sdlc-artefacts-feed-seen";
+    let feedLayout = (() => { try { return localStorage.getItem(FEED_LAYOUT_KEY) === "posts" ? "posts" : "list"; } catch { return "list"; } })();
+    let feedFilter = "all", feedEvents = [], feedLoaded = false, feedLoading = null;
+    const feedOpen = new Set();  // folded runs of publishes the reader opened
+    let feedSeen = (() => { try { return localStorage.getItem(FEED_SEEN_KEY) || ""; } catch { return ""; } })();  // the newest seen
+    let feedLine = feedSeen;  // this visit's "new since your last visit" line
+    const evKey = (e) => `${e.address}|${e.action}|${e.at}|${e.commit || ""}`;
+    const saveSeen = (iso) => {
+      if (!iso || iso <= feedSeen) return;
+      feedSeen = iso;
+      try { localStorage.setItem(FEED_SEEN_KEY, iso); } catch { /* private mode */ }
+    };
+    // every project's feed below this page, merged; the events new since the last load
+    function loadFeed() {
+      if (feedLoading) return feedLoading;
+      feedLoading = Promise.all([...feedPaths].map((p) => fetch(at(p, "_", "feed.json"), { cache: "no-store" })
+        .then((r) => r.ok ? r.json() : null).then((j) => (j && Array.isArray(j.events) ? j.events : [])).catch(() => [])))
+        .then((lists) => {
+          const keys = new Set(), out = [];
+          for (const e of lists.flat()) { const k = evKey(e); if (e && e.at && e.address && !keys.has(k)) { keys.add(k); out.push(e); } }
+          out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+          const before = new Set(feedEvents.map(evKey)), first = !feedLoaded;
+          feedEvents = out; feedLoaded = true; feedLoading = null;
+          if (first && !feedSeen && out[0]) { saveSeen(out[0].at); feedLine = feedSeen; }  // a first visit: nothing is new yet
+          return first ? [] : out.filter((e) => !before.has(evKey(e)));
+        });
+      return feedLoading;
+    }
+    const FEED_ACT = {
+      published: ["pub", "upload", "Published", "published"], republished: ["pub", "upload", "Back online", "published"],
+      "rolled-back": ["back", "history", "Rolled back", "published"], restored: ["back", "rotate-ccw", "Restored", "changed"],
+      moved: ["chg", "folder-input", "Moved", "changed"], retagged: ["chg", "tag", "Tags changed", "changed"],
+      described: ["chg", "pencil", "Described", "changed"], unpublished: ["gone", "eye-off", "Unpublished", "removed"],
+      deleted: ["gone", "trash-2", "Deleted", "removed"],
+    };
+    const actOf = (e) => FEED_ACT[e.action] || ["chg", "history", e.action, "changed"];
+    const isPub = (e) => actOf(e)[3] === "published";
+    const vTxt = (e) => e.version ? `v${e.version}` : "";
+    const feedVerb = (e) => {
+      switch (e.action) {
+        case "published": return ["published ", el("b", {}, vTxt(e))];
+        case "republished": return ["back online as ", el("b", {}, vTxt(e))];
+        case "rolled-back": return ["rolled back to ", el("b", {}, vTxt(e))];
+        case "moved": return ["moved to ", el("code", {}, e.to || "")];
+        case "retagged": return ["tags ", ...(e.added || []).map((t) => el("span", { class: "ftag add" }, `#${t}`)),
+          ...(e.removed || []).map((t) => el("span", { class: "ftag rem" }, `#${t}`))];
+        case "described": return ["new description"];
+        case "restored": return ["restored ", el("span", { class: "muted" }, "(not yet online)")];
+        default: return [actOf(e)[2].toLowerCase()];
+      }
+    };
+    const feedWho = (e) => [e.author || "", e.by && e.by !== "cli" ? el("span", { class: "muted" }, `${e.author ? " via " : ""}${e.by}`) : null];
+    const feedRec = (e) => all.find((x) => x.bpath === e.address);
+    const feedPath = (e, r) => r ? [...r.dirs.map((d) => d.label), r.name].join(" / ") : e.location || e.address;
+    const feedP = (e) => `${e.address}@${e.commit || ""}`;
+    const feedPic = (e, r, cls) => {
+      const p = picture({ thumb: e.thumb, type: r ? r.c.type : e.kind, source: r ? r.c.source : e.location }, cls);
+      if (actOf(e)[0] === "gone") p.classList.add("dim");
+      p.append(el("button", { type: "button", class: "qlbtn", title: "Quick Look (Space)", "aria-label": `Quick Look: ${e.title || e.id}`,
+        onclick: (x) => { x.preventDefault(); x.stopPropagation(); openLook(feedP(e), x.currentTarget); } },
+      ico("eye", 16), el("span", { class: "ql-l" }, "Quick Look")));
+      return p;
+    };
+    const copyLink = (r) => el("button", { type: "button", class: "ficon-btn", title: "Copy its link", "aria-label": "Copy its link",
+      onclick: (x) => { x.preventDefault(); try { navigator.clipboard.writeText(new URL(liveUrl(r), location.href).href); x.currentTarget.classList.add("done"); } catch { /* no clipboard */ } } }, ico("link", 14));
+    const feedActs = (r, labelled) => r ? [
+      r.c.unpublished ? null : el("a", { class: "ficon-btn", href: liveUrl(r), target: "_blank", rel: "noopener", title: "Open" }, ico("external-link", 14), labelled ? " Open" : null),
+      el("a", { class: "ficon-btn", href: href(r), title: "Its page and versions" }, ico("history", 14), labelled ? " Versions" : null),
+      copyLink(r)] : [];
+    const feedMore = (run, k) => run > 1 ? el("button", { type: "button", class: "fmore", onclick: () => { feedOpen.has(k) ? feedOpen.delete(k) : feedOpen.add(k); show(); } },
+      feedOpen.has(k) ? "Fold them" : `and ${run - 1} more`) : null;
+    function feedRow(e, r, run, k) {
+      const [cls, icon, label] = actOf(e), unread = e.at > feedLine;
+      return el("div", { class: `fev${unread ? " unread" : ""}${r ? goneCls(r.c) : ""}`, "data-p": feedP(e), "data-ql": "", "data-ev": evKey(e) },
+        el("span", { class: "fdot", "aria-label": unread ? "new" : null }),
+        el("span", { class: `fchip ${cls}`, title: label }, ico(icon, 14)),
+        feedPic(e, r, "fthumb"),
+        el("div", { class: "fwhat" },
+          el("div", { class: "l1" }, r ? el("a", { href: href(r), class: `ft${cls === "gone" ? " struck" : ""}` }, e.title || e.id) : el("span", { class: "ft" }, e.title || e.id),
+            " ", el("span", { class: "fverb" }, ...feedVerb(e)), " ", feedMore(run, k)),
+          el("div", { class: "l2" }, ...(e.commit && e.subject ? [ico("git-commit-horizontal", 12), el("code", {}, e.commit.slice(0, 7)), " ", el("span", {}, e.subject)]
+            : [el("span", {}, `${label}: no new version`)])),
+          el("div", { class: "l3" }, ico("folder", 12), el("span", { class: "fpath" }, feedPath(e, r)), el("span", {}, " · ", ...feedWho(e)))),
+        el("span", { class: "fwhen", title: when(e.at) }, ago(e.at)),
+        el("span", { class: "facts" }, ...feedActs(r, false)));
+    }
+    function feedPost(e, r, run, k) {
+      const [cls, icon, label] = actOf(e), unread = e.at > feedLine;
+      return el("article", { class: `fpost${unread ? " unread" : ""}${r ? goneCls(r.c) : ""}`, "data-p": feedP(e), "data-ql": "", "data-ev": evKey(e) },
+        el("div", { class: "ph" }, el("span", { class: `fchip ${cls}` }, ico(icon, 14)),
+          el("div", { class: "who" }, el("div", {}, ...feedWho(e)), el("div", { class: "muted" }, label)),
+          el("span", { class: "fwhen", title: when(e.at) }, ago(e.at)), el("span", { class: "fdot" })),
+        feedPic(e, r, "fbig"),
+        el("div", { class: "pb" },
+          el("div", { class: "t" }, r ? el("a", { href: href(r), class: cls === "gone" ? "struck" : "" }, e.title || e.id) : e.title || e.id, " ", el("span", { class: "fverb" }, ...feedVerb(e))),
+          e.commit && e.subject ? el("div", { class: "m" }, ico("git-commit-horizontal", 12), el("code", {}, e.commit.slice(0, 7)), " ", e.subject) : null,
+          el("div", { class: "l3" }, ico("folder", 12), el("span", { class: "fpath" }, feedPath(e, r)))),
+        feedMore(run, k) ? el("div", { class: "pmore" }, feedMore(run, k)) : null,
+        el("div", { class: "pa" }, ...feedActs(r, true), r ? starBtn(r.bpath) : null));
+    }
+    const markRead = () => { const n = feedEvents[0]; if (n) { saveSeen(n.at); feedLine = feedSeen; } paintBell(); show(); };
+    const feedView = () => {
+      if (!feedLoaded) { loadFeed().then(() => { paintBell(); if (view === "feed") show(); }); return [el("p", { class: "muted empty" }, "Loading the feed…")]; }
+      const inView = new Set(rows.map((r) => r.bpath));
+      const shown = feedEvents.filter((e) => inView.has(e.address) && (e.action !== "deleted" || !hideDel || delOnly));
+      const counts = { all: shown.length, published: 0, changed: 0, removed: 0 };
+      for (const e of shown) counts[actOf(e)[3]]++;
+      const list = feedFilter === "all" ? shown : shown.filter((e) => actOf(e)[3] === feedFilter);
+      const bar = el("div", { class: "cardbar feedbar" },
+        seg("Layout", [["list", el("span", {}, ico("list", 13), " List")], ["posts", el("span", {}, ico("gallery-vertical-end", 13), " Posts")]], feedLayout, (k) => {
+          feedLayout = k; try { localStorage.setItem(FEED_LAYOUT_KEY, k); } catch { /* private mode */ } applySizes(); paintSize(); show();
+        }),
+        seg("Show", [["all", `All ${counts.all}`], ["published", `Published ${counts.published}`], ["changed", `Changed ${counts.changed}`], ["removed", `Removed ${counts.removed}`]],
+          feedFilter, (k) => { feedFilter = k; show(); }),
+        el("button", { type: "button", class: `fstar${starOnly ? " on" : ""}`, "aria-pressed": String(starOnly), onclick: () => setStarOnly(!starOnly) }, ico("star", 13), " Starred only"),
+        el("button", { type: "button", class: "flink", onclick: markRead }, ico("check-check", 13), " Mark all read"));
+      if (!list.length) return [bar, el("p", { class: "muted empty" }, feedEvents.length ? "Nothing in the feed matches." : "Nothing has happened here yet: the feed starts with the next publish.")];
+      const out = [], wrap = el("div", { class: feedLayout === "posts" ? "fposts" : "flist" });
+      let day = "", lineDone = !list.some((e) => e.at > feedLine);
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i], r = feedRec(e);
+        let run = 1;  // repeated publishes of one artefact, one after another: one row, "and N more"
+        while (isPub(e) && i + run < list.length && isPub(list[i + run]) && list[i + run].address === e.address && dayKey(list[i + run].at) === dayKey(e.at)) run++;
+        const k = evKey(e);
+        if (!lineDone && e.at <= feedLine) { wrap.append(el("div", { class: "fsince" }, "New since your last visit ↑")); lineDone = true; }
+        const d = dayKey(e.at);
+        if (d !== day) { day = d; wrap.append(el("div", { class: "fday" }, dayName(d), el("span", { class: "n" }, String(list.filter((x) => dayKey(x.at) === d).length)))); }
+        const one = feedLayout === "posts" ? feedPost : feedRow;
+        wrap.append(one(e, r, run, k));
+        if (run > 1 && feedOpen.has(k)) for (let j = 1; j < run; j++) wrap.append(one(list[i + j], r, 1, ""));
+        i += run - 1;
+      }
+      out.push(bar, wrap);
+      if (view === "feed" && feedEvents[0]) saveSeen(feedEvents[0].at);  // seen: the bell clears; the line stays for this visit
+      requestAnimationFrame(paintBell);
+      return out;
+    };
     // The views, as editor tabs
-    const TABS = { home: ["Home", "house"], grid: ["Cards", "layout-grid"], list: ["List", "list"], carousel: ["Carousel", "gallery-horizontal"], timeline: ["Timeline", "chart-gantt"] };
+    const TABS = { home: ["Home", "house"], feed: ["Feed", "rss"], grid: ["Cards", "layout-grid"], list: ["List", "list"], carousel: ["Carousel", "gallery-horizontal"], timeline: ["Timeline", "chart-gantt"] };
     const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent), MOD = MAC ? "⌘" : "Ctrl+";
     // holding ⌘ (Ctrl elsewhere) for 300 ms shows each shortcut on its control; letting go, or using one, hides them
     const kbd = (keys) => el("span", { class: "kbd", "aria-hidden": "true" }, keys);
@@ -2082,7 +2240,7 @@
       hidePop();
       const item = th.closest("[data-p]");
       if (!item || !th.querySelector("img") || th.closest(".cluster, .pick.on, .hero") || th.getBoundingClientRect().width >= QL_SMALL) return;
-      const r = all.find((x) => x.bpath === item.dataset.p);
+      const r = all.find((x) => x.bpath === item.dataset.p.split("@")[0]);
       if (!r) return;
       if (Date.now() - popGone < 300) showPop(th, r);
       else popT = setTimeout(() => showPop(th, r), 300);
@@ -2094,6 +2252,73 @@
     for (const ev of ["pointerdown", "keydown", "wheel"]) document.addEventListener(ev, hidePop, true);
     document.addEventListener("scroll", hidePop, true);
     if (all.length) { show(); syncLayers(); }
+    // ---- Notifications (020): while the tab is visible, the feeds are read every minute. Events made since the tab
+    // opened arrive as cards in the top right (one style: wide and short, the thumbnail on the left); a publish goes
+    // after 8 s (the strip counts down), a removal stays; pointing at the cards pauses them and shows Dismiss all.
+    // The bell counts events not yet seen (since the Feed was last open, in this browser) and hides or shows the cards.
+    const TAB_START = new Date(Date.now() - 1000).toISOString().replace(/\.\d+Z$/, "Z");
+    const bellBadge = el("span", { class: "bbadge", hidden: "" });
+    const bellBtn = el("button", { type: "button", class: "bellbtn", title: "Notifications", "aria-label": "Notifications" }, ico("bell", 16), bellBadge);
+    const nCount = el("span", {});
+    const nHead = el("div", { class: "nhead" }, nCount, el("button", { type: "button", class: "flink", onclick: () => dismissAll() }, "Dismiss all"));
+    const nStack = el("div", { class: "ncards", role: "region", "aria-label": "Notifications", "aria-live": "polite" }, nHead);
+    let nPaused = false, nHidden = false;
+    function paintBell() {
+      const n = feedEvents.filter((e) => e.at > feedSeen).length;
+      bellBadge.hidden = !n; bellBadge.textContent = n > 99 ? "99+" : String(n);
+      bellBtn.title = n ? `${n} new in the Feed` : "Notifications";
+      if (buttons.feed) buttons.feed.classList.toggle("has-new", n > 0 && view !== "feed");
+      const k = nStack.querySelectorAll(".ncard").length;
+      nCount.textContent = `${k} notification${k === 1 ? "" : "s"}`;
+      nStack.hidden = nHidden || !k;
+    }
+    const dismissAll = () => { nStack.querySelectorAll(".ncard").forEach((n) => n.remove()); paintBell(); };
+    bellBtn.addEventListener("click", () => {
+      if (!nStack.querySelector(".ncard")) { show("feed"); return; }  // nothing showing: the bell opens the Feed
+      nHidden = !nHidden; bellBtn.classList.toggle("on", nHidden); paintBell();
+    });
+    nStack.addEventListener("pointerenter", () => { nPaused = true; nStack.classList.add("solid"); });
+    nStack.addEventListener("pointerleave", () => { nPaused = false; nStack.classList.remove("solid"); });
+    function notify(e) {
+      const r = feedRec(e), [cls, icon, label] = actOf(e), life = cls === "gone" ? 0 : 8000;
+      const strip = life ? el("span", { class: "nlife" }) : null;
+      const card = el("div", { class: `ncard ${cls}` },
+        picture({ thumb: e.thumb, type: r ? r.c.type : e.kind, source: e.location }, `nthumb${cls === "gone" ? " dim" : ""}`),
+        el("div", { class: "ninfo" },
+          el("div", { class: "na" }, ico(icon, 12), ` ${label}${e.version ? ` · v${e.version}` : ""}`),
+          el("div", { class: `nt${cls === "gone" ? " struck" : ""}` }, e.title || e.id),
+          el("div", { class: "nm" }, e.subject || (e.action === "moved" ? `to ${e.to}` : feedPath(e, r))),
+          el("div", { class: "nw" }, feedPath(e, r).split(" / ").slice(-2).join(" / "), " · ", ...feedWho(e)),
+          el("div", { class: "nbtns" },
+            r && !r.c.unpublished ? el("a", { class: "nbtn p", href: liveUrl(r), target: "_blank", rel: "noopener" }, "Open") : null,
+            el("button", { type: "button", class: "nbtn", onclick: () => {
+              card.remove(); paintBell(); feedFilter = "all"; show("feed");
+              requestAnimationFrame(() => { const n = contentEl.querySelector(`[data-ev="${CSS.escape(evKey(e))}"]`); if (n) { n.scrollIntoView({ block: "center" }); n.classList.add("flash"); } });
+            } }, "Show in Feed"))),
+        el("button", { type: "button", class: "nx", title: "Dismiss", "aria-label": "Dismiss", onclick: () => { card.remove(); paintBell(); } }, ico("x", 12)),
+        strip);
+      nHead.after(card);
+      if (life) {
+        let left = life;
+        const tick = setInterval(() => {
+          if (!card.isConnected) { clearInterval(tick); return; }
+          if (nPaused) return;
+          left -= 100; strip.style.transform = `scaleX(${Math.max(0, left / life)})`;
+          if (left <= 0) { clearInterval(tick); card.remove(); paintBell(); }
+        }, 100);
+      }
+      paintBell();
+    }
+    async function pollFeed() {
+      if (document.hidden) return;
+      const fresh = await loadFeed();
+      for (const e of fresh.filter((x) => x.at >= TAB_START).reverse()) notify(e);
+      if (fresh.length && view === "feed") show(); else paintBell();
+    }
+    loadFeed().then(() => { paintBell(); if (view === "feed") show(); });
+    setInterval(pollFeed, 60000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) pollFeed(); });
+    if (all.length) document.body.append(nStack);
 
     if (!all.length) {
       return el("main", {}, crumbs(node.path), el("h1", {}, node.title || "Artefacts"), el("p", {}, "Nothing published here yet."));
@@ -2126,7 +2351,7 @@
       el("header", { class: "titlebar" },
         el("div", { class: "tb-left" }, navButton, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts")),
         el("div", { class: "searchbox" }, el("span", { class: "s-ic", "aria-hidden": "true" }, ico("search", 15)), search, optBtn, kbd(`${MOD}F`), drop),
-        tabsBar),
+        tabsBar, bellBtn),
       el("aside", { class: "sidenav" }, starSec, folderSec, tagSection, delSec),
       el("div", { class: "scrim", onclick: () => setNav(false) }),
       contentEl,

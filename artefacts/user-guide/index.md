@@ -121,7 +121,7 @@ hidden. A page can name an image instead with `<meta name="artefact:thumbnail" c
 
 Every folder of the site has the same viewer, laid out like VS Code (in its Light+ and Dark+ themes):
 a **side bar** with starred artefacts, a **folder tree** and the tags, under a head that is always shown:
-the side-bar button (shows and hides the side bar, or ⌘\), the name and the search (⌘F or `/`); the views as tabs (⌘1–⌘5; hold ⌘ to see the keys on the page), and a status bar. Drag the side bar's edge to make it wider or narrower (double-click to reset). Choosing a folder narrows every view to what's in it; on a phone the
+the side-bar button (shows and hides the side bar, or ⌘\), the name and the search (⌘F or `/`); the views as tabs (⌘1–⌘6; hold ⌘ to see the keys on the page), and a status bar. Drag the side bar's edge to make it wider or narrower (double-click to reset). Choosing a folder narrows every view to what's in it; on a phone the
 side bar slides over the page. The file icon in the Folders header lists the artefacts in the tree too,
 as files with their type's icon. Clicking one selects it in the view you're in; hover its row for ↗ (its own
 page) and a button that copies its link.
@@ -130,10 +130,20 @@ page) and a button that copies its link.
   slide, a play / pause button, and hovering a thumbnail shows its slide), a few figures, recent changes by day, and your
   starred artefacts. Star (☆) anything to pin it there and in the side bar. Signed in, your stars
   follow you to every browser and device; on a local preview they stay in the browser.
+- **Feed** (⌘2): what happened, newest first, by day: each publish, rollback, move, tag change, description,
+  unpublish, delete and restore, with who did it ("Johno Scott via claude-code"). **List** gives three lines a
+  row (the title and what happened; the commit and its message; where it is); **Posts** shows one column of
+  cards with the thumbnail full width. The size slider sets each. Filter by Published, Changed or Removed, or
+  Starred only; the side bar's folder and the search narrow it too. A line marks what's new since your last
+  visit, and Quick Look on an event opens the version it made. `artefacts.py feed` shows the same from a terminal.
+- **Notifications**: while the viewer is open, anything published, moved or removed arrives within a minute as a
+  card in the top right, with its thumbnail, **Open** and **Show in Feed**. A publish's card goes by itself after a
+  few seconds; a removal's stays until you close it. The bell counts what you haven't seen in the Feed, and hides
+  or shows the cards.
 - **Deleted** artefacts stay where they were, struck through and dimmed. The side bar's **Deleted** section
   lists them, with **All Deleted** to see only those, and an eye button that hides them everywhere else.
   Search finds them with `is:deleted`.
-- A **size slider** sets the thumbnail size in Home, Cards, List and the Carousel, each remembered.
+- A **size slider** sets the thumbnail size in Home, Feed, Cards, List and the Carousel, each remembered.
 
 - **Timeline** (the default). Artefacts placed in time over a calendar of months, weeks and days,
   opening on the last month with today near the right edge. The weeks around today are named (This
