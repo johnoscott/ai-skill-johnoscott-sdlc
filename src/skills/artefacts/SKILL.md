@@ -346,6 +346,14 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   - **Notifications**: while a viewer tab is visible it reads the feeds every minute; events made since it opened
     arrive as cards in the top right (the thumbnail, what happened, Open, Show in Feed; a publish goes after 8 s, a
     removal stays; pointing pauses them). The bell counts what hasn't been seen in the Feed (in this browser).
+  - **Settings** (⚙ beside the bell, kept in this browser): **macOS banners** shows new events as system
+    notifications (the thumbnail, what happened, by whom) while the viewer is open but not in front, behind
+    other windows or in a background tab; turning it on asks the browser for permission once, and clicking a
+    banner brings the viewer forward on that event in the Feed. **Auto-refresh** (on by default) keeps an
+    open page current: new artefacts and changes appear without a reload, and a new version of the viewer
+    reloads the page once it's idle (a minute without input, nothing open). Off, the status bar offers
+    "New changes: refresh" or "A new version of the viewer: reload" instead. With the viewer closed nothing
+    arrives: that needs Web Push, not built yet.
   - **Cards** has a bar above it: **Details** (Thumbnail only, with its Name, or all the Details; the title is
     in each card's tooltip), **Group by** Folder (nested, the default), None, Tag (an artefact shows under
     each of its tags; Untagged last) or Day (the day each was created, newest first), and **Sort by** with ▲/▼, the same sort as the List's. Both remembered.
