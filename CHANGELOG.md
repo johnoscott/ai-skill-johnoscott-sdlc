@@ -2,6 +2,14 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 022 Sharing, part 1: shares as records — 2026-12-08
+
+- `share <id>`, `share --path <folder>` (with `--hide`, `--snapshot`) and `share --everything`, each a recorded link with an expiry (at most 90 days) and `--versions` for earlier versions; `--dry-run` lists what it would show.
+- `shares` lists and manages them: show, hide/unhide, extend, link, relink (a new link that ends the old), revoke (on the recipient's next request), delete.
+- The Worker reads the share records on every shared request and cuts indexes, feed and metadata down to what a share shows; `_shares/` is never served. Share links made before 022 no longer work.
+- Testing: the real Worker runs against a folder bucket in the tests, and locally with `make dev-share` (`make share ARGS=…`).
+- Still to come (022.B1): the access log, the owner's Shares panel, shares for named people.
+
 ## 023 macOS banners and auto-refresh — 2026-12-08
 
 - The viewer's **Settings** (⚙ beside the bell): **macOS banners** turn new feed events into system notifications (thumbnail, what happened, by whom) while the viewer isn't in front; clicking one shows the event in the Feed. Permission is asked once, on your click.
