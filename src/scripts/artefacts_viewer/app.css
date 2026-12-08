@@ -1056,6 +1056,17 @@ body { --feed-pub: #2e9d57; --feed-chg: #b08800; --feed-gone: #c74e39; --feed-ba
 .setrow input[type="checkbox"]:checked { background: var(--accent); }
 .setrow input[type="checkbox"]:checked::after { transform: translateX(12px); }
 .setrow input[type="checkbox"]:focus-visible { outline: 1px solid var(--focus); outline-offset: 2px; }
+/* Web Push (024): this device's test, and the devices banners go to */
+.setrow2 { padding: 2px 4px 4px 44px; }
+.setbtn2 { all: unset; cursor: pointer; font-size: 12px; padding: 4px 10px; border-radius: 5px; border: 1px solid var(--line); color: var(--fg); }
+.setbtn2:hover { background: var(--hover); }
+.setbtn2:disabled { cursor: default; opacity: .7; }
+.setdev { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 4px 4px; font-size: 13px; color: var(--muted); }
+.setdev.me { color: var(--fg); }
+.setdevname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setx { all: unset; cursor: pointer; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 4px; color: var(--muted); }
+.setx:hover { background: var(--hover); color: var(--fg); }
+.seterr { margin-top: 6px; font-size: 12px; color: #e5534b; }
 .sb-note { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; margin-right: 8px;
   border-radius: 4px; background: rgba(255, 255, 255, .18); font-weight: 600; }
 .sb-note:hover { background: rgba(255, 255, 255, .3); }

@@ -24,6 +24,8 @@ export const pushHostOk = (endpoint) => {
 };
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 const cat = (...parts) => { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let i = 0; for (const p of parts) { out.set(p, i); i += p.length; } return out; };
+// VAPID's subject: the site (an https URL); a local run (http) names a stand-in, which push services accept
+const subjectOf = (env, origin) => env.VAPID_SUBJECT || (origin.startsWith("https:") ? origin : "https://localhost");
 const u8 = (b) => (b instanceof Uint8Array ? b : new Uint8Array(b));
 
 async function readJSON(env, key) {
@@ -149,7 +151,7 @@ export async function runOutbox(env, origin, fetchFn = fetch) {
   const subs = (await readJSON(env, SUBS_KEY)) || { v: 1, devices: {} };
   const devices = Object.entries(subs.devices || {}).slice(0, MAX_DEVICES);
   if (!events.length || !devices.length) return { sent: 0, files: files.length, events: events.length };
-  const v = await vapid(env), subject = origin, results = {};
+  const v = await vapid(env), subject = subjectOf(env, origin), results = {};
   let changed = false, sent = 0;
   for (const [id, dev] of devices) {
     const mine = dev.only === "publishes" ? events.filter((e) => PUBLISHES.has(e.action)) : events;
@@ -187,7 +189,7 @@ export async function pushRoute(env, request, url, rest) {
   subs.devices = subs.devices || {};
   if (rest === "" && m === "GET") {
     const v = await vapid(env), state = (await readJSON(env, STATE_KEY)) || {};
-    return json(200, { key: v.public, devices: Object.entries(subs.devices).map(([id, d]) => shown(id, d)), last_sent: state.last_sent || null });
+    return json(200, { on: !!env.HOST, key: v.public, devices: Object.entries(subs.devices).map(([id, d]) => shown(id, d)), last_sent: state.last_sent || null });
   }
   let body = {};
   if (m === "POST" || m === "DELETE") {
@@ -222,7 +224,7 @@ export async function pushRoute(env, request, url, rest) {
     if (!dev) return json(404, { error: "no such device" });
     const payload = { web_push: 8030, mutable: true, notification: { title: "Test banner", body: "Banners from the artefacts site reach this device.",
       navigate: feedUrl(url.origin, "", null), tag: "test" }, sdlc: { test: true } };
-    const status = await sendPush(env, await vapid(env), dev, payload, url.origin);
+    const status = await sendPush(env, await vapid(env), dev, payload, subjectOf(env, url.origin));
     if (status === 404 || status === 410) { delete subs.devices[body.id]; await put(env, SUBS_KEY, subs); }
     return json(status >= 200 && status < 300 ? 200 : 502, { id: body.id, status });
   }

@@ -197,7 +197,7 @@ async function forPeople(env, request, url, inner, ctx) {
 export default {
   // 024: the minute's cron sends the outbox the CLI wrote (push.js); deployed with the schedule only when push is on
   async scheduled(event, env, ctx) {
-    if (env.HOST) ctx.waitUntil(runOutbox(env, `https://${env.HOST}`).catch(() => null));
+    if (env.HOST) ctx.waitUntil(runOutbox(env, env.ORIGIN || `https://${env.HOST}`).catch(() => null));
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);

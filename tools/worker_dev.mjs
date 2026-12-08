@@ -8,6 +8,10 @@ const [, , root, port = "8796"] = process.argv;
 const worker = (await import(new URL("../src/scripts/artefacts_worker/index.js", import.meta.url))).default;
 const env = { SIGNING_KEY: process.env.SIGNING_KEY, BUCKET: folderBucket(root) };
 if (!env.SIGNING_KEY) { console.error("SIGNING_KEY isn't set"); process.exit(2); }
+// Web Push (024) locally: the Worker's minute cron, run here every minute (`make share` queues to the preview's outbox)
+Object.assign(env, { HOST: `localhost:${port}`, ORIGIN: `http://localhost:${port}` });
+setInterval(() => { const waits = []; worker.scheduled({ cron: "* * * * *" }, env, { waitUntil: (p) => waits.push(p) });
+  Promise.allSettled(waits); }, 60000);
 
 // People shares (025) locally: a stand-in for Cloudflare Access on /_for, in this tool only (never in the Worker).
 // /_for without a sign-in shows a local page asking for an email (no code is sent); with one, each /_for request
