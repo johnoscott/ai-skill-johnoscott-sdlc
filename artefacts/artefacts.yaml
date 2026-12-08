@@ -453,3 +453,10 @@ artefacts:
     created: '2026-12-08T04:32:14Z'
     tags:
     - test
+  test-025-access-log:
+    title: 'Test: proof of access for shares (025, phase 2)'
+    source: artefacts/test-025-access-log
+    kind: md
+    created: '2026-12-08T09:54:08Z'
+    tags:
+    - test

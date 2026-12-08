@@ -194,3 +194,84 @@ def test_shares_need_a_worker_served_target(env):  # noqa: F811
     r, _ = env
     with pytest.raises(art.Fail, match="nothing makes private"):
         art.share(r, "rollout")
+
+
+# ---- 025: proof of access
+
+MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15"
+PHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1"
+
+
+@needs_node
+def test_opening_a_share_is_logged_once_per_viewer_and_page(env, tmp_path):  # noqa: F811
+    worker_target(tmp_path)
+    r, bucket = published(env)
+    out = art.share(r, path="docs", hide=["docs/drafts"])
+    sid, base = out["share"], f"/_share/{out['share']}/"
+    u = urllib.parse.urlsplit(out["url"])
+    mac = {"user-agent": MAC, "cf-connecting-ip": "203.0.113.77", "cf-ipcountry": "AU", "cf-ray": "r1"}
+    phone = {"user-agent": PHONE, "cf-connecting-ip": "2001:db8:abcd:12::1", "cf-ipcountry": "NZ"}
+    first = fetch(bucket, [{"path": f"{u.path}?{u.query}", "headers": mac}])[0]
+    ck = first["headers"]["set-cookie"].split(";")[0]
+    page = base + "acme/widget-app/rollout/"
+    fetch(bucket, [
+        {"path": page, "cookie": ck, "headers": mac},                                   # a page: logged
+        {"path": page, "cookie": ck, "headers": mac},                                   # again at once: a repeat
+        {"path": base + "acme/widget-app/_/index.json", "cookie": ck, "headers": mac},  # data: not logged
+        {"path": base + "_viewer/app.js", "cookie": ck, "headers": mac},                # the viewer: not logged
+        {"path": base + "acme/widget-app/idea/", "cookie": ck, "headers": mac},         # hidden (404): not logged
+        {"path": page, "cookie": ck, "headers": phone},                                 # another viewer: logged
+    ])
+    log = json.loads((bucket / f"_shares/log/{sid}.json").read_text())
+    assert [(e["ev"], e["key"]) for e in log["events"]] == [
+        ("open-link", "acme/widget-app/_/"), ("view", "acme/widget-app/rollout/index.html"),
+        ("view", "acme/widget-app/rollout/index.html")]
+    opened_, mac_view, phone_view = log["events"]
+    assert log["count"] == 3 and log["first"] == opened_["at"] and log["last"] == phone_view["at"]
+    assert mac_view == {**mac_view, "address": "acme/widget-app/rollout", "who": {"type": "link"}, "ip": "203.0.113.0/24",
+                        "country": "AU", "ua": "Safari 18 · macOS", "ray": "r1"}
+    assert phone_view["ip"] == "2001:db8:abcd::/48" and phone_view["ua"] == "Safari 18 · iPhone"
+    assert "203.0.113.77" not in json.dumps(log) and "Mozilla" not in json.dumps(log)  # never the full IP or agent
+    # the log is never served, to the recipient or anyone
+    assert fetch(bucket, [{"path": base + f"_shares/log/{sid}.json", "cookie": ck},
+                          {"path": f"/_shares/log/{sid}.json"}])[0]["status"] == 404
+
+    shown = art.shares(r, "log", sid)
+    assert shown["opened"] == 3 and [e["ev"] for e in shown["events"]] == ["view", "view", "open-link"]  # newest first
+    assert all(e.get("local") for e in shown["events"]) and "not tamper-proof" in shown["note"]
+    assert art.shares(r, "log", sid, limit=1)["shown"] == 1
+    row = art.shares(r)["shares"][0]
+    assert row["opened"] == 3 and row["last_opened"] == phone_view["at"]
+    assert art.shares(r, "show", sid)["opened"] == 3
+
+
+@needs_node
+def test_the_log_keeps_the_newest_2000_within_180_days(env, tmp_path):  # noqa: F811
+    worker_target(tmp_path)
+    r, bucket = published(env)
+    out = art.share(r, "rollout")
+    sid = out["share"]
+    old = [{"at": "2020-01-01T00:00:00Z", "ev": "view", "key": "x", "ip": "", "ua": ""}]
+    recent = [{"at": f"2026-12-0{1 + i % 7}T00:00:{i % 60:02d}Z", "ev": "view", "key": f"k{i}", "ip": "", "ua": ""}
+              for i in range(2000)]
+    (bucket / "_shares/log").mkdir(parents=True)
+    (bucket / f"_shares/log/{sid}.json").write_text(json.dumps({"v": 1, "count": 2001, "first": "2020-01-01T00:00:00Z",
+                                                                "last": recent[-1]["at"], "events": old + recent}))
+    opened(bucket, out["url"])
+    log = json.loads((bucket / f"_shares/log/{sid}.json").read_text())
+    assert len(log["events"]) == 2000 and log["count"] == 2002          # trimmed, the total kept
+    assert log["events"][0]["key"] == "k1" and log["events"][-1]["ev"] == "open-link"
+    assert log["first"] == "2020-01-01T00:00:00Z"
+
+
+@needs_node
+def test_a_deleted_share_can_take_its_log_with_it(env, tmp_path):  # noqa: F811
+    worker_target(tmp_path)
+    r, bucket = published(env)
+    out = art.share(r, "rollout")
+    opened(bucket, out["url"])
+    sid = out["share"]
+    assert (bucket / f"_shares/log/{sid}.json").exists()
+    art.shares(r, "revoke", sid)
+    art.shares(r, "delete", sid, purge_log=True)
+    assert not (bucket / f"_shares/log/{sid}.json").exists()

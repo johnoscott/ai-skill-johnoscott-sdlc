@@ -3887,20 +3887,44 @@ def share(repo: Repo, aid: str | None = None, ttl: str = "7d", target: str | Non
                     f"{rec['id']}` ends it at once"}
 
 
+def read_share_log(b, sid: str) -> dict:
+    """A share's access log (025), written by the Worker: {count, first, last, events (oldest first)}."""
+    log = read_json(b, f"_shares/log/{sid}.json")
+    return log if isinstance(log, dict) and isinstance(log.get("events"), list) else \
+        {"v": 1, "count": 0, "first": None, "last": None, "events": []}
+
+
+def _opened(log: dict) -> dict:
+    last = log.get("last")
+    out = {"opened": int(log.get("count") or 0), "last_opened": last}
+    if last:
+        out["last_opened_local"] = _local({"at": last}).get("local")
+    return out
+
+
 def shares(repo: Repo, action: str = "list", sid: str | None = None, refs: list[str] | None = None,
-           ttl: str | None = None, target: str | None = None, purge_log: bool = False) -> dict:
+           ttl: str | None = None, target: str | None = None, purge_log: bool = False, limit: int = 50) -> dict:
     """List and manage shares: list, show, hide, unhide, extend, link (a new copy of the link), relink (a new link
-    that ends the old ones), revoke, delete (a revoked one)."""
+    that ends the old ones), revoke, delete (a revoked one), log (who opened what, newest first)."""
     cfg, tname, tcfg, b, k = _share_target(repo, target)
     reg = read_registry(b)
     if action == "list":
-        rows = [_shown(r) for r in sorted(reg["shares"].values(), key=lambda r: r.get("created") or "", reverse=True)]
+        rows = [{**_shown(r), **_opened(read_share_log(b, r["id"]))}
+                for r in sorted(reg["shares"].values(), key=lambda r: r.get("created") or "", reverse=True)]
         return {"target": tname, "shares": rows, "count": len(rows)}
     if not sid or sid not in reg["shares"]:
         raise Fail(f"no share {sid!r} (known: {', '.join(reg['shares']) or 'none'})")
     rec, rev = reg["shares"][sid], reg.get("rev", 0)
     if action == "show":
-        return {"target": tname, **_shown(rec, visible_set(b, rec)), "hide": rec.get("hide") or [], "scope": rec["scope"]}
+        return {"target": tname, **_shown(rec, visible_set(b, rec)), **_opened(read_share_log(b, sid)),
+                "hide": rec.get("hide") or [], "scope": rec["scope"]}
+    if action == "log":
+        log = read_share_log(b, sid)
+        events = [_local(e) for e in reversed(log["events"])][:max(1, limit)]
+        return {"target": tname, "share": sid, "label": rec.get("label", ""), **_opened(log), "first_opened": log.get("first"),
+                "kept": len(log["events"]), "shown": len(events), "events": events,
+                "note": "a record kept by the site, not tamper-proof evidence; repeats by the same viewer within 15 "
+                        "minutes count once, and thumbnails and data files aren't counted"}
     if action == "link":
         if _status(rec) != "active":
             raise Fail(f"share {sid} is {_status(rec)}")
@@ -4468,13 +4492,14 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--ttl", default="7d", help="how long it lasts: 12h, 7d, 4w (at most 90d)")
     s.add_argument("--dry-run", action="store_true", help="list what it would show; share nothing")
     s.add_argument("--target")
-    s = sub.add_parser("shares", help="list and manage shares: show, hide, unhide, extend, link, relink, revoke, delete")
+    s = sub.add_parser("shares", help="list and manage shares: show, hide, unhide, extend, link, relink, revoke, delete, log")
     s.add_argument("action", nargs="?", default="list",
-                   choices=["list", "show", "hide", "unhide", "extend", "link", "relink", "revoke", "delete"])
+                   choices=["list", "show", "hide", "unhide", "extend", "link", "relink", "revoke", "delete", "log"])
     s.add_argument("sid", nargs="?", help="the share's id (s_…)")
     s.add_argument("refs", nargs="*", help="for hide/unhide: artefact ids, addresses or folders")
     s.add_argument("--ttl", help="for extend: how long from now (at most 90d)")
     s.add_argument("--purge-log", action="store_true", help="for delete: also remove its access log")
+    s.add_argument("--limit", type=int, default=50, help="for log: how many entries, newest first (default 50)")
     s.add_argument("--target")
     s = sub.add_parser("serve", help="serve a dir target over http so its viewer works (local trials)")
     s.add_argument("--target")
@@ -4597,7 +4622,7 @@ def dispatch(a):
     if a.cmd == "share":
         return share(repo, a.id, a.ttl, a.target, a.path, a.everything, a.versions, a.label, a.hide, a.snapshot, a.dry_run)
     if a.cmd == "shares":
-        return shares(repo, a.action, a.sid, a.refs, a.ttl, a.target, a.purge_log)
+        return shares(repo, a.action, a.sid, a.refs, a.ttl, a.target, a.purge_log, a.limit)
     if a.cmd == "init":
         return init(repo, a.project, a.group, a.target)
     if a.cmd == "new":

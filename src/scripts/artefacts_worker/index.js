@@ -14,6 +14,8 @@
 //   here the token is checked against the share's record on every request, kept in a cookie for that share
 //   only, and only the share's visible set is served, from the bucket path without the prefix. Viewer pages
 //   link relatively, so they work under it. The owner's own links (/_auth) must have scope "" (everything).
+// * Proof of access (025): opening a share link and each page or PDF viewed through it are logged per share in
+//   _shares/log/<id>.json (shares.js, logAccess), in the background; `artefacts.py shares log <id>` reads it.
 // * Without SIGNING_KEY or Access nothing is served (fail closed), except the setup checks under _sdlc/.
 // * Stars that follow you: GET /_prefs reads, PUT /_prefs merges, the signed-in person's preferences, kept in the
 //   bucket under _prefs/<sha256 of who>.json (never served as a file). Only an Access sign-in (by its email) or an
@@ -21,7 +23,8 @@
 //
 // Deployed by `artefacts.py setup index|access --yes`; remove with `wrangler delete --name <name>`.
 import { COOKIE, enc, verify, grants, accessOk, who } from "./auth.js";
-import { SHARE_COOKIE, verifyShare, loadRegistry, shareProblem, visibleSet, shareAccess, filtered, shareTokenFrom } from "./shares.js";
+import { SHARE_COOKIE, verifyShare, loadRegistry, shareProblem, visibleSet, shareAccess, filtered, shareTokenFrom, owner, countsAsView,
+  logAccess } from "./shares.js";
 
 // Preferences (stars): who is asking, and their file
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -102,7 +105,8 @@ const ENDED = (why) => PRIVATE.replace("<h1>Private</h1>", "<h1>This share has e
   "These artefacts are private. Ask their owner for a link, or sign in with\n<code>/sdlc:artefacts signin</code>.",
   why === "invalid" ? "This link isn't valid. Ask whoever sent it for a new one." : "Ask whoever sent it for a new link.");
 
-async function shared(env, request, url, rest) {
+async function shared(env, request, url, rest, ctx) {
+  const later = (p) => { if (ctx && ctx.waitUntil) ctx.waitUntil(p.catch(() => null)); };
   const fail = (why) => text(401, ENDED(why), { "x-sdlc-auth": "required", "referrer-policy": "no-referrer" });
   if (!env.SIGNING_KEY) return fail("invalid");
   const slash = rest.indexOf("/");
@@ -117,6 +121,7 @@ async function shared(env, request, url, rest) {
   if (problem) return fail(problem);
   if (t) {  // keep it in a cookie for this share only, and take it out of the address bar
     const clean = new URL(url); clean.searchParams.delete("t");
+    later(logAccess(env, request, rec, "open-link", inner, null));
     return new Response(null, { status: 302, headers: { location: clean.pathname + clean.search, "cache-control": "no-store",
       "referrer-policy": "no-referrer",
       "set-cookie": `${SHARE_COOKIE}=${t}; Path=/_share/${sid}/; Max-Age=${Math.max(0, Math.floor(tok.exp - Date.now() / 1000))}; HttpOnly; Secure; SameSite=Lax` } });
@@ -128,7 +133,11 @@ async function shared(env, request, url, rest) {
   const vis = await visibleSet(env, rec, reg.rev);
   const acc = shareAccess(vis, rec, inner);
   if (acc.how === "deny") return NOT_FOUND();
-  if (acc.how === "allow") return serve(env, request, url, acc.key, true);
+  if (acc.how === "allow") {
+    const res = await serve(env, request, url, acc.key, true);
+    if (res.status === 200 && request.method === "GET" && countsAsView(acc.key)) later(logAccess(env, request, rec, "view", acc.key, owner(vis, acc.key)));
+    return res;
+  }
   const doc = await filtered(env, vis, rec, acc);
   if (!doc) return NOT_FOUND();
   return new Response(request.method === "HEAD" ? null : JSON.stringify(doc), { headers: { "content-type": "application/json",
@@ -136,7 +145,7 @@ async function shared(env, request, url, rest) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     let key = decodeURIComponent(url.pathname).replace(/^\/+/, "");
     if (key === "_prefs") return prefs(env, request, url);
@@ -165,7 +174,7 @@ export default {
     }
 
     // a share: /_share/<id>/<path>, checked against its record on every request (022)
-    if (key === "_share" || key.startsWith("_share/")) return shared(env, request, url, key.slice("_share/".length));
+    if (key === "_share" || key.startsWith("_share/")) return shared(env, request, url, key.slice("_share/".length), ctx);
 
     if (!key.startsWith("_sdlc/")) {
       if (!env.SIGNING_KEY && !env.ACCESS_AUD) return text(401, PRIVATE, { "x-sdlc-auth": "required" });

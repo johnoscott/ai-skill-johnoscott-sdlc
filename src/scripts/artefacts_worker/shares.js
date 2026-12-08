@@ -113,7 +113,7 @@ export function shareAccess(vis, rec, key) {
   }
   return { how: "deny" };
 }
-function owner(vis, key) {
+export function owner(vis, key) {
   let best = null;
   for (const a of vis.arts.keys()) if ((key === a || key.startsWith(a + "/")) && (!best || a.length > best.length)) best = a;
   return best;
@@ -154,4 +154,70 @@ export async function filtered(env, vis, rec, acc) {
 
 export function shareTokenFrom(request) {
   return cookie(request, SHARE_COOKIE);
+}
+
+// ---- Proof of access (025): one log per share, _shares/log/<id>.json, written in the background.
+// What counts: opening the link, and each page or PDF viewed (not thumbnails, JSON or the viewer's own files); the
+// same viewer (truncated IP and browser) on the same page within 15 minutes counts once. Kept: the newest 2,000
+// entries within 180 days, with a running total. Stored: the time, what, who ("the link" for a link share), the IP
+// cut to /24 or /48, the country, a short browser and OS, and Cloudflare's request id; never the full IP or user
+// agent. A record, not tamper-proof evidence: the owner controls the bucket.
+export const logKey = (sid) => `_shares/log/${sid}.json`;
+const LOG_MAX = 2000, LOG_DAYS = 180, REPEAT_MS = 15 * 60 * 1000;
+
+export function countsAsView(key) {
+  if (key === "" || key.endsWith("/")) key += "index.html";
+  if (key.startsWith("_viewer/") || /(^|\/)_\/thumbs\//.test(key)) return false;
+  return /\.(html?|pdf)$/i.test(key);
+}
+
+export function truncIP(ip) {
+  ip = String(ip || "").trim();
+  if (!ip) return "";
+  if (ip.includes(".") && !ip.includes(":")) {
+    const p = ip.split(".");
+    return p.length === 4 ? `${p[0]}.${p[1]}.${p[2]}.0/24` : "";
+  }
+  const [head, tail = ""] = ip.split("::");
+  const h = head ? head.split(":") : [], t = tail ? tail.split(":") : [];
+  const full = ip.includes("::") ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t] : h;
+  return full.length >= 3 ? `${full.slice(0, 3).map((x) => (parseInt(x, 16) || 0).toString(16)).join(":")}::/48` : "";
+}
+
+export function shortUA(ua) {
+  ua = String(ua || "");
+  const m = (re) => (ua.match(re) || [])[1];
+  const browser = m(/Edg\/(\d+)/) ? `Edge ${m(/Edg\/(\d+)/)}` : m(/Firefox\/(\d+)/) ? `Firefox ${m(/Firefox\/(\d+)/)}`
+    : m(/CriOS\/(\d+)/) ? `Chrome ${m(/CriOS\/(\d+)/)}` : m(/Chrome\/(\d+)/) ? `Chrome ${m(/Chrome\/(\d+)/)}`
+    : m(/Version\/(\d+)[.\d]* .*Safari/) ? `Safari ${m(/Version\/(\d+)[.\d]* .*Safari/)}` : /bot|crawl|spider|preview/i.test(ua) ? "a bot" : "a browser";
+  const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android"
+    : /Mac OS X|Macintosh/.test(ua) ? "macOS" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : "";
+  return os ? `${browser} · ${os}` : browser;
+}
+
+export async function logAccess(env, request, rec, ev, key, address) {
+  const cf = request.cf || {};
+  const entry = { at: new Date().toISOString(), ev, key: key || "", address: address || null, who: { type: "link" },
+    ip: truncIP(request.headers.get("cf-connecting-ip")), country: cf.country || request.headers.get("cf-ipcountry") || "",
+    ua: shortUA(request.headers.get("user-agent")), ray: request.headers.get("cf-ray") || "" };
+  const k = logKey(rec.id), now = Date.now();
+  for (let i = 0; i < 4; i++) {
+    const cur = await env.BUCKET.get(k);
+    let log = { v: 1, count: 0, first: null, last: null, events: [] };
+    if (cur) { try { const j = JSON.parse(await cur.text()); if (j && Array.isArray(j.events)) log = j; } catch { /* start again */ } }
+    const repeat = log.events.some((e) => e.key === entry.key && e.ev === entry.ev && e.ip === entry.ip && e.ua === entry.ua
+      && now - Date.parse(e.at) < REPEAT_MS);
+    if (repeat) return "repeat";
+    const since = now - LOG_DAYS * 86400000;
+    log.events = [...log.events.filter((e) => Date.parse(e.at) >= since), entry].slice(-LOG_MAX);
+    log.count = (log.count || 0) + 1;
+    log.first = log.first || entry.at;
+    log.last = entry.at;
+    const body = JSON.stringify(log);
+    const put = cur ? await env.BUCKET.put(k, body, { onlyIf: { etagMatches: cur.etag }, httpMetadata: { contentType: "application/json" } })
+      : await env.BUCKET.put(k, body, { httpMetadata: { contentType: "application/json" } });
+    if (put) return "logged";
+    await new Promise((r) => setTimeout(r, 40 * (i + 1) + Math.random() * 40));
+  }
+  return "lost";
 }
