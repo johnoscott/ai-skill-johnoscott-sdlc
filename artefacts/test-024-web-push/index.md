@@ -2,7 +2,7 @@
 
 Banners for new changes on the owner's devices, also with the viewer closed: the CLI queues what each command
 records in the bucket's outbox, the Worker sends it once a minute (encrypted and signed, as Web Push requires), and
-the viewer's service worker shows it. Built and tested **locally**; nothing on Cloudflare has changed.
+the viewer's service worker shows it. Built and tested locally, then put live on the owner's word ("go live with push", 2026-12-09): `setup push --yes` and the viewer uploaded, both read back.
 
 ## How it was run
 
@@ -39,5 +39,15 @@ the viewer's service worker shows it. Built and tested **locally**; nothing on C
 
 - **Chrome on the Mac, locally:** in `make dev-share`, turn on Notification banners, Send a test; close the
   viewer, `make share ARGS='publish <id>'`, a banner within a minute, clicking it opens the event.
-- **Live, on the owner's word:** `setup push --yes`, the viewer uploaded, then Safari and Chrome on the Mac and
-  the iPhone's Home Screen app.
+- **Live, on the owner's devices:** Safari and Chrome on the Mac, and the iPhone's Home Screen app (signing in
+  once there).
+
+## Going live (2026-12-09)
+
+| Check | Got |
+|---|---|
+| `setup push --yes` | the Worker redeployed with the one-minute schedule |
+| The viewer, `app.js` and `sw.js` | live copies identical to the source |
+| `/_push` and `/_push/vapid.json` without a sign-in | sent to Cloudflare's sign-in |
+| The site and the fun share | unchanged |
+| `push status` | on, no devices yet |
