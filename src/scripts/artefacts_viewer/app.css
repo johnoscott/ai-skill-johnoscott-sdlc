@@ -1028,3 +1028,8 @@ body { --feed-pub: #2e9d57; --feed-chg: #b08800; --feed-gone: #c74e39; --feed-ba
 .flist .more, .flist .fmore { position: relative; }
 /* the Feed's controls stay in view: they stick just under the breadcrumb bar (26px, also sticky) */
 .feedbar { top: 26px; z-index: 29; }
+/* the Feed's thumbnails: a link to the item, with Quick Look on every size (the List's small thumbnails included) */
+.fpic { display: block; min-width: 0; color: inherit; }
+.fev .fpic { width: var(--feed-thumb, 96px); }
+.fpic .thumb { cursor: pointer; }
+@container (max-width: 111px) { .fev .qlbtn { display: inline-flex; right: 3px; bottom: 3px; padding: 2px 4px; } }

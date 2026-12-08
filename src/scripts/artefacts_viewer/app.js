@@ -1765,7 +1765,8 @@
       p.append(el("button", { type: "button", class: "qlbtn", title: "Quick Look (Space)", "aria-label": `Quick Look: ${e.title || e.id}`,
         onclick: (x) => { x.preventDefault(); x.stopPropagation(); openLook(feedP(e), x.currentTarget); } },
       ico("eye", 16), el("span", { class: "ql-l" }, "Quick Look")));
-      return p;
+      // a click anywhere else on the thumbnail opens the item (its page), as a card's does
+      return r ? el("a", { class: "fpic", href: href(r), title: `Open ${e.title || e.id}` }, p) : p;
     };
     const copyLink = (r) => el("button", { type: "button", class: "ficon-btn", title: "Copy its link", "aria-label": "Copy its link",
       onclick: (x) => { x.preventDefault(); try { navigator.clipboard.writeText(new URL(liveUrl(r), location.href).href); x.currentTarget.classList.add("done"); } catch { /* no clipboard */ } } }, ico("link", 14));
