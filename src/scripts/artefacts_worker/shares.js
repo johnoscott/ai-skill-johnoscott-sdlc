@@ -42,7 +42,7 @@ export async function loadRegistry(env) {
 export function shareProblem(rec, tok) {
   if (!rec) return "unknown";
   if (rec.revoked) return "revoked";
-  if (rec.expires && Date.parse(rec.expires) <= Date.now()) return "expired";
+  if (rec.expires && Date.parse(rec.expires) <= Date.now()) return "expired";  // null: a people share that never ends
   if (tok && Number(rec.gen || 1) !== tok.gen) return "replaced";
   return null;
 }
@@ -195,9 +195,10 @@ export function shortUA(ua) {
   return os ? `${browser} · ${os}` : browser;
 }
 
-export async function logAccess(env, request, rec, ev, key, address) {
+export async function logAccess(env, request, rec, ev, key, address, email = null) {
   const cf = request.cf || {};
-  const entry = { at: new Date().toISOString(), ev, key: key || "", address: address || null, who: { type: "link" },
+  const entry = { at: new Date().toISOString(), ev, key: key || "", address: address || null,
+    who: email ? { type: "email", email } : { type: "link" },
     ip: truncIP(request.headers.get("cf-connecting-ip")), country: cf.country || request.headers.get("cf-ipcountry") || "",
     ua: shortUA(request.headers.get("user-agent")), ray: request.headers.get("cf-ray") || "" };
   const k = logKey(rec.id), now = Date.now();
@@ -206,6 +207,7 @@ export async function logAccess(env, request, rec, ev, key, address) {
     let log = { v: 1, count: 0, first: null, last: null, events: [] };
     if (cur) { try { const j = JSON.parse(await cur.text()); if (j && Array.isArray(j.events)) log = j; } catch { /* start again */ } }
     const repeat = log.events.some((e) => e.key === entry.key && e.ev === entry.ev && e.ip === entry.ip && e.ua === entry.ua
+      && (e.who && e.who.email) === (entry.who.email)
       && now - Date.parse(e.at) < REPEAT_MS);
     if (repeat) return "repeat";
     const since = now - LOG_DAYS * 86400000;
@@ -220,4 +222,49 @@ export async function logAccess(env, request, rec, ev, key, address) {
     await new Promise((r) => setTimeout(r, 40 * (i + 1) + Math.random() * 40));
   }
   return "lost";
+}
+
+// ---- People shares (025): /_for/<path>, behind their own Access application (ACCESS_SHARE_AUD), where a recipient
+// signs in with a code emailed to them. What one sees is every active people share naming their email, together.
+export const peopleOf = (rec) => (rec.people || []).map((e) => String(e).toLowerCase());
+export function sharesFor(reg, email) {
+  return Object.values(reg.shares || {}).filter((r) => r.kind === "people" && !shareProblem(r, null) && peopleOf(r).includes(email));
+}
+// the union of their visible sets; earlier versions only of artefacts a share allowing them shows
+export async function unionSet(env, recs, rev) {
+  const arts = new Map(), nodes = new Set(), versionsFor = new Set(), byArt = new Map();
+  for (const r of recs) {
+    const v = await visibleSet(env, r, rev);
+    for (const [a, c] of v.arts) {
+      arts.set(a, c);
+      if (r.allow && r.allow.versions) versionsFor.add(a);
+      if (!byArt.has(a)) byArt.set(a, []);
+      byArt.get(a).push(r);
+    }
+    for (const n of v.nodes) nodes.add(n);
+  }
+  return { arts, nodes, versionsFor, byArt };
+}
+export function unionAccess(vis, key) {
+  if (key.startsWith("_v/")) {
+    const a = owner(vis, key.slice(3));
+    return a && vis.versionsFor.has(a) ? { how: "allow", key } : { how: "deny" };
+  }
+  return shareAccess(vis, { allow: { versions: false } }, key);
+}
+export async function unionFiltered(env, vis, acc) {
+  if (acc.how === "meta") return filtered(env, vis, { allow: { versions: vis.versionsFor.has(acc.addr) } }, acc);
+  if (acc.how === "feed") {
+    const doc = await filtered(env, vis, { allow: { versions: true } }, acc);
+    if (!doc) return null;
+    const seen = new Set();
+    doc.events = doc.events.filter((e) => {
+      if (vis.versionsFor.has(e.address)) return true;
+      if (seen.has(e.address)) return false;
+      seen.add(e.address);
+      return true;
+    });
+    return doc;
+  }
+  return filtered(env, vis, { allow: { versions: false } }, acc);
 }

@@ -45,9 +45,10 @@ async function accessKeys(env, kid) {
 export async function accessOk(env, request) {
   return !!(await accessClaims(env, request));
 }
-// the verified Access token's claims, or null
-export async function accessClaims(env, request) {
-  if (!env.ACCESS_TEAM || !env.ACCESS_AUD) return null;
+// the verified Access token's claims for one application (by default the site's, the owner's), or null. The people
+// shares' application (/_for, ACCESS_SHARE_AUD) is checked by passing its AUD: a token for one never passes as the other.
+export async function accessClaims(env, request, wantAud = env.ACCESS_AUD) {
+  if (!env.ACCESS_TEAM || !wantAud) return null;
   const jwt = request.headers.get("cf-access-jwt-assertion") || cookie(request, "CF_Authorization");
   try {
     const [h, p, sig] = jwt.split(".");
@@ -55,7 +56,7 @@ export async function accessClaims(env, request) {
     const claims = JSON.parse(new TextDecoder().decode(unb64u(p)));
     if (head.alg !== "RS256") return null;
     const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-    if (!aud.includes(env.ACCESS_AUD) || !(claims.exp > Date.now() / 1000)) return null;
+    if (!aud.includes(wantAud) || !(claims.exp > Date.now() / 1000)) return null;
     if (claims.iss && claims.iss !== `https://${env.ACCESS_TEAM}`) return null;
     const jwk = (await accessKeys(env, head.kid)).find((k) => k.kid === head.kid);
     if (!jwk) return null;

@@ -9,9 +9,11 @@
 // * Routes:
 //     GET    me                        → {owner: true, who}
 //     GET    shares                    → every share, newest first, with its status and how often it was opened
-//     POST   shares                    → make one: {scope, label, ttl, versions, snapshot, hide, dry}; dry lists only
+//     POST   shares                    → make one: {scope, kind (link|people), people, label, ttl, versions, snapshot, hide,
+//                                         dry}; dry lists only. People shares need ACCESS_SHARE_AUD (`setup people`).
 //     GET    shares/<id>               → one, with what it shows
-//     PATCH  shares/<id>               → {label, hide: [...], unhide: [...], ttl (extend from now), versions}
+//     PATCH  shares/<id>               → {label, hide: [...], unhide: [...], ttl (from now; "never" for people), versions,
+//                                         invite: [emails], uninvite: [emails]}
 //     GET    shares/<id>/items         → everything in its scope, each marked hidden or not (for hide and show)
 //     GET    shares/<id>/link          → the link again (active shares)
 //     POST   shares/<id>/relink        → a new link; the earlier ones stop
@@ -59,6 +61,7 @@ async function mintV2(env, sid, gen, exp) {
 }
 const shareRoot = (rec) => (rec.scope.type === "artefact" ? rec.scope.address + "/" : (rec.scope.node ? rec.scope.node + "/_/" : "_/"));
 async function linkOf(env, origin, rec) {
+  if (rec.kind === "people") return `${origin}/_for/${shareRoot(rec)}`;  // no token: Access asks who they are
   const t = await mintV2(env, rec.id, Number(rec.gen || 1), Math.floor(Date.now() / 1000) + TTL_MAX);
   return `${origin}/_share/${rec.id}/${shareRoot(rec)}?t=${encodeURIComponent(t)}`;
 }
@@ -77,13 +80,23 @@ async function readLog(env, sid) {
 async function shown(env, rec, withLog = true) {
   const log = withLog ? await readLog(env, rec.id) : null;
   return { share: rec.id, label: rec.label || "", kind: rec.kind || "link", what: whatOf(rec), scope: rec.scope, hide: rec.hide || [],
-    hidden: (rec.hide || []).length, versions: !!(rec.allow && rec.allow.versions), expires: rec.expires || null, status: statusOf(rec),
+    people: rec.people || [], hidden: (rec.hide || []).length, versions: !!(rec.allow && rec.allow.versions), expires: rec.expires || null, status: statusOf(rec),
     created: rec.created || null, by: rec.by || "", gen: Number(rec.gen || 1),
     ...(log ? { opened: Number(log.count || 0), last_opened: log.last || null } : {}) };
 }
 const itemsOf = (vis) => [...vis.arts].map(([address, c]) => ({ address, title: c.title || address.split("/").pop(), location: c.location || "",
   type: c.type || "", updated: c.updated || "", thumb: c.thumb || "" })).sort((a, b) => a.address.localeCompare(b.address));
 
+const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+const cleanPeople = (p) => [...new Set((Array.isArray(p) ? p : []).map((e) => String(e).trim().toLowerCase()).filter((e) => EMAIL.test(e) && e.length < 200))];
+// when a share ends: a ttl from now, or never (people shares only); an error message instead when it can't
+function endOf(ttl, people) {
+  if (people && String(ttl).trim() === "never") return { expires: null };
+  const secs = ttlSeconds(ttl);
+  if (!secs) return { error: people ? "ttl: like 12h, 7d, 4w, or never" : "ttl: like 12h, 7d, 4w" };
+  if (secs > TTL_MAX) return { error: people ? "at most 90 days, or never" : "a link lasts at most 90 days (90d)" };
+  return { expires: iso(Date.now() + secs * 1000) };
+}
 function ttlSeconds(ttl) {
   const m = /^(\d+)\s*([hdw])$/.exec(String(ttl || "7d").trim());
   if (!m) return null;
@@ -112,7 +125,7 @@ export async function ownerRoute(env, request, url, rest, ctx) {
     if (raw) { try { body = JSON.parse(raw) || {}; } catch { return json(400, { error: "not JSON" }); } }
   }
   const parts = rest.split("/").filter(Boolean);
-  if (parts[0] === "me" && parts.length === 1 && m === "GET") return json(200, { owner: true, who: by });
+  if (parts[0] === "me" && parts.length === 1 && m === "GET") return json(200, { owner: true, who: by, people: !!env.ACCESS_SHARE_AUD });
   if (parts[0] !== "shares") return json(404, { error: "no such endpoint" });
 
   const { reg, etag, damaged } = await readReg(env);
@@ -135,12 +148,15 @@ export async function ownerRoute(env, request, url, rest, ctx) {
     else if (sc.type === "path" && cleanPath(sc.node || "") && (sc.location == null || cleanPath(sc.location))) {
       scope = { type: "path", node: sc.node || "", location: sc.location || null, live: !body.snapshot };
     } else return json(400, { error: "scope: {type: artefact, address} or {type: path, node, location}" });
-    const secs = ttlSeconds(body.ttl);
-    if (!secs) return json(400, { error: "ttl: like 12h, 7d, 4w" });
-    if (secs > TTL_MAX) return json(400, { error: "a share lasts at most 90 days (90d)" });
+    const isPeople = body.kind === "people";
+    const people = isPeople ? cleanPeople(body.people) : [];
+    if (isPeople && !env.ACCESS_SHARE_AUD) return json(400, { error: "people shares aren't set up on this site yet (`setup people`)" });
+    if (isPeople && !people.length) return json(400, { error: "people: at least one email address" });
+    const end = endOf(body.ttl || (isPeople ? "30d" : "7d"), isPeople);
+    if (end.error) return json(400, { error: end.error });
     const rec = { id: newId(), label: String(body.label || "").slice(0, 200) || (scope.address || scope.location || scope.node || "everything"),
-      kind: "link", scope, hide: scope.type === "path" ? cleanHide(body.hide) : [], allow: { versions: !!body.versions }, people: [],
-      gen: 1, created: iso(), by, expires: iso(Date.now() + secs * 1000), revoked: null };
+      kind: isPeople ? "people" : "link", scope, hide: scope.type === "path" ? cleanHide(body.hide) : [], allow: { versions: !!body.versions },
+      people, gen: 1, created: iso(), by, expires: end.expires, revoked: null };
     const vis = await visibleSet(env, rec, `new-${Date.now()}`);
     if (!vis.arts.size) return json(400, { error: "nothing to share: no published artefact matches" });
     if (body.snapshot && scope.type === "path") rec.scope.only = [...vis.arts.keys()].sort();
@@ -189,14 +205,20 @@ export async function ownerRoute(env, request, url, rest, ctx) {
       rec.hide = [...have, ...add.filter((x) => !have.includes(x))].filter((x) => !drop.has(x));
     }
     if (body.ttl !== undefined) {
-      const secs = ttlSeconds(body.ttl);
-      if (!secs) return json(400, { error: "ttl: like 12h, 7d, 4w" });
-      if (secs > TTL_MAX) return json(400, { error: "a share lasts at most 90 days (90d)" });
-      rec.expires = iso(Date.now() + secs * 1000);
+      const end = endOf(body.ttl, rec.kind === "people");
+      if (end.error) return json(400, { error: end.error });
+      rec.expires = end.expires;
+    }
+    if (body.invite || body.uninvite) {
+      if (rec.kind !== "people") return json(400, { error: "invite and uninvite are for a people share" });
+      const drop = new Set(cleanPeople(body.uninvite));
+      rec.people = [...new Set([...(rec.people || []), ...cleanPeople(body.invite)])].filter((e) => !drop.has(e));
+      if (!rec.people.length) return json(400, { error: "a people share needs someone: revoke it instead" });
     }
     if (body.versions !== undefined) rec.allow = { ...(rec.allow || {}), versions: !!body.versions };
   } else if (sub === "relink" && m === "POST") {
     if (rec.revoked) return json(409, { error: "it's revoked" });
+    if (rec.kind === "people") return json(400, { error: "a people share has no secret link: uninvite someone instead" });
     rec.gen = Number(rec.gen || 1) + 1;
   } else if (sub === "revoke" && m === "POST") {
     if (rec.revoked) return json(200, { ...(await shown(env, rec)), action: "already-revoked" });

@@ -3765,7 +3765,44 @@ def share_root(rec: dict) -> str:
     return key(sc.get("node") or "", "_") + "/"
 
 
+def people_ready(tcfg: dict) -> bool:
+    """People shares need their own Access application (/_for), made by `setup people`; a local Worker target
+    (`serve: worker`, as `make dev-share` makes) may turn them on with `people: true` and a stand-in sign-in."""
+    return bool(((tcfg.get("sso") or {}).get("share_aud")) or (tcfg.get("serve") == "worker" and tcfg.get("people")))
+
+
+EMAIL_RE = re.compile(r"^[^\s@<>\"]+@[^\s@<>\"]+\.[^\s@<>\"]+$")
+
+
+def _emails(items: list[str] | None) -> list[str]:
+    out = []
+    for e in items or []:
+        for one in re.split(r"[,\s]+", e.strip()):
+            if not one:
+                continue
+            if not EMAIL_RE.match(one):
+                raise Fail(f"{one!r} isn't an email address")
+            if one.lower() not in out:
+                out.append(one.lower())
+    return out
+
+
+def _end(ttl: str, people: bool) -> str | None:
+    if str(ttl).strip() == "never":
+        if people:
+            return None
+        raise Fail("a link share lasts at most 90 days (90d); a people share (--to) may last until you revoke it")
+    try:
+        return _expires(ttl)
+    except Fail:
+        if people:
+            raise Fail(f"--ttl {ttl}: at most 90 days, or never (a people share may last until you revoke it)") from None
+        raise
+
+
 def share_link(tcfg: dict, rec: dict, key_: str) -> str:
+    if rec.get("kind") == "people":  # no token: Access asks who they are, and the record says what they may see
+        return f"{tcfg['base_url'].rstrip('/')}/_for/{share_root(rec)}"
     # the token runs for the longest a share may; the record says when the share itself ends (and can move it)
     exp = int(time.time()) + SHARE_TTL_MAX
     q = urllib.parse.urlencode({"t": mint_v2(key_, rec["id"], int(rec.get("gen", 1)), exp)})
@@ -3829,6 +3866,7 @@ def _shown(rec: dict, vis: dict | None = None) -> dict:
         (sc.get("node") or "(everything)") + (f" · folder {sc['location']}" if sc.get("location") else "") + \
         (" · snapshot" if isinstance(sc.get("only"), list) else "")
     out = {"share": rec["id"], "label": rec.get("label", ""), "kind": rec.get("kind", "link"), "what": what,
+           "people": rec.get("people") or [],
            "hidden": len(rec.get("hide") or []), "versions": bool((rec.get("allow") or {}).get("versions")),
            "expires": rec.get("expires"), "status": _status(rec), "created": rec.get("created")}
     if vis is not None:
@@ -3847,12 +3885,20 @@ def _hide_ref(repo: Repo, cfg: dict, tcfg: dict, ref: str) -> str:
     return "location:" + ref.strip("/")
 
 
-def share(repo: Repo, aid: str | None = None, ttl: str = "7d", target: str | None = None, path: str | None = None,
+def share(repo: Repo, aid: str | None = None, ttl: str | None = None, target: str | None = None, path: str | None = None,
           everything: bool = False, versions: bool = False, label: str | None = None, hide: list[str] | None = None,
-          snapshot: bool = False, dry_run: bool = False) -> dict:
+          snapshot: bool = False, dry_run: bool = False, to: list[str] | None = None) -> dict:
     """Share one artefact (`aid`), a folder (`path`: a repo folder of this project, or a group/project address), or
-    `everything`: a recorded link that can be revoked, with what it shows listed."""
+    `everything`: a recorded link that can be revoked, with what it shows listed. With `to` (emails), a people share
+    instead: only those people, each signing in with a code emailed to them; it may last `never` (until revoked)."""
     cfg, tname, tcfg, b, k = _share_target(repo, target)
+    people = _emails(to)
+    if to and not people:
+        raise Fail("--to: at least one email address")
+    if people and not people_ready(tcfg):
+        raise Fail(f"people shares aren't set up on {tname} yet: `setup people` makes their sign-in (a Cloudflare "
+                   "Access application for /_for), then try again")
+    ttl = ttl or ("30d" if people else "7d")
     if sum(bool(x) for x in (aid, path, everything)) != 1:
         raise Fail("share one thing: an artefact id, --path <folder>, or --everything")
     if aid:
@@ -3867,9 +3913,9 @@ def share(repo: Repo, aid: str | None = None, ttl: str = "7d", target: str | Non
         else:
             scope = {"type": "path", "node": parent, "location": p, "live": not snapshot}
         label = label or (p or "everything")
-    rec = {"id": "s_" + secrets.token_urlsafe(6).replace("-", "x").replace("_", "y"), "label": label, "kind": "link",
-           "scope": scope, "hide": [], "allow": {"versions": bool(versions)}, "people": [], "gen": 1,
-           "created": now(), "by": "cli", "expires": _expires(ttl), "revoked": None}
+    rec = {"id": "s_" + secrets.token_urlsafe(6).replace("-", "x").replace("_", "y"), "label": label,
+           "kind": "people" if people else "link", "scope": scope, "hide": [], "allow": {"versions": bool(versions)},
+           "people": people, "gen": 1, "created": now(), "by": "cli", "expires": _end(ttl, bool(people)), "revoked": None}
     rec["hide"] = [_hide_ref(repo, cfg, tcfg, h) for h in hide or []]
     vis = visible_set(b, rec)
     if snapshot:
@@ -3882,6 +3928,11 @@ def share(repo: Repo, aid: str | None = None, ttl: str = "7d", target: str | Non
     reg = read_registry(b)
     reg["shares"][rec["id"]] = rec
     write_registry(b, reg, reg.get("rev", 0))
+    if people:
+        return {**out, "action": "shared", "url": share_link(tcfg, rec, k),
+                "note": f"send them this address: {', '.join(people)} sign in with a code emailed to them and see only "
+                        f"what's listed ({'until you revoke it' if not rec['expires'] else 'until it expires'}); anyone "
+                        f"else who signs in sees nothing. `shares revoke {rec['id']}` ends it at once"}
     return {**out, "action": "shared", "url": share_link(tcfg, rec, k),
             "note": "anyone with this link can open what's listed until it expires; `shares revoke "
                     f"{rec['id']}` ends it at once"}
@@ -3938,8 +3989,20 @@ def shares(repo: Repo, action: str = "list", sid: str | None = None, refs: list[
         have = list(rec.get("hide") or [])
         rec["hide"] = have + [i for i in items if i not in have] if action == "hide" else [h for h in have if h not in items]
     elif action == "extend":
-        rec["expires"] = _expires(ttl or "7d")
+        rec["expires"] = _end(ttl or "7d", rec.get("kind") == "people")
+    elif action in ("invite", "uninvite"):
+        if rec.get("kind") != "people":
+            raise Fail(f"{action} is for a people share (made with --to); this one is a link")
+        emails = _emails(refs)
+        if not emails:
+            raise Fail(f"{action} whom? email addresses")
+        have = list(rec.get("people") or [])
+        rec["people"] = have + [e for e in emails if e not in have] if action == "invite" else [e for e in have if e not in emails]
+        if not rec["people"]:
+            raise Fail("a people share needs someone: revoke it instead")
     elif action == "relink":
+        if rec.get("kind") == "people":
+            raise Fail("a people share has no secret link to replace: uninvite someone instead")
         rec["gen"] = int(rec.get("gen", 1)) + 1
     elif action == "revoke":
         if rec.get("revoked"):
@@ -3958,6 +4021,9 @@ def shares(repo: Repo, action: str = "list", sid: str | None = None, refs: list[
     reg["shares"][sid] = rec
     write_registry(b, reg, rev)
     out = {"target": tname, **_shown(rec, visible_set(b, rec)), "action": action + ("d" if action.endswith("e") else "ed")}
+    if action == "invite":
+        out["url"] = share_link(tcfg, rec, k)
+        out["note"] = "send them this address; they sign in with a code emailed to them"
     if action == "relink":
         out["url"] = share_link(tcfg, rec, k)
         out["note"] = "the earlier links to this share no longer work"
@@ -3969,6 +4035,16 @@ WORKER_SRC = HERE / "artefacts_worker" / "index.js"
 
 def worker_name(bucket: str) -> str:
     return "sdlc-artefacts-" + re.sub(r"[^a-z0-9-]", "-", bucket.lower())
+
+
+def worker_vars(sso: dict) -> dict:
+    """The Worker's settings from a target's `sso`: the owner's Access application, and (025) the people shares'."""
+    v = {"ACCESS_TEAM": sso["team"], "ACCESS_AUD": sso["aud"]}
+    if sso.get("share_aud"):
+        v["ACCESS_SHARE_AUD"] = sso["share_aud"]
+    if sso.get("owner_emails"):
+        v["OWNER_EMAILS"] = ",".join(sso["owner_emails"])
+    return v
 
 
 def deploy_index_worker(bucket: str, host: str, zone_name: str, sso: dict | None = None) -> str:
@@ -3983,7 +4059,7 @@ def deploy_index_worker(bucket: str, host: str, zone_name: str, sso: dict | None
             "workers_dev": False, "preview_urls": False,
             "routes": [{"pattern": f"{host}/*", "zone_name": zone_name}],
             "r2_buckets": [{"binding": "BUCKET", "bucket_name": bucket}],
-            **({"vars": {"ACCESS_TEAM": sso["team"], "ACCESS_AUD": sso["aud"]}} if sso else {}),
+            **({"vars": worker_vars(sso)} if sso else {}),
         }, indent=1))
         run("wrangler", "deploy", "--config", str(Path(tmp) / "wrangler.json"), cwd=Path(tmp))
     return worker_name(bucket)
@@ -4135,6 +4211,8 @@ def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None
         _mark(ucfg, name, step, ok)
         return {"step": step, "ok": ok, "detail": detail + (f"; signing key kept in {where}" if where else ""),
                 "next": "sign in with `signin` (opens a link in your browser)" if ok else None}
+    if step == "people":
+        return setup_people(name, t, ucfg, yes, zone, email, account)
     if step == "sso":
         if how:
             return {"step": "sso", "how": SSO_STEPS.format(host=t["host"])}
@@ -4348,7 +4426,7 @@ def setup_sso(name: str, t: dict, ucfg: dict, team: str | None, aud: str | None,
         return {"step": "sso", "ok": False, "would_run": f"wrangler deploy Worker {worker_name(bucket)} with "
                 f"ACCESS_TEAM={team} and ACCESS_AUD set (it then accepts Access's sign-in; share links move to /_share/)",
                 "next": "confirm, then re-run with --yes"}
-    sso = {"team": team, "aud": aud}
+    sso = {**(t.get("sso") or {}), "team": team, "aud": aud}  # keeps people shares' settings (025)
     deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), sso)
     t["sso"] = sso
     save_yaml(user_config_path(), ucfg)
@@ -4356,6 +4434,73 @@ def setup_sso(name: str, t: dict, ucfg: dict, team: str | None, aud: str | None,
     _mark(ucfg, name, "sso", ok)
     return {"step": "sso", "ok": ok, "detail": detail,
             "next": "open the site and sign in (`signin` opens it)" if ok else "check the dashboard steps (`setup sso`)"}
+
+
+def provision_people(token: str, account_id: str, host: str) -> str:
+    """The people shares' Access application (025): /_for on the host, admitting anyone who proves an email with a
+    one-time code; the Worker decides what each may see. Made or brought up to date; returns its AUD."""
+    idps = cf_api(token, "GET", f"/accounts/{account_id}/access/identity_providers") or []
+    if not any(i.get("type") == "onetimepin" for i in idps):
+        cf_api(token, "POST", f"/accounts/{account_id}/access/identity_providers",
+               {"name": "One-time PIN", "type": "onetimepin", "config": {}})
+    pols = {p.get("name"): p for p in cf_api(token, "GET", f"/accounts/{account_id}/access/policies") or []}
+    pname, pbody = "artefacts people shares", {"decision": "allow", "include": [{"everyone": {}}]}
+    pid = (cf_api(token, "PUT", f"/accounts/{account_id}/access/policies/{pols[pname]['id']}", {"name": pname, **pbody})
+           if pname in pols else cf_api(token, "POST", f"/accounts/{account_id}/access/policies", {"name": pname, **pbody}))["id"]
+    apps = {a.get("domain"): a for a in cf_api(token, "GET", f"/accounts/{account_id}/access/apps") or []}
+    domain = f"{host}/_for"
+    body = {"name": "artefacts people shares", "domain": domain, "type": "self_hosted", "session_duration": "168h",
+            "app_launcher_visible": False, "allowed_idps": [i["id"] for i in cf_api(token, "GET",
+            f"/accounts/{account_id}/access/identity_providers") or [] if i.get("type") == "onetimepin"],
+            "auto_redirect_to_identity": True, "policies": [{"id": pid, "precedence": 1}]}
+    made = (cf_api(token, "PUT", f"/accounts/{account_id}/access/apps/{apps[domain]['id']}", body) if domain in apps
+            else cf_api(token, "POST", f"/accounts/{account_id}/access/apps", body))
+    return made["aud"]
+
+
+def setup_people(name: str, t: dict, ucfg: dict, yes: bool, zone: str | None, email: str | None = None,
+                 account: str | None = None) -> dict:
+    """People shares (025): their own Access application on /_for (a code emailed to whoever signs in), the owner's
+    email recorded, and the Worker redeployed to know both. Outward-facing: says what it would do without `yes`."""
+    if t.get("backend") != "cloudflare-r2":
+        raise Fail(f"{name} is a {t.get('backend')} target: people shares need Cloudflare Access (a local Worker "
+                   "target turns them on with `people: true` instead)")
+    sso = t.get("sso") or {}
+    if not (sso.get("team") and sso.get("aud")):
+        raise Fail("set up the owner's sign-in first: `setup sso`")
+    host, bucket = t["host"], t["bucket"]
+    if not yes:
+        return {"step": "people", "ok": bool(sso.get("share_aud")),
+                "detail": "set up" if sso.get("share_aud") else "not set up",
+                "would_run": (f"with the Access API token in the keychain (from `setup sso`): make sure Zero Trust's "
+                              f"One-time PIN sign-in is on; create or update the Access policy \"artefacts people shares\" "
+                              f"(allow anyone who proves an email) and the application {host}/_for (one-week sign-in, "
+                              f"One-time PIN only); record your email as the owner; redeploy Worker {worker_name(bucket)} "
+                              f"with ACCESS_SHARE_AUD and OWNER_EMAILS; check that {host}/_for/ asks for a sign-in"),
+                "note": "each person who signs in to a people share uses one of Zero Trust's free seats (50)",
+                "next": "confirm, then re-run with --yes"}
+    account_id, who_ = cf_whoami(account)
+    token = obtain_api_token(name, account_id)
+    share_aud = provision_people(token, account_id, host)
+    owner = (email or who_ or "").strip().lower()
+    t["sso"] = {**sso, "share_aud": share_aud, **({"owner_emails": [owner]} if owner else {})}
+    deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), t["sso"])
+    save_yaml(user_config_path(), ucfg)
+    ok, detail = people_check(t["base_url"], sso["team"])
+    return {"step": "people", "ok": ok, "detail": detail,
+            "next": "share with someone: `share <id> --to their@email`" if ok else "check the /_for application in Zero Trust"}
+
+
+def people_check(base_url: str, team: str) -> tuple[bool, str]:
+    """/_for asks for Access's sign-in (a redirect to the team), so only a proven email reaches the Worker there."""
+    base = base_url.rstrip("/")
+    for _ in range(10):
+        status, headers, _body = http_probe(base + "/_for/")
+        loc = {k.lower(): v for k, v in headers.items()}.get("location", "")
+        if status in (301, 302, 303, 307, 308) and team in loc:
+            return True, f"{base}/_for/ asks for a sign-in (a code emailed to the person)"
+        time.sleep(3)
+    return False, f"{base}/_for/ answered {status} without sending you to {team}: is the /_for application saved?"
 
 
 def sso_check(base_url: str, team: str) -> tuple[bool, str]:
@@ -4425,7 +4570,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("setup")
-    s.add_argument("step", choices=["status", "target", *SETUP_ORDER, "sso"])
+    s.add_argument("step", choices=["status", "target", *SETUP_ORDER, "sso", "people"])
     s.add_argument("--target")
     s.add_argument("--yes", action="store_true", help="carry out the outward-facing action the step proposed")
     s.add_argument("--confirmed", action="store_true", help="index: the user saw the probe page in a browser")
@@ -4489,15 +4634,19 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--snapshot", action="store_true", help="only what's there now; later publishes stay out")
     s.add_argument("--versions", action="store_true", help="also show earlier versions (default: the current one)")
     s.add_argument("--label", help="a name for it in `shares` and the panel")
-    s.add_argument("--ttl", default="7d", help="how long it lasts: 12h, 7d, 4w (at most 90d)")
+    s.add_argument("--ttl", help="how long it lasts: 12h, 7d, 4w (at most 90d); a people share (--to) defaults to 30d and "
+                   "may say never")
+    s.add_argument("--to", action="append", help="only these people (emails; repeat, or comma-separated): each signs in "
+                   "with a code emailed to them")
     s.add_argument("--dry-run", action="store_true", help="list what it would show; share nothing")
     s.add_argument("--target")
     s = sub.add_parser("shares", help="list and manage shares: show, hide, unhide, extend, link, relink, revoke, delete, log")
     s.add_argument("action", nargs="?", default="list",
-                   choices=["list", "show", "hide", "unhide", "extend", "link", "relink", "revoke", "delete", "log"])
+                   choices=["list", "show", "hide", "unhide", "extend", "link", "relink", "revoke", "delete", "log",
+                            "invite", "uninvite"])
     s.add_argument("sid", nargs="?", help="the share's id (s_…)")
-    s.add_argument("refs", nargs="*", help="for hide/unhide: artefact ids, addresses or folders")
-    s.add_argument("--ttl", help="for extend: how long from now (at most 90d)")
+    s.add_argument("refs", nargs="*", help="for hide/unhide: artefact ids, addresses or folders; for invite/uninvite: emails")
+    s.add_argument("--ttl", help="for extend: how long from now (at most 90d; a people share may say never)")
     s.add_argument("--purge-log", action="store_true", help="for delete: also remove its access log")
     s.add_argument("--limit", type=int, default=50, help="for log: how many entries, newest first (default 50)")
     s.add_argument("--target")
@@ -4620,7 +4769,8 @@ def dispatch(a):
         return search(Repo(a.repo), a.query, True, a.target, a.limit)
     repo = Repo(ledger_root(a.repo))
     if a.cmd == "share":
-        return share(repo, a.id, a.ttl, a.target, a.path, a.everything, a.versions, a.label, a.hide, a.snapshot, a.dry_run)
+        return share(repo, a.id, a.ttl, a.target, a.path, a.everything, a.versions, a.label, a.hide, a.snapshot, a.dry_run,
+                     a.to)
     if a.cmd == "shares":
         return shares(repo, a.action, a.sid, a.refs, a.ttl, a.target, a.purge_log, a.limit)
     if a.cmd == "init":

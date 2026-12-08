@@ -62,6 +62,7 @@
     "bell": '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
     "check-check": '<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>',
     plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
     "share-2": '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>',
     "link": '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
     "gallery-vertical-end": '<path d="M7 2h10"/><path d="M5 6h14"/><rect width="18" height="12" x="3" y="10" rx="2"/>',
@@ -2520,13 +2521,14 @@
   // or the visitor isn't the owner, none of it shows. Under a share link, the recipient's side instead: a banner
   // saying what's shared and until when, no stars or Deleted area, the way up stopping at the share, and "this share
   // has ended" the moment it's revoked.
-  const SHARED = /\/_share\/(s_[A-Za-z0-9_-]+)\//.exec(location.pathname);
+  const SHARED = /\/_share\/(s_[A-Za-z0-9_-]+)\//.exec(location.pathname) || /^\/_for\//.exec(location.pathname);
+  const FOR = !!SHARED && SHARED[0] === "/_for/";  // a people share: signed in by email, no link token
   const OWNER_API = (p) => at("_owner", p);
-  let ownerP = null;
+  let ownerP = null, ownerMe = null;
   const isOwner = () => ownerP || (ownerP = (SHARED || location.protocol === "file:") ? Promise.resolve(false)
     : fetch(OWNER_API("me"), { cache: "no-store", credentials: "same-origin", headers: { accept: "application/json" } })
       .then((r) => r.ok && (r.headers.get("content-type") || "").includes("json") ? r.json() : null)
-      .then((d) => !!(d && d.owner)).catch(() => false));
+      .then((d) => (ownerMe = d && d.owner ? d : false)).catch(() => false));
   async function api(method, p, body) {
     const r = await fetch(OWNER_API(p), { method, cache: "no-store", credentials: "same-origin",
       headers: method === "GET" ? { accept: "application/json" } : { "content-type": "application/json", "x-sdlc-owner": "1", accept: "application/json" },
@@ -2543,8 +2545,12 @@
     return d >= 2 ? `${d} days left` : h >= 1 ? `${h} hour${h === 1 ? "" : "s"} left` : "less than an hour left";
   };
   const chip = (st) => el("span", { class: `shchip ${st}` }, st);
-  const TTLS = [["12h", "12 hours"], ["1d", "a day"], ["7d", "a week"], ["30d", "30 days"], ["90d", "90 days (the most)"]];
-  const ttlSel = (v = "7d") => { const s = el("select", { class: "shsel" }, TTLS.map(([k, t]) => el("option", { value: k }, t))); s.value = v; return s; };
+  const TTLS = [["12h", "12 hours"], ["1d", "a day"], ["7d", "a week"], ["30d", "30 days"], ["90d", "90 days"]];
+  const ttlSel = (v = "7d", never = false) => {
+    const s = el("select", { class: "shsel" }, [...TTLS, ...(never ? [["never", "until I revoke it"]] : [])].map(([k, t]) => el("option", { value: k }, t)));
+    s.value = v; return s;
+  };
+  const emailsIn = (text) => [...new Set(String(text).split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter((x) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)))];
 
   let panel = null;
   function sharesPanel() {
@@ -2574,8 +2580,8 @@
       if (!d.shares.length) { fill(note("Nothing is shared. New share makes a link to an artefact or a folder; you can end it at any time.")); return; }
       fill(el("div", { class: "shlist" }, d.shares.map((s) => el("button", { type: "button", class: `shrow ${s.status}`, onclick: () => detail(s.share) },
         el("div", { class: "l1" }, el("span", { class: "shlabel" }, s.label || s.share), chip(s.status)),
-        el("div", { class: "l2" }, s.what, s.hidden ? ` · ${s.hidden} hidden` : ""),
-        el("div", { class: "l3" }, s.status === "active" ? until(s.expires) : s.status === "revoked" ? "revoked" : `ended ${ago(s.expires)}`,
+        el("div", { class: "l2" }, s.kind === "people" ? `${s.people.join(", ")} · ` : "", s.what, s.hidden ? ` · ${s.hidden} hidden` : ""),
+        el("div", { class: "l3" }, s.status === "active" ? (s.expires ? until(s.expires) : "until revoked") : s.status === "revoked" ? "revoked" : `ended ${ago(s.expires)}`,
           " · ", s.opened ? `opened ${s.opened}× · last ${ago(s.last_opened)}` : "not opened yet")))));
     }
 
@@ -2588,22 +2594,37 @@
       const linkBox = el("div", { class: "shlink" });
       const showLink = (url) => linkBox.replaceChildren(el("input", { class: "shurl", readonly: "", value: url, onfocus: (e) => e.target.select() }),
         copyButton(() => url, "Copy the link"));
-      const active = s.status === "active";
-      const ext = ttlSel("30d");
+      const active = s.status === "active", people = s.kind === "people";
+      const ext = ttlSel("30d", people);
       const path = s.scope.type === "path";
       const sec = (t, ...kids) => el("section", { class: "shsec" }, el("h3", {}, t), ...kids);
       fill(
         el("div", { class: "shtop" }, el("div", { class: "l1" }, el("span", { class: "shlabel big" }, s.label || s.share), chip(s.status)),
           el("div", { class: "l2" }, s.what), el("div", { class: "l2" }, `made ${when(s.created)}${s.by && s.by !== "cli" ? ` by ${s.by}` : ""} · ${s.versions ? "every version" : "current versions only"}`)),
-        active ? sec("Link", linkBox,
+        active && !people ? sec("Link", linkBox,
           el("div", { class: "shacts" },
             el("button", { type: "button", class: "shbtn", onclick: () => act(async () => showLink((await api("GET", `shares/${sid}/link`)).url)) }, ico("link", 14), " Show the link"),
             el("button", { type: "button", class: "shbtn", onclick: () => act(async () => {
               if (!confirm("Make a new link? The link you've given out stops working.")) return;
               showLink((await api("POST", `shares/${sid}/relink`)).url);
             }) }, ico("rotate-ccw", 14), " New link"))) : null,
-        sec("Until", el("p", { class: "shp" }, `${when(s.expires)} (${until(s.expires)})`),
-          active ? el("div", { class: "shacts" }, el("span", {}, "Make it end in "), ext,
+        people ? sec(`Who (${s.people.length})`,
+          el("p", { class: "shp muted" }, "Only these people: each signs in with a code emailed to them. Send them the address below; anyone else who signs in sees nothing."),
+          active ? (() => { setTimeout(() => act(async () => showLink((await api("GET", `shares/${sid}/link`)).url))); return linkBox; })() : null,
+          el("div", { class: "shitems" }, s.people.map((e) => el("div", { class: "shitem" }, el("span", { class: "nl" }, e), el("span", {}),
+            active && s.people.length > 1 ? el("button", { type: "button", class: "shic", title: "Take them off", "aria-label": `Take ${e} off`,
+              onclick: () => act(async () => { if (!confirm(`Take ${e} off this share? They lose access on their next click.`)) return;
+                await api("PATCH", `shares/${sid}`, { uninvite: [e] }); detail(sid); }) }, ico("x", 14)) : el("span", {})))),
+          active ? (() => {
+            const inp = el("input", { class: "shin", placeholder: "Add people: email addresses" });
+            return el("div", { class: "shacts", style: "margin-top:8px" }, inp, el("button", { type: "button", class: "shbtn", onclick: () => act(async () => {
+              const add = emailsIn(inp.value);
+              if (!add.length) { inp.focus(); return; }
+              await api("PATCH", `shares/${sid}`, { invite: add }); detail(sid);
+            }) }, ico("plus", 14), " Add"));
+          })() : null) : null,
+        sec("Until", el("p", { class: "shp" }, s.expires ? `${when(s.expires)} (${until(s.expires)})` : "Until you revoke it"),
+          active ? el("div", { class: "shacts" }, el("span", {}, "Make it last "), ext,
             el("button", { type: "button", class: "shbtn", onclick: () => act(async () => { await api("PATCH", `shares/${sid}`, { ttl: ext.value }); detail(sid); }) }, "from now")) : null),
         sec(`What it shows (${items.items.filter((x) => !x.hidden).length} of ${items.items.length})`,
           path ? el("p", { class: "shp muted" }, s.scope.live === false ? "A snapshot: later publishes stay out." : "Later publishes into it appear too. The eye hides or shows one.") : null,
@@ -2616,15 +2637,16 @@
                 detail(sid);
               }) }, ico(x.hidden ? "eye-off" : "eye", 15)) : null)))),
         sec(`Who opened it (${log.opened})`,
-          el("p", { class: "shp muted" }, "Kept by the site: each opening of the link and each page viewed (the same viewer within 15 minutes counts once). A record, not tamper-proof proof; a link can't say who someone is."),
+          el("p", { class: "shp muted" }, people ? "Kept by the site: each page viewed, by whom (their signed-in email; the same person within 15 minutes counts once). A record, not tamper-proof proof."
+            : "Kept by the site: each opening of the link and each page viewed (the same viewer within 15 minutes counts once). A record, not tamper-proof proof; a link can't say who someone is."),
           log.events.length ? el("table", { class: "shlog" }, el("tbody", {}, log.events.map((e) => el("tr", {},
             el("td", { title: when(e.at) }, ago(e.at)),
             el("td", {}, e.ev === "open-link" ? "opened the link" : (items.items.find((x) => x.address === e.address) || {}).title
               || (/\/_\/index\.html$|^_\/index\.html$/.test(e.key) ? "the folder page" : e.key)),
-            el("td", { class: "muted" }, [e.ua, e.country].filter(Boolean).join(" · ")))))) : el("p", { class: "shp" }, "Nobody yet.")),
+            el("td", { class: "muted" }, [e.who && e.who.email, e.ua, e.country].filter(Boolean).join(" · ")))))) : el("p", { class: "shp" }, "Nobody yet.")),
         el("div", { class: "shacts end" },
           active ? el("button", { type: "button", class: "shbtn danger", onclick: () => act(async () => {
-            if (!confirm("Revoke this share? Its link stops working on the next click.")) return;
+            if (!confirm(people ? "Revoke this share? They lose access on their next click." : "Revoke this share? Its link stops working on the next click.")) return;
             await api("POST", `shares/${sid}/revoke`); detail(sid);
           }) }, "Revoke") : null,
           s.status === "revoked" ? el("button", { type: "button", class: "shbtn danger", onclick: () => act(async () => {
@@ -2642,11 +2664,26 @@
       const what = el("select", { class: "shsel wide" }, choices.map((p, i) => el("option", { value: String(i) }, p.label)));
       const label = el("input", { class: "shin", placeholder: "A name for it (who it's for, or why)" });
       const ttl = ttlSel("7d");
+      const peopleOn = !!(ownerMe && ownerMe.people);
+      const whoSel = el("select", { class: "shsel wide" }, el("option", { value: "link" }, "Anyone with the link"),
+        el("option", { value: "people", disabled: peopleOn ? null : "" }, peopleOn ? "Only these people (they sign in by email)" : "Only these people (set up first: `setup people`)"));
+      const emails = el("input", { class: "shin", placeholder: "Their email addresses" });
+      const emailsRow = el("label", { class: "shf", hidden: "" }, el("span", {}, "Emails"), emails);
+      whoSel.onchange = () => {
+        const p = whoSel.value === "people";
+        emailsRow.hidden = !p;
+        const keep = ttl.value;
+        ttl.replaceWith(Object.assign(ttlSel(p ? "30d" : (keep === "never" ? "7d" : keep), p), { className: "shsel" }));
+        out.replaceChildren();
+      };
       const vers = el("input", { type: "checkbox" }), snap = el("input", { type: "checkbox" });
       const out = el("div", { class: "shout" });
       const req = (dry) => {
         const p = choices[Number(what.value)];
-        return { scope: p.scope, label: label.value.trim() || p.name, ttl: ttl.value, versions: vers.checked, snapshot: snap.checked, dry };
+        const tsel = body.querySelector(".shf select.shsel:not(.wide)") || ttl;
+        const people = whoSel.value === "people";
+        return { scope: p.scope, label: label.value.trim() || p.name, ttl: tsel.value, versions: vers.checked, snapshot: snap.checked, dry,
+          ...(people ? { kind: "people", people: emailsIn(emails.value) } : {}) };
       };
       const look = async () => {
         out.replaceChildren(note("Looking…"));
@@ -2662,7 +2699,10 @@
         try {
           const d = await api("POST", "shares", req(false));
           const box = el("div", { class: "shlink" }, el("input", { class: "shurl", readonly: "", value: d.url, onfocus: (e) => e.target.select() }), copyButton(() => d.url, "Copy the link"));
-          out.replaceChildren(el("p", { class: "shp" }, `Shared: anyone with this link can open ${d.count === 1 ? "it" : `these ${d.count}`} until ${when(d.expires)}.`), box,
+          const what = d.count === 1 ? "it" : `these ${d.count}`, end = d.expires ? `until ${when(d.expires)}` : "until you revoke it";
+          out.replaceChildren(el("p", { class: "shp" }, d.kind === "people"
+            ? `Shared with ${d.people.join(", ")}: send them this address. They sign in with a code emailed to them and can open ${what} ${end}.`
+            : `Shared: anyone with this link can open ${what} ${end}.`), box,
             el("div", { class: "shacts" }, el("button", { type: "button", class: "shbtn", onclick: () => detail(d.share) }, "Manage it")));
           box.querySelector("input").select();
         } catch (e) { out.replaceChildren(note(`Couldn't: ${e.message}`, true)); }
@@ -2671,6 +2711,8 @@
       what.onchange = paintSnap;
       fill(
         el("label", { class: "shf" }, el("span", {}, "What"), what),
+        el("label", { class: "shf" }, el("span", {}, "Who"), whoSel),
+        emailsRow,
         el("label", { class: "shf" }, el("span", {}, "Name"), label),
         el("label", { class: "shf" }, el("span", {}, "For"), ttl),
         el("label", { class: "shck" }, vers, " Earlier versions too"),
@@ -2718,9 +2760,14 @@
       .then((r) => { if (r.status === 401) { ended(); return null; } return r.ok ? r.json() : null; }).catch(() => null);
     check().then((info) => {
       if (!info) return;
-      const root = info.scope.type === "artefact" ? info.scope.address : info.scope.node || "";
-      const bar = el("div", { class: "shbanner", role: "note" }, ico("link", 14),
-        el("span", {}, el("strong", {}, "Shared with you"), info.label ? ` · ${info.label}` : "", info.expires ? ` · until ${when(info.expires)}` : ""));
+      // a link share has one root; a people share's page shows every share naming them, so one root each
+      const list = info.kind === "people" ? info.shares : [info];
+      const roots = list.map((x) => (x.scope.type === "artefact" ? x.scope.address : x.scope.node || ""));
+      const ends = list.map((x) => x.expires).filter(Boolean).sort();
+      const what = info.kind === "people" ? (list.length === 1 ? list[0].label : `${list.length} shares`) : info.label;
+      const bar = el("div", { class: "shbanner", role: "note" }, ico(info.kind === "people" ? "user" : "link", 14),
+        el("span", {}, el("strong", {}, "Shared with you"), info.kind === "people" ? ` (${info.who})` : "", what ? ` · ${what}` : "",
+          ends.length === list.length && ends.length ? ` · until ${when(ends[ends.length - 1])}` : ""));
       document.body.prepend(bar);
       document.body.classList.add("has-shbanner");
       // the way up stops at what's shared: links above it would only say "not found"
@@ -2729,7 +2776,7 @@
           const p = new URL(href, location.href).pathname;
           if (!p.startsWith(base)) return false;
           const rest = p.slice(base.length).replace(/\/_\/(index\.html)?$/, "").replace(/\/$/, "");
-          return !root || rest === root || rest.startsWith(root + "/");
+          return roots.some((root) => !root || rest === root || rest.startsWith(root + "/"));
         } catch { return true; }
       };
       const trim = () => document.querySelectorAll(".crumbs a, .where a, .brand").forEach((a) => {

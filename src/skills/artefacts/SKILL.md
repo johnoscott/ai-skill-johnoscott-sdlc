@@ -51,6 +51,7 @@ pages or `artefacts/publish-log.jsonl` any other way.
 | to find one | `SCRIPT search '<words or fields>'` (below) |
 | to let someone see an artefact or a folder | `SCRIPT share <id>` or `SCRIPT share --path <folder> --dry-run`, then share on a yes; `shares revoke <s_id>` to end it (section 5) |
 | to see who opened a share | `SCRIPT --json shares log <s_id>` (section 5) |
+| to share with named people only | `SCRIPT share <id> --to <email>` (needs `setup people` once; section 5) |
 | to know what happened lately | `SCRIPT feed` (the project's newest events, as the viewer's Feed shows them) |
 | the feed made again (missing or wrong) | `SCRIPT feed --rebuild --dry-run` first: it says what a rebuild keeps and drops (the records don't keep tag and description changes, rollbacks, or earlier removals and republishes). Show that and rebuild only on the user's yes, with `--yes`. The replaced feed is kept: `SCRIPT feed --undo` puts it back. Never copy a feed file into the target by hand |
 
@@ -554,6 +555,13 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     (`--limit N`), and `shares` gives each share's count and last opening. It's a record the site keeps, not
     tamper-proof evidence: say so when the user wants proof. A link share can't say who a viewer was, only that
     someone with the link opened it.
+  - **Only named people:** `share <id>|--path <folder> --to <email>` (repeat or comma-separate) makes a people
+    share: each person signs in at the address it prints with a code emailed to them, sees only what's shared
+    with their email (all their shares together), and is logged by email; anyone else who signs in sees "not
+    shared with you". It may last `--ttl never` (until revoked; links can't). `shares invite|uninvite <s_id>
+    <email>…` changes who. Suggest it over a link when the user wants to know who opened something. It needs
+    `setup people --yes` once per site (a Cloudflare Access application for `/_for`; outward-facing: show what
+    it would do first), and each person who signs in uses one of Zero Trust's 50 free seats.
   - **The owner's panel:** signed in as the owner, the viewer has a Shares button (beside ⚙) listing every
     share, each with its link, a new link, more time, hide and show, who opened it, revoke and delete; folders
     and artefacts in its side bar, and an artefact's page, offer "Share…". It keeps the same records as these

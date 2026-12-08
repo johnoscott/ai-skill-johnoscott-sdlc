@@ -467,3 +467,10 @@ artefacts:
     created: '2026-12-08T10:07:59Z'
     tags:
     - test
+  test-025-people-shares:
+    title: 'Test: shares for named people (025, phase 4), locally'
+    source: artefacts/test-025-people-shares
+    kind: md
+    created: '2026-12-08T12:10:12Z'
+    tags:
+    - test

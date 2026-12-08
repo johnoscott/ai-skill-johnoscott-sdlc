@@ -18,11 +18,11 @@ needs_node = pytest.mark.skipif(not NODE, reason="node not installed")
 RUN = Path(__file__).parent / "worker_run.mjs"
 
 
-def worker_target(tmp: Path):
-    """Make the test's dir target one the local Worker serves, with a signing key."""
+def worker_target(tmp: Path, people: bool = False):
+    """Make the test's dir target one the local Worker serves, with a signing key (and people shares, 025)."""
     cfg_path = tmp / "user" / "artefacts.yaml"
     cfg = yaml.safe_load(cfg_path.read_text())
-    cfg["targets"]["local"].update({"serve": "worker", "base_url": "https://h.example"})
+    cfg["targets"]["local"].update({"serve": "worker", "base_url": "https://h.example", **({"people": True} if people else {})})
     cfg_path.write_text(yaml.safe_dump(cfg))
     art.store_key("local", "K")
 
@@ -44,9 +44,13 @@ def published(env_):
     return art.Repo(r.root), bucket
 
 
-def fetch(bucket: Path, reqs: list[dict]) -> list[dict]:
+def fetch(bucket: Path, reqs: list[dict], access: bool = False, owner_emails: str = "") -> list[dict]:
+    """Requests to the real Worker over the bucket. With `access`, a stand-in Access team (the owner's application
+    and the people shares'); a request's `access: {app, email}` signs it in."""
+    import os
+    env_ = {**os.environ, **({"FAKE_ACCESS": "1"} if access else {}), **({"OWNER_EMAILS": owner_emails} if owner_emails else {})}
     out = subprocess.run([NODE, str(RUN), str(bucket), "K"], input=json.dumps(reqs), capture_output=True, text=True,
-                         check=True).stdout
+                         check=True, env=env_).stdout
     return json.loads(out)
 
 
@@ -299,7 +303,7 @@ def call(bucket, method, path, body=None, cookie=None, headers=None):
 def test_only_the_owner_reaches_the_owner_endpoints_and_writes_need_the_checks(env, tmp_path):  # noqa: F811
     worker_target(tmp_path)
     r, bucket = published(env)
-    assert call(bucket, "GET", "me") == (200, {"owner": True, "who": "owner"})
+    assert call(bucket, "GET", "me") == (200, {"owner": True, "who": "owner", "people": False})
     assert call(bucket, "GET", "me", cookie="")[0] == 401
     out = art.share(r, "rollout")
     _, ck = opened(bucket, out["url"])
@@ -365,3 +369,158 @@ def test_a_panel_share_of_one_artefact_and_a_snapshot(env, tmp_path):  # noqa: F
     st, snap = call(bucket, "POST", "shares", {"scope": {"type": "path", "node": "acme/widget-app", "location": None},
                                                "ttl": "1d", "snapshot": True})
     assert st == 201 and "snapshot" in snap["what"] and len(snap["scope"]["only"]) == 3
+
+
+
+# ---- 025: people shares (/_for), each email signing in through its own Access application
+
+def who(email, app="people"):
+    return {"access": {"app": app, "email": email}}
+
+
+@needs_node
+def test_a_people_share_shows_only_to_those_named(env, tmp_path):  # noqa: F811
+    worker_target(tmp_path, people=True)
+    r, bucket = published(env)
+    out = art.share(r, "rollout", to=["Alice@Example.com"])
+    assert out["kind"] == "people" and out["people"] == ["alice@example.com"]
+    assert out["url"] == "https://h.example/_for/acme/widget-app/rollout/" and "t=" not in out["url"]  # no secret
+    assert out["expires"] and "code emailed" in out["note"]
+    page = "/_for/acme/widget-app/rollout/"
+    alice, bob, alice_as_owner, anon, alice_main, alice_owner_api = fetch(bucket, [
+        {"path": page, **who("alice@example.com")},
+        {"path": page, **who("bob@example.com")},
+        {"path": page, **who("alice@example.com", "owner")},     # the owner's application isn't accepted here
+        {"path": page},
+        {"path": "/acme/widget-app/rollout/", **who("alice@example.com")},   # nor this one as the owner
+        {"path": "/_owner/me", **who("alice@example.com")},
+    ], access=True)
+    assert alice["status"] == 200 and "v2, with risks" in alice["body"]
+    assert bob["status"] == 403 and "Not shared with you" in bob["body"] and "bob@example.com" in bob["body"]
+    assert alice_as_owner["status"] == 401 and anon["status"] == 401
+    assert alice_main["status"] == 401 and alice_owner_api["status"] == 401
+    info, proj, other = fetch(bucket, [
+        {"path": "/_for/_info", **who("alice@example.com")},
+        {"path": "/_for/acme/widget-app/_/index.json", **who("alice@example.com")},
+        {"path": "/_for/acme/widget-app/architecture/", **who("alice@example.com")},
+    ], access=True)
+    assert json.loads(info["body"])["who"] == "alice@example.com"
+    assert list(json.loads(proj["body"])["children"]) == ["rollout"] and other["status"] == 404
+    log = art.shares(r, "log", out["share"])
+    assert log["events"][0]["who"] == {"type": "email", "email": "alice@example.com"}
+
+
+@needs_node
+def test_each_person_sees_their_shares_together_until_revoked_or_uninvited(env, tmp_path):  # noqa: F811
+    worker_target(tmp_path, people=True)
+    r, bucket = published(env)
+    one = art.share(r, "rollout", to=["alice@example.com", "carol@example.com"], ttl="never")
+    assert one["expires"] is None and art.shares(r)["shares"][0]["status"] == "active"
+    two = art.share(r, path="docs", hide=["docs/drafts"], to=["alice@example.com"], versions=True)
+    idx = lambda e: json.loads(fetch(bucket, [{"path": "/_for/acme/widget-app/_/index.json", **who(e)}], access=True)[0]["body"])  # noqa: E731
+    assert sorted(idx("alice@example.com")["children"]) == ["architecture", "rollout"]   # both shares, together
+    assert sorted(idx("carol@example.com")["children"]) == ["rollout"]
+    first = json.loads((bucket / "acme/widget-app/rollout/_/index.json").read_text())["versions"][0]["commit"]
+    old = f"/_for/_v/acme/widget-app/rollout/{first}/"
+    assert [x["status"] for x in fetch(bucket, [{"path": old, **who("alice@example.com")}, {"path": old, **who("carol@example.com")}],
+                                       access=True)] == [200, 404]  # versions only through the share that allows them
+    art.shares(r, "revoke", two["share"])
+    assert sorted(idx("alice@example.com")["children"]) == ["rollout"]
+    art.shares(r, "uninvite", one["share"], ["alice@example.com"])
+    gone = fetch(bucket, [{"path": "/_for/acme/widget-app/rollout/", **who("alice@example.com")}], access=True)[0]
+    assert gone["status"] == 403
+    assert art.shares(r, "invite", one["share"], ["dave@example.com"])["people"] == ["carol@example.com", "dave@example.com"]
+    with pytest.raises(art.Fail, match="revoke it instead"):
+        art.shares(r, "uninvite", one["share"], ["carol@example.com", "dave@example.com"])
+    with pytest.raises(art.Fail, match="no secret link"):
+        art.shares(r, "relink", one["share"])
+    with pytest.raises(art.Fail, match="90 days"):
+        art.share(r, "rollout", ttl="never")                       # a link can't last forever
+    with pytest.raises(art.Fail, match="isn't an email"):
+        art.share(r, "rollout", to=["not-an-email"])
+
+
+@needs_node
+def test_people_shares_need_their_sign_in_set_up(env, tmp_path):  # noqa: F811
+    worker_target(tmp_path)
+    r, _bucket = published(env)
+    with pytest.raises(art.Fail, match="setup people"):
+        art.share(r, "rollout", to=["alice@example.com"])
+
+
+@needs_node
+def test_the_panel_makes_people_shares_and_owner_emails_narrow_the_owner(env, tmp_path):  # noqa: F811
+    worker_target(tmp_path, people=True)
+    r, bucket = published(env)
+    me = lambda e: fetch(bucket, [{"path": "/_owner/me", **who(e, "owner")}], access=True, owner_emails="me@example.com")[0]  # noqa: E731
+    assert me("me@example.com")["status"] == 200 and json.loads(me("me@example.com")["body"])["people"] is True
+    assert me("other@example.com")["status"] == 401
+    hdr = {"origin": "https://h.example", "content-type": "application/json", "x-sdlc-owner": "1"}
+    owner = who("me@example.com", "owner")
+    made, = fetch(bucket, [{"path": "/_owner/shares", "method": "POST", "headers": hdr, **owner, "body": json.dumps(
+        {"scope": {"type": "artefact", "address": "acme/widget-app/rollout"}, "kind": "people",
+         "people": ["Erin@Example.com", "bad"], "ttl": "never"})}], access=True)
+    d = json.loads(made["body"])
+    assert made["status"] == 201 and d["people"] == ["erin@example.com"] and d["expires"] is None
+    assert d["url"] == "https://h.example/_for/acme/widget-app/rollout/"
+    sid = d["share"]
+    inv, rel, erin = fetch(bucket, [
+        {"path": f"/_owner/shares/{sid}", "method": "PATCH", "headers": hdr, **owner, "body": json.dumps({"invite": ["fay@example.com"]})},
+        {"path": f"/_owner/shares/{sid}/relink", "method": "POST", "headers": hdr, **owner, "body": "{}"},
+        {"path": "/_for/acme/widget-app/rollout/", **who("fay@example.com")},
+    ], access=True)
+    assert json.loads(inv["body"])["people"] == ["erin@example.com", "fay@example.com"]
+    assert rel["status"] == 400 and erin["status"] == 200
+    assert art.shares(r, "show", sid)["people"] == ["erin@example.com", "fay@example.com"]  # the CLI sees the same
+
+
+def test_setup_people_makes_the_for_application_and_keeps_it_on_redeploy(tmp_path, monkeypatch):
+    store, deployed = {"idps": [], "policies": [], "apps": []}, []
+
+    def api(token, method, path, body=None):
+        kind = "idps" if "identity_providers" in path else "policies" if "/policies" in path else "apps"
+        if method == "GET":
+            return store[kind]
+        item = {**body, "id": body.get("name"), **({"aud": "c" * 64} if kind == "apps" else {})}
+        if method == "POST":
+            store[kind].append(item)
+        return item
+    monkeypatch.setattr(art, "cf_api", api)
+    monkeypatch.setattr(art, "cf_whoami", lambda account=None: ("acct", "Me@Example.com"))
+    monkeypatch.setattr(art, "obtain_api_token", lambda name, acct: "T")
+    monkeypatch.setattr(art, "deploy_index_worker", lambda *a, **k: deployed.append(a))
+    monkeypatch.setattr(art, "people_check", lambda base, team: (True, "asks"))
+    monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(tmp_path / "u.yaml"))
+    t = {"backend": "cloudflare-r2", "bucket": "b", "host": "a.example.com", "base_url": "https://a.example.com",
+         "sso": {"team": "acme.cloudflareaccess.com", "aud": "a" * 64}}
+    ucfg = {"default": "x", "targets": {"x": t}}
+    plan = art.setup_people("x", t, ucfg, False, None)
+    assert not plan["ok"] and "a.example.com/_for" in plan["would_run"] and "seats" in plan["note"] and not deployed
+    done = art.setup_people("x", t, ucfg, True, None)
+    assert done["ok"] and [i["type"] for i in store["idps"]] == ["onetimepin"]
+    assert [a["domain"] for a in store["apps"]] == ["a.example.com/_for"]
+    assert store["apps"][0]["allowed_idps"] == ["One-time PIN"] and store["policies"][0]["include"] == [{"everyone": {}}]
+    assert t["sso"]["share_aud"] == "c" * 64 and t["sso"]["owner_emails"] == ["me@example.com"]
+    v = art.worker_vars(deployed[-1][3])
+    assert v["ACCESS_SHARE_AUD"] == "c" * 64 and v["OWNER_EMAILS"] == "me@example.com" and v["ACCESS_AUD"] == "a" * 64
+    art.setup_people("x", t, ucfg, True, None)                     # again: nothing new made
+    assert len(store["apps"]) == 1 and len(store["idps"]) == 1
+    # setting up the owner's sign-in again keeps the people shares' settings
+    monkeypatch.setattr(art, "sso_check", lambda base, team: (True, "ok"))
+    art.setup_sso("x", t, ucfg, "acme", "b" * 64, True, None)
+    assert t["sso"]["share_aud"] == "c" * 64 and t["sso"]["aud"] == "b" * 64
+    with pytest.raises(art.Fail, match="setup sso"):
+        art.setup_people("x", {**t, "sso": {}}, ucfg, False, None)
+
+
+@needs_node
+def test_an_artefacts_viewer_page_and_the_artefact_it_frames_count_once(env, tmp_path):  # noqa: F811
+    worker_target(tmp_path)
+    r, bucket = published(env)
+    out = art.share(r, "rollout")
+    where, ck = opened(bucket, out["url"])
+    base = f"/_share/{out['share']}/"
+    fetch(bucket, [{"path": base + "acme/widget-app/rollout/_/", "cookie": ck},   # the viewer's page for it
+                   {"path": base + "acme/widget-app/rollout/", "cookie": ck}])    # the artefact, framed in it
+    log = art.shares(r, "log", out["share"])
+    assert [e["ev"] for e in log["events"]] == ["view", "open-link"] and log["events"][0]["key"].endswith("rollout/index.html")
