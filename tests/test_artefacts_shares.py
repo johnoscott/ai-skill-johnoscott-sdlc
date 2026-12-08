@@ -275,3 +275,93 @@ def test_a_deleted_share_can_take_its_log_with_it(env, tmp_path):  # noqa: F811
     art.shares(r, "revoke", sid)
     art.shares(r, "delete", sid, purge_log=True)
     assert not (bucket / f"_shares/log/{sid}.json").exists()
+
+
+# ---- 025: the owner's endpoints, for the Shares panel
+
+OWNER_W = {"origin": "https://h.example", "content-type": "application/json", "x-sdlc-owner": "1"}
+
+
+def owner_cookie() -> str:
+    return "sdlc_auth=" + art.mint("K", "", 3600)
+
+
+def call(bucket, method, path, body=None, cookie=None, headers=None):
+    q = {"path": "/_owner/" + path, "method": method, "cookie": cookie if cookie is not None else owner_cookie(),
+         "headers": {**(OWNER_W if method != "GET" else {}), **(headers or {})}}
+    if body is not None:
+        q["body"] = json.dumps(body)
+    r = fetch(bucket, [q])[0]
+    return r["status"], (json.loads(r["body"]) if r["body"].startswith(("{", "[")) else r["body"])
+
+
+@needs_node
+def test_only_the_owner_reaches_the_owner_endpoints_and_writes_need_the_checks(env, tmp_path):  # noqa: F811
+    worker_target(tmp_path)
+    r, bucket = published(env)
+    assert call(bucket, "GET", "me") == (200, {"owner": True, "who": "owner"})
+    assert call(bucket, "GET", "me", cookie="")[0] == 401
+    out = art.share(r, "rollout")
+    _, ck = opened(bucket, out["url"])
+    assert call(bucket, "GET", "shares", cookie=ck)[0] == 401                      # a recipient is not the owner
+    body = {"scope": {"type": "artefact", "address": "acme/widget-app/rollout"}, "ttl": "1d"}
+    assert call(bucket, "POST", "shares", body, headers={"origin": "https://evil.example"})[0] == 403
+    assert call(bucket, "POST", "shares", body, headers={"content-type": "text/plain"})[0] == 415
+    assert call(bucket, "POST", "shares", body, headers={"x-sdlc-owner": ""})[0] == 403
+    assert fetch(bucket, [{"path": "/_owner/me"}])[0]["status"] == 401
+    assert call(bucket, "POST", "shares", {**body, "ttl": "91d"})[0] == 400       # at most 90 days
+    assert call(bucket, "POST", "shares", {"scope": {"type": "path", "node": "_shares"}, "ttl": "1d"})[0] == 400
+
+
+@needs_node
+def test_the_panel_makes_and_manages_the_same_shares_as_the_cli(env, tmp_path):  # noqa: F811
+    worker_target(tmp_path)
+    r, bucket = published(env)
+    scope = {"type": "path", "node": "acme/widget-app", "location": "docs"}
+    st, dry = call(bucket, "POST", "shares", {"scope": scope, "ttl": "7d", "dry": True})
+    assert st == 200 and dry["action"] == "would-share" and not (bucket / art.SHARES_KEY).exists()
+    assert [i["address"] for i in dry["items"]] == ["acme/widget-app/architecture", "acme/widget-app/idea", "acme/widget-app/rollout"]
+    st, made = call(bucket, "POST", "shares", {"scope": scope, "ttl": "7d", "label": "Docs", "hide": ["location:docs/drafts"]})
+    assert st == 201 and made["count"] == 2 and made["by"] == "owner"
+    sid = made["share"]
+    # the CLI sees it as its own, and its link works
+    cli = art.shares(r, "show", sid)
+    assert cli["visible"] == ["acme/widget-app/architecture", "acme/widget-app/rollout"] and cli["label"] == "Docs"
+    where, ck = opened(bucket, made["url"])
+    assert where == f"/_share/{sid}/acme/widget-app/_/"
+    # hide one more and show the drafts again; items mark what's hidden
+    st, _ = call(bucket, "PATCH", f"shares/{sid}", {"hide": ["acme/widget-app/architecture"], "unhide": ["location:docs/drafts"]})
+    assert st == 200
+    st, items = call(bucket, "GET", f"shares/{sid}/items")
+    assert {i["address"].split("/")[-1]: i["hidden"] for i in items["items"]} == {"architecture": True, "idea": False, "rollout": False}
+    proj = fetch(bucket, [{"path": f"/_share/{sid}/acme/widget-app/_/index.json", "cookie": ck}])[0]
+    assert sorted(json.loads(proj["body"])["children"]) == ["idea", "rollout"]
+    # a CLI write after the panel's keeps both (rev moves on)
+    art.shares(r, "extend", sid, ttl="14d")
+    st, one = call(bucket, "GET", f"shares/{sid}")
+    assert one["hide"] == ["acme/widget-app/architecture"] and one["expires"] > made["expires"]
+    # the log, a new link, revoke, delete
+    fetch(bucket, [{"path": f"/_share/{sid}/acme/widget-app/rollout/", "cookie": ck}])
+    st, log = call(bucket, "GET", f"shares/{sid}/log")
+    assert log["opened"] == 2 and [e["ev"] for e in log["events"]] == ["view", "open-link"]
+    st, re_ = call(bucket, "POST", f"shares/{sid}/relink", {})
+    assert re_["gen"] == 2 and fetch(bucket, [{"path": where, "cookie": ck}])[0]["status"] == 401  # the old link ended
+    assert opened(bucket, re_["url"])[0] == where
+    assert call(bucket, "DELETE", f"shares/{sid}", {})[0] == 409                    # revoke first
+    st, rv = call(bucket, "POST", f"shares/{sid}/revoke", {})
+    assert rv["status"] == "revoked" and art.shares(r)["shares"][0]["status"] == "revoked"
+    assert call(bucket, "GET", f"shares/{sid}/link")[0] == 409
+    assert call(bucket, "DELETE", f"shares/{sid}?purge=1", {})[0] == 200
+    assert art.shares(r)["count"] == 0 and not (bucket / f"_shares/log/{sid}.json").exists()
+
+
+@needs_node
+def test_a_panel_share_of_one_artefact_and_a_snapshot(env, tmp_path):  # noqa: F811
+    worker_target(tmp_path)
+    r, bucket = published(env)
+    st, one = call(bucket, "POST", "shares", {"scope": {"type": "artefact", "address": "acme/widget-app/rollout"}, "ttl": "12h"})
+    assert st == 201 and [i["address"] for i in one["items"]] == ["acme/widget-app/rollout"]
+    assert call(bucket, "PATCH", f"shares/{one['share']}", {"hide": ["acme/widget-app/rollout"]})[0] == 400
+    st, snap = call(bucket, "POST", "shares", {"scope": {"type": "path", "node": "acme/widget-app", "location": None},
+                                               "ttl": "1d", "snapshot": True})
+    assert st == 201 and "snapshot" in snap["what"] and len(snap["scope"]["only"]) == 3

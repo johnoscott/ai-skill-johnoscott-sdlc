@@ -61,6 +61,8 @@
     "settings": '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
     "bell": '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
     "check-check": '<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    "share-2": '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>',
     "link": '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
     "gallery-vertical-end": '<path d="M7 2h10"/><path d="M5 6h14"/><rect width="18" height="12" x="3" y="10" rx="2"/>',
   };
@@ -309,11 +311,13 @@
     squash(root);
     return root;
   }
+  const allIn = (t) => [...t.items, ...[...t.dirs.values()].flatMap(allIn)];  // every artefact in a folder, below too
   const count = (t) => t.items.length + [...t.dirs.values()].reduce((n, s) => n + count(s), 0);
   // folders newest first (feature numbers count down; 000-ARCHIVED after the current ones)
   const dirsOf = (t) => [...t.dirs.values()].sort((a, b) => b.label.localeCompare(a.label, undefined, { numeric: true }));
 
   async function renderNode(node) {
+    let amOwner = false;  // 025: the owner sees Shares (set once /_owner/me answers)
     const all = await collect(node);
     let q = new URLSearchParams(location.search).get("q") || "";
     const tagsOf = (c) => Array.isArray(c.tags) ? c.tags : [];
@@ -1952,6 +1956,7 @@
       el("summary", {}, el("span", { class: "st" }, title), el("span", { class: "n" })), ...kids);
     const starList = el("div", { class: "slist" });
     const starSec = section("Starred", starList);
+    starSec.classList.add("starsec");
     const delList = el("div", { class: "slist" });
     const delSec = section("Deleted", delList);
     delSec.classList.add("delsec");
@@ -2056,7 +2061,9 @@
         fileIcon(r.c), el("span", { class: "nl" }, r.c.title || r.name)),
       el("span", { class: "nacts" },
         el("a", { class: "nact", href: href(r), title: "Open its own page", "aria-label": `Open ${r.c.title || r.name}'s own page` }, ico("arrow-up-right", 14)),
-        copyButton(() => new URL(href(r), location.href).href, "Copy its link")));
+        copyButton(() => new URL(href(r), location.href).href, "Copy its link"),
+        amOwner && !r.c.unpublished && !r.c.deleted ? el("button", { type: "button", class: "nact", title: "Share it…", "aria-label": `Share ${r.c.title || r.name}`,
+          onclick: () => sharesPanel().open(artPreset(r), sharePresets()) }, ico("share-2", 14)) : null));
     const filesBtn = el("button", { type: "button", class: "secact", onclick: (e) => {
       e.preventDefault(); e.stopPropagation();
       treeFiles = !treeFiles;
@@ -2099,7 +2106,9 @@
           openPath(labels); navState.open = [...opened]; saveNav();
           pickDir(labels);
         };
-        const acts = has ? el("span", { class: "nacts" },
+        const shareAct = amOwner ? el("button", { type: "button", class: "nact", title: "Share this folder…", "aria-label": `Share ${d.label}`,
+          onclick: () => sharesPanel().open(scopeFor(allIn(d), d.label), sharePresets()) }, ico("share-2", 14)) : null;
+        const acts = has ? el("span", { class: "nacts" }, shareAct,
           el("button", { type: "button", class: "nact", title: "Expand everything in this folder", "aria-label": `Expand everything in ${d.label}`,
             onclick: () => setOpen(() => keysBelow(d, labels).forEach((k) => opened.add(k))) },
             ico("square-plus", 16)),
@@ -2388,6 +2397,16 @@
     setInterval(pollFeed, 60000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) pollFeed(); });
 
+    // Shares (025): the owner's panel, from the title bar; folders and artefacts in the side bar offer a share too
+    const sharePresets = () => {
+      const ps = [];
+      if (scope !== t && allIn(scope).length) ps.push(scopeFor(allIn(scope), scopeOk.join(" / ")));
+      if (all.length) ps.push(scopeFor(all, node.title || node.path));
+      return ps.filter((p, i) => ps.findIndex((q) => q.label === p.label) === i);
+    };
+    const shareBtn = el("button", { type: "button", class: "shbtnbar", title: "Shares", "aria-label": "Shares", hidden: "",
+      onclick: () => sharesPanel().open(null, sharePresets()) }, ico("share-2", 16));
+    isOwner().then((ok) => { amOwner = ok; shareBtn.hidden = !ok; document.body.classList.toggle("is-owner", ok); if (ok) paintNav(); });
     const setBtn = el("button", { type: "button", class: "setbtn", title: "Settings", "aria-label": "Settings", "aria-haspopup": "dialog",
       "aria-expanded": "false" }, ico("settings", 16));
     const setPop = el("div", { class: "setpop", role: "dialog", "aria-label": "Settings", hidden: "" });
@@ -2461,7 +2480,7 @@
       el("header", { class: "titlebar" },
         el("div", { class: "tb-left" }, navButton, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts")),
         el("div", { class: "searchbox" }, el("span", { class: "s-ic", "aria-hidden": "true" }, ico("search", 15)), search, optBtn, kbd(`${MOD}F`), drop),
-        tabsBar, setBtn, bellBtn, setPop),
+        tabsBar, shareBtn, setBtn, bellBtn, setPop),
       el("aside", { class: "sidenav" }, starSec, folderSec, tagSection, delSec),
       el("div", { class: "scrim", onclick: () => setNav(false) }),
       contentEl,
@@ -2494,6 +2513,235 @@
   // A clipboard glyph that copies a link and confirms with a small popover beside it.
   const CLIP = '<rect x="5.5" y="3.5" width="9" height="13" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 3.5V2.8a.8.8 0 0 1 .8-.8h2.4a.8.8 0 0 1 .8.8v.7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 8.5h4M8 11.5h4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>';
   const TICK = '<path d="M5 10.5l3.2 3.2L15 6.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>';
+  // ---- Shares (025). The owner's panel: a drawer on the right listing every share (what, until when, how often
+  // opened), each with its link, a new link, more time, hide and show, its access log, revoke and delete; and a
+  // form to make one, from a folder, an artefact or this page. It talks to the Worker's /_owner/* (the owner only),
+  // which keeps the same records as `artefacts.py share` / `shares`. Where there's no such Worker (a static preview)
+  // or the visitor isn't the owner, none of it shows. Under a share link, the recipient's side instead: a banner
+  // saying what's shared and until when, no stars or Deleted area, the way up stopping at the share, and "this share
+  // has ended" the moment it's revoked.
+  const SHARED = /\/_share\/(s_[A-Za-z0-9_-]+)\//.exec(location.pathname);
+  const OWNER_API = (p) => at("_owner", p);
+  let ownerP = null;
+  const isOwner = () => ownerP || (ownerP = (SHARED || location.protocol === "file:") ? Promise.resolve(false)
+    : fetch(OWNER_API("me"), { cache: "no-store", credentials: "same-origin", headers: { accept: "application/json" } })
+      .then((r) => r.ok && (r.headers.get("content-type") || "").includes("json") ? r.json() : null)
+      .then((d) => !!(d && d.owner)).catch(() => false));
+  async function api(method, p, body) {
+    const r = await fetch(OWNER_API(p), { method, cache: "no-store", credentials: "same-origin",
+      headers: method === "GET" ? { accept: "application/json" } : { "content-type": "application/json", "x-sdlc-owner": "1", accept: "application/json" },
+      body: method === "GET" ? undefined : JSON.stringify(body || {}) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(d.error || `${r.status}`), { status: r.status });
+    return d;
+  }
+  const until = (iso) => {
+    if (!iso) return "no end";
+    const s = (Date.parse(iso) - Date.now()) / 1000;
+    if (s <= 0) return `ended ${ago(iso)}`;
+    const d = Math.floor(s / 86400), h = Math.floor(s / 3600);
+    return d >= 2 ? `${d} days left` : h >= 1 ? `${h} hour${h === 1 ? "" : "s"} left` : "less than an hour left";
+  };
+  const chip = (st) => el("span", { class: `shchip ${st}` }, st);
+  const TTLS = [["12h", "12 hours"], ["1d", "a day"], ["7d", "a week"], ["30d", "30 days"], ["90d", "90 days (the most)"]];
+  const ttlSel = (v = "7d") => { const s = el("select", { class: "shsel" }, TTLS.map(([k, t]) => el("option", { value: k }, t))); s.value = v; return s; };
+
+  let panel = null;
+  function sharesPanel() {
+    if (panel) return panel;
+    const body = el("div", { class: "shbody" });
+    const titleEl = el("strong", {}, "Shares");
+    const backBtn = el("button", { type: "button", class: "shic", title: "All shares", "aria-label": "All shares", hidden: "" }, ico("chevron-left", 16));
+    const newBtn = el("button", { type: "button", class: "shbtn shgo" }, ico("plus", 14), " New share");
+    const closeBtn = el("button", { type: "button", class: "shic", title: "Close (Esc)", "aria-label": "Close" }, ico("x", 16));
+    const root = el("aside", { class: "shpanel", role: "dialog", "aria-label": "Shares", hidden: "" },
+      el("div", { class: "shhead" }, backBtn, titleEl, el("span", { class: "grow" }), newBtn, closeBtn), body);
+    const fill = (...k) => body.replaceChildren(...k.filter((x) => x !== null && x !== undefined && x !== false));
+    const note = (t, bad) => el("p", { class: `shnote${bad ? " bad" : ""}` }, t);
+    const busy = () => fill(note("Loading…"));
+    const fail = (e) => fill(note(e.status === 409 ? "The shares changed meanwhile: showing them again." : `Couldn't: ${e.message}`, true));
+    let presets = [];
+    const close = () => { root.hidden = true; document.body.classList.remove("sh-open"); };
+    closeBtn.onclick = close;
+    backBtn.onclick = () => list();
+    newBtn.onclick = () => form(presets[0]);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !root.hidden && !document.body.classList.contains("modal-open")) close(); });
+
+    async function list() {
+      titleEl.textContent = "Shares"; backBtn.hidden = true; newBtn.hidden = false; busy();
+      let d;
+      try { d = await api("GET", "shares"); } catch (e) { fail(e); return; }
+      if (!d.shares.length) { fill(note("Nothing is shared. New share makes a link to an artefact or a folder; you can end it at any time.")); return; }
+      fill(el("div", { class: "shlist" }, d.shares.map((s) => el("button", { type: "button", class: `shrow ${s.status}`, onclick: () => detail(s.share) },
+        el("div", { class: "l1" }, el("span", { class: "shlabel" }, s.label || s.share), chip(s.status)),
+        el("div", { class: "l2" }, s.what, s.hidden ? ` · ${s.hidden} hidden` : ""),
+        el("div", { class: "l3" }, s.status === "active" ? until(s.expires) : s.status === "revoked" ? "revoked" : `ended ${ago(s.expires)}`,
+          " · ", s.opened ? `opened ${s.opened}× · last ${ago(s.last_opened)}` : "not opened yet")))));
+    }
+
+    async function detail(sid) {
+      titleEl.textContent = "Share"; backBtn.hidden = false; newBtn.hidden = true; busy();
+      let s, items, log;
+      try { [s, items, log] = await Promise.all([api("GET", `shares/${sid}`), api("GET", `shares/${sid}/items`), api("GET", `shares/${sid}/log?limit=200`)]); }
+      catch (e) { fail(e); return; }
+      const act = async (fn) => { try { await fn(); } catch (e) { if (e.status === 409) { detail(sid); return; } alert(`Couldn't: ${e.message}`); } };
+      const linkBox = el("div", { class: "shlink" });
+      const showLink = (url) => linkBox.replaceChildren(el("input", { class: "shurl", readonly: "", value: url, onfocus: (e) => e.target.select() }),
+        copyButton(() => url, "Copy the link"));
+      const active = s.status === "active";
+      const ext = ttlSel("30d");
+      const path = s.scope.type === "path";
+      const sec = (t, ...kids) => el("section", { class: "shsec" }, el("h3", {}, t), ...kids);
+      fill(
+        el("div", { class: "shtop" }, el("div", { class: "l1" }, el("span", { class: "shlabel big" }, s.label || s.share), chip(s.status)),
+          el("div", { class: "l2" }, s.what), el("div", { class: "l2" }, `made ${when(s.created)}${s.by && s.by !== "cli" ? ` by ${s.by}` : ""} · ${s.versions ? "every version" : "current versions only"}`)),
+        active ? sec("Link", linkBox,
+          el("div", { class: "shacts" },
+            el("button", { type: "button", class: "shbtn", onclick: () => act(async () => showLink((await api("GET", `shares/${sid}/link`)).url)) }, ico("link", 14), " Show the link"),
+            el("button", { type: "button", class: "shbtn", onclick: () => act(async () => {
+              if (!confirm("Make a new link? The link you've given out stops working.")) return;
+              showLink((await api("POST", `shares/${sid}/relink`)).url);
+            }) }, ico("rotate-ccw", 14), " New link"))) : null,
+        sec("Until", el("p", { class: "shp" }, `${when(s.expires)} (${until(s.expires)})`),
+          active ? el("div", { class: "shacts" }, el("span", {}, "Make it end in "), ext,
+            el("button", { type: "button", class: "shbtn", onclick: () => act(async () => { await api("PATCH", `shares/${sid}`, { ttl: ext.value }); detail(sid); }) }, "from now")) : null),
+        sec(`What it shows (${items.items.filter((x) => !x.hidden).length} of ${items.items.length})`,
+          path ? el("p", { class: "shp muted" }, s.scope.live === false ? "A snapshot: later publishes stay out." : "Later publishes into it appear too. The eye hides or shows one.") : null,
+          el("div", { class: "shitems" }, items.items.map((x) => el("div", { class: `shitem${x.hidden ? " off" : ""}` },
+            el("span", { class: "nl", title: x.address }, x.title), el("span", { class: "muted loc" }, x.location || ""),
+            path && active ? el("button", { type: "button", class: "shic", title: x.hidden ? "Show it" : "Hide it", "aria-label": `${x.hidden ? "Show" : "Hide"} ${x.title}`,
+              onclick: () => act(async () => {
+                const byFolder = (s.hide || []).find((h) => h.startsWith("location:") && (x.location === h.slice(9) || x.location.startsWith(h.slice(9) + "/")));
+                await api("PATCH", `shares/${sid}`, x.hidden ? { unhide: [byFolder || x.address] } : { hide: [x.address] });
+                detail(sid);
+              }) }, ico(x.hidden ? "eye-off" : "eye", 15)) : null)))),
+        sec(`Who opened it (${log.opened})`,
+          el("p", { class: "shp muted" }, "Kept by the site: each opening of the link and each page viewed (the same viewer within 15 minutes counts once). A record, not tamper-proof proof; a link can't say who someone is."),
+          log.events.length ? el("table", { class: "shlog" }, el("tbody", {}, log.events.map((e) => el("tr", {},
+            el("td", { title: when(e.at) }, ago(e.at)),
+            el("td", {}, e.ev === "open-link" ? "opened the link" : (items.items.find((x) => x.address === e.address) || {}).title
+              || (/\/_\/index\.html$|^_\/index\.html$/.test(e.key) ? "the folder page" : e.key)),
+            el("td", { class: "muted" }, [e.ua, e.country].filter(Boolean).join(" · ")))))) : el("p", { class: "shp" }, "Nobody yet.")),
+        el("div", { class: "shacts end" },
+          active ? el("button", { type: "button", class: "shbtn danger", onclick: () => act(async () => {
+            if (!confirm("Revoke this share? Its link stops working on the next click.")) return;
+            await api("POST", `shares/${sid}/revoke`); detail(sid);
+          }) }, "Revoke") : null,
+          s.status === "revoked" ? el("button", { type: "button", class: "shbtn danger", onclick: () => act(async () => {
+            if (!confirm("Forget this share and its access log?")) return;
+            await api("DELETE", `shares/${sid}?purge=1`); list();
+          }) }, ico("trash-2", 14), " Delete") : null));
+    }
+
+    // Making one: what (from where it was asked: a folder, an artefact, this page), a label, how long, versions; a
+    // look at what it would show first, then the link.
+    function form(preset) {
+      titleEl.textContent = "New share"; backBtn.hidden = false; newBtn.hidden = true;
+      const choices = preset ? [preset, ...presets.filter((p) => p !== preset && p.label !== preset.label)] : presets;
+      if (!choices.length) { fill(note("Open a folder or an artefact to share it.")); return; }
+      const what = el("select", { class: "shsel wide" }, choices.map((p, i) => el("option", { value: String(i) }, p.label)));
+      const label = el("input", { class: "shin", placeholder: "A name for it (who it's for, or why)" });
+      const ttl = ttlSel("7d");
+      const vers = el("input", { type: "checkbox" }), snap = el("input", { type: "checkbox" });
+      const out = el("div", { class: "shout" });
+      const req = (dry) => {
+        const p = choices[Number(what.value)];
+        return { scope: p.scope, label: label.value.trim() || p.name, ttl: ttl.value, versions: vers.checked, snapshot: snap.checked, dry };
+      };
+      const look = async () => {
+        out.replaceChildren(note("Looking…"));
+        try {
+          const d = await api("POST", "shares", req(true));
+          out.replaceChildren(el("p", { class: "shp" }, `It would show ${d.count} artefact${d.count === 1 ? "" : "s"}:`),
+            el("div", { class: "shitems" }, d.items.slice(0, 60).map((x) => el("div", { class: "shitem" }, el("span", { class: "nl" }, x.title), el("span", { class: "muted loc" }, x.location)))),
+            ...(d.count > 60 ? [el("p", { class: "shp muted" }, `and ${d.count - 60} more`)] : []),
+            el("div", { class: "shacts" }, el("button", { type: "button", class: "shbtn shgo", onclick: make }, ico("link", 14), " Make the link")));
+        } catch (e) { out.replaceChildren(note(`Couldn't: ${e.message}`, true)); }
+      };
+      const make = async () => {
+        try {
+          const d = await api("POST", "shares", req(false));
+          const box = el("div", { class: "shlink" }, el("input", { class: "shurl", readonly: "", value: d.url, onfocus: (e) => e.target.select() }), copyButton(() => d.url, "Copy the link"));
+          out.replaceChildren(el("p", { class: "shp" }, `Shared: anyone with this link can open ${d.count === 1 ? "it" : `these ${d.count}`} until ${when(d.expires)}.`), box,
+            el("div", { class: "shacts" }, el("button", { type: "button", class: "shbtn", onclick: () => detail(d.share) }, "Manage it")));
+          box.querySelector("input").select();
+        } catch (e) { out.replaceChildren(note(`Couldn't: ${e.message}`, true)); }
+      };
+      const paintSnap = () => { snap.closest("label").hidden = choices[Number(what.value)].scope.type !== "path"; out.replaceChildren(); };
+      what.onchange = paintSnap;
+      fill(
+        el("label", { class: "shf" }, el("span", {}, "What"), what),
+        el("label", { class: "shf" }, el("span", {}, "Name"), label),
+        el("label", { class: "shf" }, el("span", {}, "For"), ttl),
+        el("label", { class: "shck" }, vers, " Earlier versions too"),
+        el("label", { class: "shck" }, snap, " Only what's there now (later publishes stay out)"),
+        el("div", { class: "shacts" }, el("button", { type: "button", class: "shbtn", onclick: look }, "See what it shows")),
+        out);
+      paintSnap();
+      label.focus();
+    }
+    document.body.append(root);
+    panel = {
+      open(pre, ps) {
+        presets = ps || presets;
+        root.hidden = false; document.body.classList.add("sh-open");
+        if (pre) form(pre); else list();
+      },
+    };
+    return panel;
+  }
+  // a folder's or an artefact's share, as the panel's form offers it
+  const nodeOf = (bpath) => bpath.split("/").slice(0, -1).join("/");
+  function scopeFor(rows, name) {
+    const nodes = [...new Set(rows.map((r) => nodeOf(r.bpath)))];
+    if (nodes.length !== 1) {
+      const segs = nodes.map((n) => n.split("/"));
+      const common = segs[0].filter((s, i) => segs.every((x) => x[i] === s)).join("/");
+      return { label: `Everything in ${name || common || "the site"}`, name: name || common || "everything", scope: { type: "path", node: common, location: null } };
+    }
+    const dirs = rows.map((r) => (r.c.location || "").split("/").filter(Boolean).slice(0, -1));
+    const loc = dirs[0].filter((s, i) => dirs.every((x) => x[i] === s)).join("/");
+    return { label: loc ? `The folder ${loc}` : `Everything in ${nodes[0]}`, name: name || loc || nodes[0], scope: { type: "path", node: nodes[0], location: loc || null } };
+  }
+  const artPreset = (r) => ({ label: `The artefact “${r.c.title || r.name}”`, name: r.c.title || r.name, scope: { type: "artefact", address: r.bpath } });
+
+  // The recipient's side, under a share link
+  if (SHARED) {
+    document.body.classList.add("shared");
+    const base = location.pathname.slice(0, location.pathname.indexOf(SHARED[0]) + SHARED[0].length);
+    const ended = () => {
+      if (document.querySelector(".shended")) return;
+      document.body.append(el("div", { class: "shended", role: "alertdialog", "aria-label": "This share has ended" },
+        el("div", {}, el("h2", {}, "This share has ended"), el("p", {}, "Ask whoever sent it for a new link."))));
+    };
+    const check = () => fetch(base + "_info", { cache: "no-store", credentials: "same-origin" })
+      .then((r) => { if (r.status === 401) { ended(); return null; } return r.ok ? r.json() : null; }).catch(() => null);
+    check().then((info) => {
+      if (!info) return;
+      const root = info.scope.type === "artefact" ? info.scope.address : info.scope.node || "";
+      const bar = el("div", { class: "shbanner", role: "note" }, ico("link", 14),
+        el("span", {}, el("strong", {}, "Shared with you"), info.label ? ` · ${info.label}` : "", info.expires ? ` · until ${when(info.expires)}` : ""));
+      document.body.prepend(bar);
+      document.body.classList.add("has-shbanner");
+      // the way up stops at what's shared: links above it would only say "not found"
+      const inside = (href) => {
+        try {
+          const p = new URL(href, location.href).pathname;
+          if (!p.startsWith(base)) return false;
+          const rest = p.slice(base.length).replace(/\/_\/(index\.html)?$/, "").replace(/\/$/, "");
+          return !root || rest === root || rest.startsWith(root + "/");
+        } catch { return true; }
+      };
+      const trim = () => document.querySelectorAll(".crumbs a, .where a, .brand").forEach((a) => {
+        if (a.getAttribute("href") && !inside(a.href)) a.replaceWith(el("span", { class: "crumb-off" }, a.textContent));
+      });
+      trim();
+      new MutationObserver(trim).observe(document.body, { childList: true, subtree: true });
+    });
+    setInterval(check, 60000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+  }
+
   function copyButton(text, label) {
     const btn = el("button", { type: "button", class: "copy", title: label, "aria-label": label });
     const glyph = (path) => { btn.innerHTML = `<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">${path}</svg>`; };
@@ -2575,7 +2823,11 @@
     const back = el("a", { class: "back", href: parent, title: "Back to the index", onclick: (e) => {
       if (cameFromHere()) { e.preventDefault(); history.back(); }
     } }, el("span", { class: "barrow", "aria-hidden": "true" }, "←"), "Back");
-    const topBar = el("header", { class: "pagebar" }, back, crumbs(a.path));
+    const shareA = el("button", { type: "button", class: "shbtn", hidden: "", title: "Share it with someone: a link you can end at any time",
+      onclick: () => sharesPanel().open({ label: `The artefact “${a.title || a.id}”`, name: a.title || a.id, scope: { type: "artefact", address: a.path || PATH } }, []) },
+      ico("share-2", 14), " Share…");
+    if (!a.unpublished && !a.deleted) isOwner().then((ok) => { shareA.hidden = !ok; });
+    const topBar = el("header", { class: "pagebar" }, back, crumbs(a.path), el("span", { class: "grow" }), shareA);
     const kind = typeOf({ type: a.artefact_kind, kind: "artefact" });
     const statusBar = el("footer", { class: "statusbar" },
       el("div", { class: "sb-left" },

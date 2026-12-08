@@ -554,6 +554,12 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     (`--limit N`), and `shares` gives each share's count and last opening. It's a record the site keeps, not
     tamper-proof evidence: say so when the user wants proof. A link share can't say who a viewer was, only that
     someone with the link opened it.
+  - **The owner's panel:** signed in as the owner, the viewer has a Shares button (beside ⚙) listing every
+    share, each with its link, a new link, more time, hide and show, who opened it, revoke and delete; folders
+    and artefacts in its side bar, and an artefact's page, offer "Share…". It keeps the same records as these
+    commands, so either can be used. A recipient sees a "Shared with you" banner, and "This share has ended"
+    once it's revoked. To try it without publishing: `make dev-share` where the repo has one (the real Worker
+    on localhost).
   - Give the user the link and the expiry; make shares only when asked. Never edit `_shares/` by hand.
 - Rotating the key (delete it from the keychain, `setup access --yes`) ends every link at once, the owner's
   and every share's.

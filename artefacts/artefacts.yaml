@@ -460,3 +460,10 @@ artefacts:
     created: '2026-12-08T09:54:08Z'
     tags:
     - test
+  test-025-shares-panel:
+    title: 'Test: the owner''s Shares panel (025, phase 3)'
+    source: artefacts/test-025-shares-panel
+    kind: md
+    created: '2026-12-08T10:07:59Z'
+    tags:
+    - test

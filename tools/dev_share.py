@@ -60,8 +60,8 @@ def main() -> None:
     sys.path.insert(0, str(SCRIPT.parent))
     import artefacts as art  # noqa: E402  (for mint)
     owner = art.mint(key, "", 30 * 86400)
-    print(f"owner (you): http://localhost:{port}/_auth?t={owner}")
-    print("share something: make share ARGS='share <id>'  (or --path <folder>); list: make share ARGS=shares")
+    print(f"owner (you): http://localhost:{port}/_auth?t={owner}", flush=True)
+    print("share something: make share ARGS='share <id>'  (or --path <folder>); list: make share ARGS=shares", flush=True)
     os.execvpe("node", ["node", str(ROOT / "tools" / "worker_dev.mjs"), str(ROOT / ".dev" / "preview"), str(port)],
                {**env, "SIGNING_KEY": key})
 

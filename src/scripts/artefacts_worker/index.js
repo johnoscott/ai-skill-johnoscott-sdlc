@@ -16,6 +16,7 @@
 //   link relatively, so they work under it. The owner's own links (/_auth) must have scope "" (everything).
 // * Proof of access (025): opening a share link and each page or PDF viewed through it are logged per share in
 //   _shares/log/<id>.json (shares.js, logAccess), in the background; `artefacts.py shares log <id>` reads it.
+// * The owner's Shares panel (025, owner.js): /_owner/*, the owner only, writing the same records as the CLI.
 // * Without SIGNING_KEY or Access nothing is served (fail closed), except the setup checks under _sdlc/.
 // * Stars that follow you: GET /_prefs reads, PUT /_prefs merges, the signed-in person's preferences, kept in the
 //   bucket under _prefs/<sha256 of who>.json (never served as a file). Only an Access sign-in (by its email) or an
@@ -25,6 +26,7 @@
 import { COOKIE, enc, verify, grants, accessOk, who } from "./auth.js";
 import { SHARE_COOKIE, verifyShare, loadRegistry, shareProblem, visibleSet, shareAccess, filtered, shareTokenFrom, owner, countsAsView,
   logAccess } from "./shares.js";
+import { ownerRoute } from "./owner.js";
 
 // Preferences (stars): who is asking, and their file
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -80,7 +82,7 @@ const NOT_FOUND = () => new Response("not found\n", { status: 404, headers: { "c
 
 async function serve(env, request, url, key, shared = false) {
   // people's preferences are only ever read through /_prefs, and the shares registry and logs never as files
-  if (key === "_prefs" || key.startsWith("_prefs/") || key === "_shares" || key.startsWith("_shares/")) {
+  if (key === "_prefs" || key.startsWith("_prefs/") || key === "_shares" || key.startsWith("_shares/") || key.startsWith("_owner")) {
     return new Response("not found\n", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
   }
   if (key === "" || key.endsWith("/")) key += "index.html";
@@ -149,6 +151,7 @@ export default {
     const url = new URL(request.url);
     let key = decodeURIComponent(url.pathname).replace(/^\/+/, "");
     if (key === "_prefs") return prefs(env, request, url);
+    if (key === "_owner" || key.startsWith("_owner/")) return ownerRoute(env, request, url, key.slice("_owner".length), ctx);
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("method not allowed\n", { status: 405, headers: { allow: "GET, HEAD" } });
     }
