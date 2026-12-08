@@ -2,6 +2,14 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 021 A safe feed rebuild — 2026-12-08
+
+- `feed --rebuild` says what it keeps and drops (its dry run names the events the records can't make again); one that would drop events refuses without `--yes`. The replaced feed is kept and `feed --undo` puts it back. `feed --help` describes every flag; events also show their local time.
+- The skill tells an agent to dry-run a rebuild and ask, never to copy a feed file by hand, and that the Feed shows new events live as cards.
+- Page checks and thumbnails prefer a `chrome-headless-shell` (on `PATH` or in the usual caches) over the Chrome app; `SDLC_CHROME` still wins.
+- From the agent trial's third run (24 of 25; prompt 25 lost 6 events to an unasked rebuild); the re-check passed 4 of 4.
+- The Feed's List (shipped alongside, #23): centred with a timeline, controls that stay in view, Quick Look on every thumbnail.
+
 ## 020 The Feed and notifications — 2026-12-08
 
 - The viewer's second view, **Feed** (⌘2): what happened, newest first, by day, as a List (three lines: what happened, the commit, the path and who) or Posts (one column, the thumbnail full width), each with its size on the slider; filters, Starred only, "new since your last visit", folded runs of publishes; Quick Look opens the version an event made.
