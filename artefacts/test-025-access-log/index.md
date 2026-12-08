@@ -31,4 +31,20 @@ each share's use, and `shares log <id>` shows it.
 
 **All pass**, with the full suite at 243 and lint clean. Not tested: two viewers writing at the same instant (the
 Worker retries a conflicting write up to four times; a write lost under load is possible, which is why it's a
-record, not proof). Still for the owner: a live check after the Worker is redeployed, which waits on their word.
+record, not proof).
+
+## Live check (2026-12-08, after "deploy 025")
+
+The Worker and viewer were deployed from the 025 branch. A throwaway one-hour share of the user guide, opened
+with curl as an iPhone browser with no sign-in:
+
+| Check | Got |
+|---|---|
+| The link, then the page | 302 into a cookie, then 200 |
+| `shares log` | 2 entries (opened the link, viewed the page), "Safari 18 · iPhone", AU, the IP cut to /24 |
+| The log fetched through the share | 404 |
+| `/_owner/me` with no sign-in, and with only the share's cookie | 302 to Cloudflare's sign-in |
+| Revoked, then the page again | 401 |
+
+The share was then deleted with its log.
+
