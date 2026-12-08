@@ -474,3 +474,10 @@ artefacts:
     created: '2026-12-08T12:10:12Z'
     tags:
     - test
+  test-024-web-push:
+    title: 'Test: Web Push banners (024), built locally'
+    source: artefacts/test-024-web-push
+    kind: md
+    created: '2026-12-08T22:01:09Z'
+    tags:
+    - test
