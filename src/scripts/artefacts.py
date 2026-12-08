@@ -3691,10 +3691,7 @@ def signed_link(tname: str, tcfg: dict, scope: str, ttl: str, nxt: str | None = 
     seconds = parse_ttl(ttl)
     expires = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=seconds)).strftime("%Y-%m-%d %H:%M UTC")
     base = tcfg["base_url"].rstrip("/")
-    if tcfg.get("sso") and nxt is None:
-        # behind Cloudflare Access: a share link goes through /_share (Access lets it through; the Worker checks it)
-        q = urllib.parse.urlencode({"t": mint(key, scope, seconds)})
-        return {"url": f"{base}/_share/{scope + '/' if scope else ''}?{q}", "scope": scope or "(everything)", "expires": expires}
+    # the owner's own sign-in link (scope ""): links for anyone else are shares (022), recorded and revocable
     q = urllib.parse.urlencode({"t": mint(key, scope, seconds), **({"next": nxt} if nxt else {})})
     return {"url": f"{base}/_auth?{q}", "scope": scope or "(everything)", "expires": expires}
 
@@ -3713,9 +3710,234 @@ def signin(target: str | None, ttl: str, show: bool) -> dict:
     return link
 
 
-def share(repo: "Repo", aid: str, ttl: str, target: str | None) -> dict:
-    _cfg, _art, tname, tcfg, _src, addr = resolve(repo, aid, target)
-    return signed_link(tname, tcfg, addr, ttl)
+# ----------------------------------------------------------------- shares (022)
+# A share is a record in the target's _shares/shares.json, which the Worker reads on every shared request
+# (artefacts_worker/shares.js): one artefact, or a folder (a node, optionally narrowed to a repo location), less
+# what's hidden; who it's for; whether it shows earlier versions; when it ends. Links are /_share/<id>/<root>/?t=…
+# with a v2 token (the share's id and generation, signed with the target's key). A revoke, a hide or a new link
+# takes effect on the recipient's next request. `visible_set` here mirrors the Worker's, for dry runs and listings.
+
+SHARES_KEY = "_shares/shares.json"
+SHARE_TTL_MAX = 90 * 86400
+
+
+def _share_target(repo: Repo, target: str | None):
+    cfg = repo.config()
+    tname, tcfg = target_for(cfg, target)
+    if tcfg.get("backend") != "cloudflare-r2" and tcfg.get("serve") != "worker":
+        raise Fail(f"{tname} is a {tcfg.get('backend')} target, which nothing makes private: shares need the Worker "
+                   f"(a cloudflare-r2 target; for a local test, a dir target with `serve: worker`, run by "
+                   f"`make dev-share`)")
+    if not tcfg.get("base_url"):
+        raise Fail(f"{tname} has no base_url to make links with")
+    k = load_key(tname)
+    if not k:
+        raise Fail(f"no signing key for {tname} on this machine — run `setup access` (it makes one)")
+    return cfg, tname, tcfg, backend(tcfg), k
+
+
+def read_registry(b) -> dict:
+    reg = read_json(b, SHARES_KEY)
+    return reg if isinstance(reg, dict) and isinstance(reg.get("shares"), dict) else {"v": 1, "rev": 0, "shares": {}}
+
+
+def write_registry(b, reg: dict, expect_rev: int) -> dict:
+    """Write the registry if nobody changed it since it was read (the panel may write it too), and read it back."""
+    if read_registry(b).get("rev", 0) != expect_rev:
+        raise Fail("the shares changed meanwhile (the panel?): run the command again")
+    reg = {**reg, "v": 1, "rev": expect_rev + 1, "updated": now()}
+    b.put(SHARES_KEY, (json.dumps(reg, indent=1, sort_keys=True) + "\n").encode(), "application/json; charset=utf-8")
+    if read_registry(b).get("rev") != reg["rev"]:
+        raise Fail("the shares registry didn't read back as written: run `shares` to see where it stands")
+    return reg
+
+
+def mint_v2(key_: str, sid: str, gen: int, exp: int) -> str:
+    import hmac
+    payload = f"v2|{sid}|{gen}|{exp}".encode()
+    return _b64u(payload) + "." + _b64u(hmac.new(key_.encode(), payload, hashlib.sha256).digest())
+
+
+def share_root(rec: dict) -> str:
+    sc = rec["scope"]
+    if sc["type"] == "artefact":
+        return sc["address"] + "/"
+    return key(sc.get("node") or "", "_") + "/"
+
+
+def share_link(tcfg: dict, rec: dict, key_: str) -> str:
+    # the token runs for the longest a share may; the record says when the share itself ends (and can move it)
+    exp = int(time.time()) + SHARE_TTL_MAX
+    q = urllib.parse.urlencode({"t": mint_v2(key_, rec["id"], int(rec.get("gen", 1)), exp)})
+    return f"{tcfg['base_url'].rstrip('/')}/_share/{rec['id']}/{share_root(rec)}?{q}"
+
+
+def _in_folder(loc: str | None, folder: str | None) -> bool:
+    return not folder or loc == folder or (loc or "").startswith(folder.rstrip("/") + "/")
+
+
+def _hidden(rec: dict, addr: str, loc: str | None) -> bool:
+    return any(_in_folder(loc, h[9:]) if h.startswith("location:") else h == addr for h in rec.get("hide") or [])
+
+
+def visible_set(b, rec: dict, ignore_hide: bool = False) -> dict[str, dict]:
+    """The artefacts a share shows: address → its entry in its node's index (mirrors the Worker's visibleSet)."""
+    sc, out = rec.get("scope") or {}, {}
+
+    def ok(c):
+        return c and c.get("kind") != "node" and not c.get("deleted") and not c.get("unpublished")
+    if sc.get("type") == "artefact":
+        parent, _, name = sc["address"].rpartition("/")
+        c = ((read_json(b, node_key(parent)) or {}).get("children") or {}).get(name)
+        if ok(c):
+            out[sc["address"]] = c
+    elif sc.get("type") == "path":
+        queue, seen = [sc.get("node") or ""], 0
+        while queue and seen < 400:
+            n = queue.pop(0)
+            seen += 1
+            for name, c in ((read_json(b, node_key(n)) or {}).get("children") or {}).items():
+                a = key(n, name)
+                if c.get("kind") == "node":
+                    queue.append(a)
+                elif ok(c) and _in_folder(c.get("location"), sc.get("location")) \
+                        and (ignore_hide or not _hidden(rec, a, c.get("location"))) \
+                        and (not isinstance(sc.get("only"), list) or a in sc["only"]):
+                    out[a] = c
+    return out
+
+
+def _status(rec: dict) -> str:
+    if rec.get("revoked"):
+        return "revoked"
+    if rec.get("expires") and rec["expires"] <= now():
+        return "expired"
+    return "active"
+
+
+def _expires(ttl: str) -> str:
+    seconds = parse_ttl(ttl)
+    if seconds > SHARE_TTL_MAX:
+        raise Fail(f"--ttl {ttl}: a share lasts at most 90 days (90d); extend it later with `shares extend`")
+    return (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=seconds)).replace(microsecond=0) \
+        .isoformat().replace("+00:00", "Z")
+
+
+def _shown(rec: dict, vis: dict | None = None) -> dict:
+    sc = rec["scope"]
+    what = sc["address"] if sc["type"] == "artefact" else \
+        (sc.get("node") or "(everything)") + (f" · folder {sc['location']}" if sc.get("location") else "") + \
+        (" · snapshot" if isinstance(sc.get("only"), list) else "")
+    out = {"share": rec["id"], "label": rec.get("label", ""), "kind": rec.get("kind", "link"), "what": what,
+           "hidden": len(rec.get("hide") or []), "versions": bool((rec.get("allow") or {}).get("versions")),
+           "expires": rec.get("expires"), "status": _status(rec), "created": rec.get("created")}
+    if vis is not None:
+        out["visible"] = sorted(vis)
+    return out
+
+
+def _hide_ref(repo: Repo, cfg: dict, tcfg: dict, ref: str) -> str:
+    """What to hide: an artefact id of this repo, an address, or a folder (location: prefix, or a bare path)."""
+    if ref.startswith("location:"):
+        return ref
+    if ref in cfg["artefacts"]:
+        return resolve(repo, ref)[5]
+    if ref.count("/") >= 2 and "." not in ref.rsplit("/", 1)[-1]:
+        return ref  # an address (group/project/id)
+    return "location:" + ref.strip("/")
+
+
+def share(repo: Repo, aid: str | None = None, ttl: str = "7d", target: str | None = None, path: str | None = None,
+          everything: bool = False, versions: bool = False, label: str | None = None, hide: list[str] | None = None,
+          snapshot: bool = False, dry_run: bool = False) -> dict:
+    """Share one artefact (`aid`), a folder (`path`: a repo folder of this project, or a group/project address), or
+    `everything`: a recorded link that can be revoked, with what it shows listed."""
+    cfg, tname, tcfg, b, k = _share_target(repo, target)
+    if sum(bool(x) for x in (aid, path, everything)) != 1:
+        raise Fail("share one thing: an artefact id, --path <folder>, or --everything")
+    if aid:
+        _c, art, _t, _tc, _src, addr = resolve(repo, aid, target)
+        scope = {"type": "artefact", "address": addr}
+        label = label or art.get("title") or aid
+    else:
+        parent = "/".join(p for p in (cfg.get("group"), cfg.get("project")) if p)
+        p = "" if everything else path.strip().strip("/")
+        if everything or read_json(b, node_key(p)) is not None:
+            scope = {"type": "path", "node": p, "location": None, "live": not snapshot}
+        else:
+            scope = {"type": "path", "node": parent, "location": p, "live": not snapshot}
+        label = label or (p or "everything")
+    rec = {"id": "s_" + secrets.token_urlsafe(6).replace("-", "x").replace("_", "y"), "label": label, "kind": "link",
+           "scope": scope, "hide": [], "allow": {"versions": bool(versions)}, "people": [], "gen": 1,
+           "created": now(), "by": "cli", "expires": _expires(ttl), "revoked": None}
+    rec["hide"] = [_hide_ref(repo, cfg, tcfg, h) for h in hide or []]
+    vis = visible_set(b, rec)
+    if snapshot:
+        rec["scope"]["only"] = sorted(vis)
+    if not vis:
+        raise Fail("nothing to share: no published artefact matches (unpublished and deleted ones are never shared)")
+    out = {"target": tname, **_shown(rec, vis), "count": len(vis)}
+    if dry_run:
+        return {**out, "action": "would-share", "next": "show the list; share it on the user's yes (without --dry-run)"}
+    reg = read_registry(b)
+    reg["shares"][rec["id"]] = rec
+    write_registry(b, reg, reg.get("rev", 0))
+    return {**out, "action": "shared", "url": share_link(tcfg, rec, k),
+            "note": "anyone with this link can open what's listed until it expires; `shares revoke "
+                    f"{rec['id']}` ends it at once"}
+
+
+def shares(repo: Repo, action: str = "list", sid: str | None = None, refs: list[str] | None = None,
+           ttl: str | None = None, target: str | None = None, purge_log: bool = False) -> dict:
+    """List and manage shares: list, show, hide, unhide, extend, link (a new copy of the link), relink (a new link
+    that ends the old ones), revoke, delete (a revoked one)."""
+    cfg, tname, tcfg, b, k = _share_target(repo, target)
+    reg = read_registry(b)
+    if action == "list":
+        rows = [_shown(r) for r in sorted(reg["shares"].values(), key=lambda r: r.get("created") or "", reverse=True)]
+        return {"target": tname, "shares": rows, "count": len(rows)}
+    if not sid or sid not in reg["shares"]:
+        raise Fail(f"no share {sid!r} (known: {', '.join(reg['shares']) or 'none'})")
+    rec, rev = reg["shares"][sid], reg.get("rev", 0)
+    if action == "show":
+        return {"target": tname, **_shown(rec, visible_set(b, rec)), "hide": rec.get("hide") or [], "scope": rec["scope"]}
+    if action == "link":
+        if _status(rec) != "active":
+            raise Fail(f"share {sid} is {_status(rec)}")
+        return {"target": tname, "share": sid, "url": share_link(tcfg, rec, k), "expires": rec.get("expires")}
+    if action in ("hide", "unhide"):
+        if rec["scope"]["type"] != "path":
+            raise Fail("hide and unhide are for a folder share; revoke a single-artefact share instead")
+        if not refs:
+            raise Fail(f"{action} what? artefact ids, addresses or folders")
+        items = [_hide_ref(repo, cfg, tcfg, r) for r in refs]
+        have = list(rec.get("hide") or [])
+        rec["hide"] = have + [i for i in items if i not in have] if action == "hide" else [h for h in have if h not in items]
+    elif action == "extend":
+        rec["expires"] = _expires(ttl or "7d")
+    elif action == "relink":
+        rec["gen"] = int(rec.get("gen", 1)) + 1
+    elif action == "revoke":
+        if rec.get("revoked"):
+            return {"target": tname, "share": sid, "action": "already-revoked", "revoked": rec["revoked"]}
+        rec["revoked"] = {"at": now(), "by": "cli"}
+    elif action == "delete":
+        if not rec.get("revoked"):
+            raise Fail(f"revoke share {sid} first (`shares revoke {sid}`); delete only forgets a revoked one")
+        del reg["shares"][sid]
+        write_registry(b, reg, rev)
+        if purge_log:
+            b.delete(f"_shares/log/{sid}.json")
+        return {"target": tname, "share": sid, "action": "deleted"}
+    else:
+        raise Fail(f"unknown shares action {action!r}")
+    reg["shares"][sid] = rec
+    write_registry(b, reg, rev)
+    out = {"target": tname, **_shown(rec, visible_set(b, rec)), "action": action + ("d" if action.endswith("e") else "ed")}
+    if action == "relink":
+        out["url"] = share_link(tcfg, rec, k)
+        out["note"] = "the earlier links to this share no longer work"
+    return out
 
 
 WORKER_SRC = HERE / "artefacts_worker" / "index.js"
@@ -3729,7 +3951,9 @@ def deploy_index_worker(bucket: str, host: str, zone_name: str, sso: dict | None
     """Deploy the Worker that serves the bucket on its hostname (folder URLs → index.html). With `sso`
     (Cloudflare Access's team domain and the application's AUD), it also accepts Access's sign-in."""
     with tempfile.TemporaryDirectory() as tmp:
-        shutil.copy(WORKER_SRC, Path(tmp) / "index.js")
+        for f in WORKER_SRC.parent.iterdir():  # index.js and the modules it imports, and package.json
+            if f.is_file() and (f.suffix == ".js" or f.name == "package.json"):
+                shutil.copy(f, Path(tmp) / f.name)
         (Path(tmp) / "wrangler.json").write_text(json.dumps({
             "name": worker_name(bucket), "main": "index.js", "compatibility_date": "2026-11-01",
             "workers_dev": False, "preview_urls": False,
@@ -4230,9 +4454,27 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--target")
     s.add_argument("--ttl", default="30d")
     s.add_argument("--print", dest="show", action="store_true", help="print the link instead of opening it")
-    s = sub.add_parser("share", help="a time-limited link to one artefact, for someone else")
-    s.add_argument("id")
-    s.add_argument("--ttl", default="7d")
+    s = sub.add_parser("share", help="share one artefact, a folder, or everything: a recorded link that can be revoked",
+                       description="Share an artefact (its id), a folder (--path: a repo folder of this project, or a "
+                       "group/project address) or --everything, as a link anyone holding it can open until it expires. "
+                       "Dry-run a folder share first and show the user what it lists. `shares` manages them.")
+    s.add_argument("id", nargs="?", help="the artefact to share")
+    s.add_argument("--path", help="a folder to share instead: what's published under it now, and later (unless --snapshot)")
+    s.add_argument("--everything", action="store_true", help="everything on the target")
+    s.add_argument("--hide", action="append", default=[], help="leave out an artefact or a folder (repeatable)")
+    s.add_argument("--snapshot", action="store_true", help="only what's there now; later publishes stay out")
+    s.add_argument("--versions", action="store_true", help="also show earlier versions (default: the current one)")
+    s.add_argument("--label", help="a name for it in `shares` and the panel")
+    s.add_argument("--ttl", default="7d", help="how long it lasts: 12h, 7d, 4w (at most 90d)")
+    s.add_argument("--dry-run", action="store_true", help="list what it would show; share nothing")
+    s.add_argument("--target")
+    s = sub.add_parser("shares", help="list and manage shares: show, hide, unhide, extend, link, relink, revoke, delete")
+    s.add_argument("action", nargs="?", default="list",
+                   choices=["list", "show", "hide", "unhide", "extend", "link", "relink", "revoke", "delete"])
+    s.add_argument("sid", nargs="?", help="the share's id (s_…)")
+    s.add_argument("refs", nargs="*", help="for hide/unhide: artefact ids, addresses or folders")
+    s.add_argument("--ttl", help="for extend: how long from now (at most 90d)")
+    s.add_argument("--purge-log", action="store_true", help="for delete: also remove its access log")
     s.add_argument("--target")
     s = sub.add_parser("serve", help="serve a dir target over http so its viewer works (local trials)")
     s.add_argument("--target")
@@ -4353,7 +4595,9 @@ def dispatch(a):
         return search(Repo(a.repo), a.query, True, a.target, a.limit)
     repo = Repo(ledger_root(a.repo))
     if a.cmd == "share":
-        return share(repo, a.id, a.ttl, a.target)
+        return share(repo, a.id, a.ttl, a.target, a.path, a.everything, a.versions, a.label, a.hide, a.snapshot, a.dry_run)
+    if a.cmd == "shares":
+        return shares(repo, a.action, a.sid, a.refs, a.ttl, a.target, a.purge_log)
     if a.cmd == "init":
         return init(repo, a.project, a.group, a.target)
     if a.cmd == "new":

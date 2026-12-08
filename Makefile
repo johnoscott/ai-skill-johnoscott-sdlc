@@ -4,7 +4,7 @@ SCOPE  ?= user
 PROJECT ?= .
 DEV_PORT ?= 8790
 
-.PHONY: build test lint install uninstall status doctor dev
+.PHONY: build test lint install uninstall status doctor dev dev-share share test-worker
 
 build:            ## render dist/<vendor>/ for every vendor
 	uv run sdlc build -v all
@@ -29,3 +29,12 @@ doctor:           ## make doctor PROJECT=~/Developer/foo
 
 dev:              ## preview locally: this repo's artefacts in .dev/preview with the viewer linked to src/ (edit, reload)
 	uv run src/scripts/artefacts.py publish --all --dry-run --preview --into .dev/preview --dev --port $(DEV_PORT)
+
+dev-share:        ## shares locally: the real Worker on :8796 over .dev/preview (run `make dev` first); prints your owner link
+	uv run tools/dev_share.py serve
+
+share:            ## the CLI against that local Worker only: make share ARGS='share <id>' / ARGS='shares revoke s_…'
+	uv run tools/dev_share.py cli $(ARGS)
+
+test-worker:      ## the Worker's checks (needs node; skipped without it)
+	uv run pytest -q tests/test_artefacts_shares.py -k "worker or share" tests/test_artefacts.py

@@ -14,7 +14,7 @@ Publish **artefacts** from this repo to storage the user owns. Usage: `{%cmd art
 `{%cmd artefacts%} publish <id>|--all|--changed`, `{%cmd artefacts%} urls`,
 `{%cmd artefacts%} versions <id>`, `{%cmd artefacts%} rollback <id> <commit>`, `{%cmd artefacts%} unpublish <id>`,
 `{%cmd artefacts%} delete <id>`, `{%cmd artefacts%} restore <id>`,
-`{%cmd artefacts%} open [id]`, `{%cmd artefacts%} signin`, `{%cmd artefacts%} share <id> [--ttl 7d]`, `{%cmd artefacts%} link`, `{%cmd artefacts%} serve` (local targets), `{%cmd artefacts%} search "<words>"`.
+`{%cmd artefacts%} open [id]`, `{%cmd artefacts%} signin`, `{%cmd artefacts%} share <id>|--path <folder> [--ttl 7d]`, `{%cmd artefacts%} shares`, `{%cmd artefacts%} link`, `{%cmd artefacts%} serve` (local targets), `{%cmd artefacts%} search "<words>"`.
 
 **The rule.** An artefact is a file or folder under `artefacts/` (at the ledger root: the workspace
 root, or the repo), **published from a commit, to a bucket the user owns**. It is never published
@@ -49,6 +49,7 @@ pages or `artefacts/publish-log.jsonl` any other way.
 | it off the site, kept registered | `SCRIPT unpublish <id>` |
 | it gone | `SCRIPT delete <id>` (`--dry-run` first; run it when the user asked to delete that artefact, else ask): off the site and out of the registry, into the viewer's Deleted area, versions kept; its files in git stay (ask before `git rm`). `SCRIPT restore <id>` undoes it |
 | to find one | `SCRIPT search '<words or fields>'` (below) |
+| to let someone see an artefact or a folder | `SCRIPT share <id>` or `SCRIPT share --path <folder> --dry-run`, then share on a yes; `shares revoke <s_id>` to end it (section 5) |
 | to know what happened lately | `SCRIPT feed` (the project's newest events, as the viewer's Feed shows them) |
 | the feed made again (missing or wrong) | `SCRIPT feed --rebuild --dry-run` first: it says what a rebuild keeps and drops (the records don't keep tag and description changes, rollbacks, or earlier removals and republishes). Show that and rebuild only on the user's yes, with `--yes`. The replaced feed is kept: `SCRIPT feed --undo` puts it back. Never copy a feed file into the target by hand |
 
@@ -531,11 +532,24 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
 - **Without it:** `SCRIPT signin [--ttl 30d]` opens a sign-in link for the whole target in the user's
   browser (a cookie keeps them signed in until it expires). On another machine, the user prints one in their
   own terminal (`signin --print`) and opens it there.
-- `SCRIPT --json share <id> [--ttl 7d]` makes a link to **one artefact** (its current page, its versions
-  and its viewer) that expires. Behind Access, it's under `/_share/`, which Access lets through, and the
-  Worker serves only that artefact there. Give the user the link and the expiry. Anyone holding it can read that
-  artefact until then, so only make one when asked, and suggest the shortest useful `--ttl`.
-- Every link is revoked at once by rotating the key: delete it from the keychain and run `setup access --yes`.
+- **Shares** are records on the target (`_shares/`, read by the Worker on every shared request), so each can
+  be listed, narrowed and revoked on its own, taking effect on the recipient's next click:
+  - `SCRIPT --json share <id> [--ttl 7d] [--versions] [--label T]`: one artefact.
+  - `SCRIPT --json share --path <folder> [--hide <id|folder>]… [--snapshot] --dry-run`: a folder of this repo
+    (as the viewer shows it), or a group/project address. **Dry-run it first**, show the user what it lists,
+    and share only on their yes. Later publishes into the folder show up unless `--snapshot`.
+    `--everything` shares the whole target: only when asked in so many words.
+  - Recipients see only the share's artefacts (indexes, feed, search and thumbnails are cut down to them),
+    the current version unless `--versions`, until it expires (at most 90 days). Anyone holding the link gets
+    in: suggest the shortest useful `--ttl`. A recipient can always save what they can view: there's no
+    "view but not download".
+  - `SCRIPT --json shares` lists them; `shares show <s_id>` (what it shows), `shares hide|unhide <s_id>
+    <id|folder>…`, `shares extend <s_id> --ttl 14d`, `shares link <s_id>` (the link again), `shares relink
+    <s_id>` (a new link; the old ones stop), `shares revoke <s_id>` (ends it at once), `shares delete <s_id>`
+    (forgets a revoked one).
+  - Give the user the link and the expiry; make shares only when asked. Never edit `_shares/` by hand.
+- Rotating the key (delete it from the keychain, `setup access --yes`) ends every link at once, the owner's
+  and every share's.
 
 ## Rules
 
@@ -544,7 +558,7 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
 - **Outward-facing setup actions need the user's yes every time**: creating a bucket, attaching a
   domain, adding a lock, and the smoke test.
 - A published URL needs a sign-in (Cloudflare Access) or a signed link. Don't describe it as public,
-  never print a `signin` link, and make `share` links only when asked.
+  never print a `signin` link, and make shares only when asked.
 - **Publish only self-contained artefacts.** When `check` or the dry run reports errors, fix the page,
   with `vendor` or by hand. Never get round a check: don't drop files from an artefact, edit a page's
   references to hide them, or add an unpinned URL's version by guessing.

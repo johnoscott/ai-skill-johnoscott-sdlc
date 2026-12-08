@@ -439,6 +439,13 @@ artefacts:
     tags:
     - design
     created: '2026-12-08T10:19:02+11:00'
+  test-022-sharing-live:
+    title: 'Test: sharing goes live (022, phases 0–1)'
+    source: artefacts/test-022-sharing-live
+    kind: md
+    created: '2026-12-08T04:24:22Z'
+    tags:
+    - test
   test-023-banners-auto-refresh:
     title: 'Test: macOS banners and auto-refresh (023)'
     source: artefacts/test-023-banners-auto-refresh
