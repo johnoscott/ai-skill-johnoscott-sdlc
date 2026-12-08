@@ -241,6 +241,7 @@ class DirBackend:
     """A plain folder: for tests, and for previewing a publish locally."""
 
     def __init__(self, cfg: dict):
+        self.cfg = cfg
         self.root = Path(os.path.expanduser(cfg["path"]))
 
     def put(self, key: str, data: bytes, ctype: str) -> None:
@@ -257,11 +258,16 @@ class DirBackend:
         if p.is_file():
             p.unlink()
 
+    def list(self, prefix: str) -> list[str]:
+        base = self.root / prefix
+        return sorted(str(f.relative_to(self.root)) for f in base.rglob("*") if f.is_file()) if base.is_dir() else []
+
 
 class R2Backend:
     """Cloudflare R2 through the wrangler CLI and the user's own wrangler login."""
 
     def __init__(self, cfg: dict):
+        self.cfg = cfg
         self.bucket = cfg["bucket"]
 
     def _obj(self, key: str) -> str:
@@ -558,7 +564,36 @@ def record_event(repo: "Repo", b, addr: str, action: str, commit: str | None = N
     ev = _event(meta, addr, action, at or now(), commit or meta.get("current"), by or os.environ.get("SDLC_AGENT", "cli"),
                 author_of(repo, commit if action in PUBLISH_EVENTS else None), **extra)
     feed_add(b, addr, ev, repo)
+    push_queue(b, ev)
     return ev
+
+
+# ----------------------------------------------------------------- Web Push (024)
+# The CLI never talks to a push service. Events a command records on a target with `push: true` are queued here, and
+# after the command one file per target goes to the bucket's outbox (_push/outbox/); the Worker's minute cron sends
+# them to the owner's devices. A failed write never fails the command: it's a note in the output.
+PUSH_OUTBOX, PUSH_MAX = "_push/outbox/", 200
+_PUSH: dict[str, tuple] = {}
+
+
+def push_queue(b, ev: dict) -> None:
+    cfg = getattr(b, "cfg", None) or {}
+    if cfg.get("push"):
+        _PUSH.setdefault(str(cfg.get("bucket") or cfg.get("path")), (b, []))[1].append(ev)
+
+
+def push_flush() -> str | None:
+    """Write what this command queued, one outbox file per target. Returns a note for the output, or None."""
+    notes = []
+    while _PUSH:
+        _, (b, evs) = _PUSH.popitem()
+        key = f"{PUSH_OUTBOX}{dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S%f')}-{secrets.token_hex(3)}.json"
+        try:
+            b.put(key, json.dumps({"v": 1, "at": now(), "events": evs[:PUSH_MAX]}).encode(), "application/json")
+            notes.append(f"{len(evs)} event{'s' if len(evs) != 1 else ''} queued for banners (sent within a minute)")
+        except Exception as exc:  # noqa: BLE001  (a push is never worth failing a publish)
+            notes.append(f"not queued for banners: {str(exc).strip().splitlines()[-1:] or exc}")
+    return "; ".join(notes) or None
 
 
 def viewer_files() -> dict[str, bytes]:
@@ -4047,9 +4082,11 @@ def worker_vars(sso: dict) -> dict:
     return v
 
 
-def deploy_index_worker(bucket: str, host: str, zone_name: str, sso: dict | None = None) -> str:
+def deploy_index_worker(bucket: str, host: str, zone_name: str, sso: dict | None = None, push: bool = False) -> str:
     """Deploy the Worker that serves the bucket on its hostname (folder URLs → index.html). With `sso`
-    (Cloudflare Access's team domain and the application's AUD), it also accepts Access's sign-in."""
+    (Cloudflare Access's team domain and the application's AUD), it also accepts Access's sign-in. With `push`
+    (024) it runs every minute to send the banners the CLI queued; without, any schedule is removed."""
+    vars_ = {**(worker_vars(sso) if sso else {}), **({"HOST": host} if push else {})}
     with tempfile.TemporaryDirectory() as tmp:
         for f in WORKER_SRC.parent.iterdir():  # index.js and the modules it imports, and package.json
             if f.is_file() and (f.suffix == ".js" or f.name == "package.json"):
@@ -4059,7 +4096,8 @@ def deploy_index_worker(bucket: str, host: str, zone_name: str, sso: dict | None
             "workers_dev": False, "preview_urls": False,
             "routes": [{"pattern": f"{host}/*", "zone_name": zone_name}],
             "r2_buckets": [{"binding": "BUCKET", "bucket_name": bucket}],
-            **({"vars": worker_vars(sso)} if sso else {}),
+            **({"vars": vars_} if vars_ else {}),
+            "triggers": {"crons": ["* * * * *"] if push else []},
         }, indent=1))
         run("wrangler", "deploy", "--config", str(Path(tmp) / "wrangler.json"), cwd=Path(tmp))
     return worker_name(bucket)
@@ -4083,7 +4121,7 @@ def worker(target: str | None = None, yes: bool = False, zone: str | None = None
     ok, detail = wrangler_ok()
     if not ok:
         raise Fail(f"wrangler isn't signed in: {detail}")
-    deploy_index_worker(bucket, host, zone_name, sso)
+    deploy_index_worker(bucket, host, zone_name, sso, bool(t.get("push")))
     return {**out, "action": "deployed"}
 
 
@@ -4105,7 +4143,7 @@ def index_check(base_url: str) -> tuple[bool | None, str]:
 
 def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None,
                confirmed: bool = False, team: str | None = None, aud: str | None = None, email: str | None = None,
-               account: str | None = None, how: bool = False) -> dict:
+               account: str | None = None, how: bool = False, off: bool = False) -> dict:
     if step == "status":
         return setup_status(target)
     name, t, ucfg = _target_cfg(target)
@@ -4166,7 +4204,7 @@ def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None
         b = backend(t)
         if b.get(INDEX_PROBE) is None:
             b.put(INDEX_PROBE, b"<!doctype html><p>" + INDEX_MARK + b"</p>\n", "text/html; charset=utf-8")
-        deploy_index_worker(bucket, host, zone_name, t.get("sso"))
+        deploy_index_worker(bucket, host, zone_name, t.get("sso"), bool(t.get("push")))
         for _ in range(10):  # a new route takes a few seconds to reach the edge
             ok, detail = index_check(t["base_url"])
             if ok is not False:
@@ -4196,7 +4234,7 @@ def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None
         if not key:
             key = secrets.token_urlsafe(32)
             where = store_key(name, key)
-        deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), t.get("sso"))
+        deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), t.get("sso"), bool(t.get("push")))
         proc = subprocess.run(["wrangler", "secret", "put", "SIGNING_KEY", "--name", worker_name(bucket)],
                               input=key, text=True, capture_output=True, cwd=user_config_path().parent)
         if proc.returncode != 0:
@@ -4213,6 +4251,8 @@ def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None
                 "next": "sign in with `signin` (opens a link in your browser)" if ok else None}
     if step == "people":
         return setup_people(name, t, ucfg, yes, zone, email, account)
+    if step == "push":
+        return setup_push(name, t, ucfg, yes, zone, off)
     if step == "sso":
         if how:
             return {"step": "sso", "how": SSO_STEPS.format(host=t["host"])}
@@ -4427,7 +4467,7 @@ def setup_sso(name: str, t: dict, ucfg: dict, team: str | None, aud: str | None,
                 f"ACCESS_TEAM={team} and ACCESS_AUD set (it then accepts Access's sign-in; share links move to /_share/)",
                 "next": "confirm, then re-run with --yes"}
     sso = {**(t.get("sso") or {}), "team": team, "aud": aud}  # keeps people shares' settings (025)
-    deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), sso)
+    deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), sso, bool(t.get("push")))
     t["sso"] = sso
     save_yaml(user_config_path(), ucfg)
     ok, detail = sso_check(t["base_url"], team)
@@ -4484,11 +4524,51 @@ def setup_people(name: str, t: dict, ucfg: dict, yes: bool, zone: str | None, em
     share_aud = provision_people(token, account_id, host)
     owner = (email or who_ or "").strip().lower()
     t["sso"] = {**sso, "share_aud": share_aud, **({"owner_emails": [owner]} if owner else {})}
-    deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), t["sso"])
+    deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), t["sso"], bool(t.get("push")))
     save_yaml(user_config_path(), ucfg)
     ok, detail = people_check(t["base_url"], sso["team"])
     return {"step": "people", "ok": ok, "detail": detail,
             "next": "share with someone: `share <id> --to their@email`" if ok else "check the /_for application in Zero Trust"}
+
+
+def setup_push(name: str, t: dict, ucfg: dict, yes: bool, zone: str | None, off: bool = False) -> dict:
+    """Web Push (024): the Worker redeployed with a one-minute schedule that sends the banners the CLI queues; the
+    target marked `push: true` so commands queue them. `off` takes both away. Outward-facing: says what first."""
+    if t.get("backend") != "cloudflare-r2":
+        raise Fail(f"{name} is a {t.get('backend')} target: a local Worker target turns banners on with `push: true`")
+    sso = t.get("sso") or {}
+    if not (sso.get("team") and sso.get("aud")):
+        raise Fail("set up the owner's sign-in first: `setup sso` (only the owner may add a device)")
+    host, bucket = t["host"], t["bucket"]
+    if not yes:
+        return {"step": "push", "ok": bool(t.get("push")) != off, "detail": "on" if t.get("push") else "off",
+                "would_run": (f"redeploy Worker {worker_name(bucket)} " + (
+                    "without its schedule; stop queueing banners" if off else
+                    f"with a schedule every minute (it sends the banners queued in {bucket}/_push/outbox/ to your "
+                    f"devices; it makes its own push key there on first use) and HOST={host}; then queue a banner "
+                    f"after each publish, move or delete")),
+                "note": None if off else "turn banners on in each device's Settings; on iPhone or iPad, in the Home Screen app",
+                "next": "confirm, then re-run with --yes"}
+    t["push"] = not off
+    deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), sso, not off)
+    save_yaml(user_config_path(), ucfg)
+    return {"step": "push", "ok": True, "detail": "off: no schedule, nothing queued" if off else
+            "on: the Worker sends queued banners every minute",
+            "next": None if off else "open the site, Settings, turn on Notification banners on each device"}
+
+
+def push_status(target: str | None = None) -> dict:
+    """The devices banners go to (labels, never their push addresses), what's waiting, and the last send."""
+    name, t, _ucfg = _target_cfg(target)
+    b = backend(t)
+    subs = read_json(b, "_push/subs.json") or {}
+    state = read_json(b, "_push/state.json") or {}
+    waiting = len(b.list(PUSH_OUTBOX)) if hasattr(b, "list") else None
+    devs = [{"id": i, "label": d.get("label"), "only": d.get("only", "all"), "added": d.get("created"),
+             "last_status": d.get("last_status"), "last_at": d.get("last_at")} for i, d in (subs.get("devices") or {}).items()]
+    return {"target": name, "push": bool(t.get("push")), "devices": devs, "waiting": waiting,
+            "last_sent": state.get("last_sent"),
+            "next": None if t.get("push") else "turn banners on: `setup push` (it says what it will do first)"}
 
 
 def people_check(base_url: str, team: str) -> tuple[bool, str]:
@@ -4557,6 +4637,7 @@ def setup_status(target: str | None) -> dict:
     todo = [s for s in steps if s not in verified]
     return {"config": str(user_config_path()), "target": name, "backend": t["backend"],
             "layout": t.get("layout"), "verified": verified, "complete": not todo,
+            "people": bool((t.get("sso") or {}).get("share_aud")), "push": bool(t.get("push")),
             "next": f"setup {todo[0]}" if todo else None}
 
 
@@ -4570,7 +4651,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("setup")
-    s.add_argument("step", choices=["status", "target", *SETUP_ORDER, "sso", "people"])
+    s.add_argument("step", choices=["status", "target", *SETUP_ORDER, "sso", "people", "push"])
+    s.add_argument("--off", action="store_true", help="push: turn banners off (the Worker's schedule removed)")
     s.add_argument("--target")
     s.add_argument("--yes", action="store_true", help="carry out the outward-facing action the step proposed")
     s.add_argument("--confirmed", action="store_true", help="index: the user saw the probe page in a browser")
@@ -4587,6 +4669,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--email", help="sso: who may sign in (default: your Cloudflare login's email)")
     s.add_argument("--account", help="sso: the Cloudflare account (id or name), if you have several")
     s.add_argument("--how", action="store_true", help="sso: the dashboard steps, to do it by hand")
+
+    s = sub.add_parser("push", help="Web Push banners (024): the devices they go to")
+    s.add_argument("what", choices=["status"])
+    s.add_argument("--target")
 
     s = sub.add_parser("init")
     s.add_argument("--project")
@@ -4738,11 +4824,15 @@ def main(argv: list[str] | None = None) -> int:
     try:
         out = dispatch(a)
     except Fail as exc:
+        push_flush()  # what was recorded before the failure still gets its banner
         if a.json:
             print(json.dumps({"ok": False, "error": str(exc)}))
         else:
             print(f"✗ {exc}", file=sys.stderr)
         return 1
+    note = push_flush()
+    if note and isinstance(out, dict):
+        out["push"] = note
     if a.json:
         print(json.dumps(out, indent=1, default=str))
     else:
@@ -4758,13 +4848,15 @@ def dispatch(a):
             if not (a.name and a.backend):
                 raise Fail("setup target needs --name and --backend")
             return setup_target(a.name, a.backend, a.bucket, a.host, a.path, a.layout, a.default)
-        return setup_step(a.step, a.target, a.yes, a.zone_id, a.confirmed, a.team, a.aud, a.email, a.account, a.how)
+        return setup_step(a.step, a.target, a.yes, a.zone_id, a.confirmed, a.team, a.aud, a.email, a.account, a.how, a.off)
     if a.cmd == "signin":
         return signin(a.target, a.ttl, a.show)
     if a.cmd == "viewer":
         return viewer(a.target, a.dry_run, a.force)
     if a.cmd == "worker":
         return worker(a.target, a.yes, a.zone)
+    if a.cmd == "push":
+        return push_status(a.target)
     if a.cmd == "search" and a.published:
         return search(Repo(a.repo), a.query, True, a.target, a.limit)
     repo = Repo(ledger_root(a.repo))

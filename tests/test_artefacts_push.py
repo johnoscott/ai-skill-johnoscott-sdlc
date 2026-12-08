@@ -115,3 +115,122 @@ def test_the_service_worker_may_control_the_whole_site(tmp_path):
     (b / "_viewer" / "sw.js").write_text("self.addEventListener('push', () => {});")
     r = fetch(b, [{"path": "/_viewer/sw.js", "access": OWNER}], access=True)[0]
     assert r["status"] == 200 and r["headers"].get("service-worker-allowed") == "/"
+
+
+# ---- the CLI (phase 2)
+import yaml  # noqa: E402
+
+from test_artefacts import art, commit, env  # noqa: E402,F401  (env is a fixture)
+from test_artefacts_lifecycle import seed  # noqa: E402
+
+
+def push_on(tmp: Path) -> None:
+    p = tmp / "user" / "artefacts.yaml"
+    cfg = yaml.safe_load(p.read_text())
+    cfg["targets"]["local"]["push"] = True
+    p.write_text(yaml.safe_dump(cfg))
+
+
+def outbox(bucket: Path) -> list[dict]:
+    d = bucket / "_push" / "outbox"
+    return [json.loads(f.read_text()) for f in sorted(d.glob("*.json"))] if d.is_dir() else []
+
+
+def three(env_):
+    r, bucket = env_
+    r = seed(r)
+    art.adopt(r, ["docs/rollout.md", "docs/architecture.pdf", "docs/site"], None, False, False)
+    commit(r.root, "register")
+    return r, bucket
+
+
+def test_nothing_is_queued_without_push(env):  # noqa: F811
+    r, bucket = three(env)
+    assert art.main(["-C", str(r.root), "--json", "publish", "--all"]) == 0
+    assert outbox(bucket) == []
+
+
+def test_one_command_queues_one_file_and_says_so(env, tmp_path, capsys):  # noqa: F811
+    push_on(tmp_path)
+    r, bucket = three(env)
+    capsys.readouterr()
+    assert art.main(["-C", str(r.root), "--json", "publish", "--all"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    files = outbox(bucket)
+    assert len(files) == 1 and [e["action"] for e in files[0]["events"]] == ["published"] * 3
+    assert out["push"].startswith("3 events queued")
+
+
+@needs_node
+def test_publish_all_gives_one_summary_push_end_to_end(env, tmp_path):  # noqa: F811
+    push_on(tmp_path)
+    r, bucket = three(env)
+    art.main(["-C", str(r.root), "--json", "publish", "--all"])
+    res = json.loads(subprocess.run([NODE, str(CHECK), str(bucket), "send"], capture_output=True, text=True, check=True).stdout)
+    assert res["run"]["sent"] == 1 and len(res["got"]) == 1
+    n = res["got"][0]["notification"]
+    assert n["title"] == "3 published" and n["navigate"].endswith("/acme/widget-app/_/?view=feed")
+    assert outbox(bucket) == []
+
+
+def test_a_publish_still_succeeds_when_the_push_cant_be_queued(env, tmp_path, capsys, monkeypatch):  # noqa: F811
+    push_on(tmp_path)
+    r, bucket = three(env)
+    real = art.DirBackend.put
+
+    def put(self, key, data, ctype):
+        if key.startswith("_push/"):
+            raise OSError("disk full")
+        return real(self, key, data, ctype)
+
+    monkeypatch.setattr(art.DirBackend, "put", put)
+    capsys.readouterr()
+    assert art.main(["-C", str(r.root), "--json", "publish", "rollout"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["push"].startswith("not queued for banners") and "disk full" in out["push"]
+    assert (bucket / "acme" / "widget-app" / "rollout" / "index.html").is_file()
+
+
+def _live(tmp_path, monkeypatch, push=False):
+    cfg = tmp_path / "artefacts.yaml"
+    cfg.write_text("targets:\n  live:\n    backend: cloudflare-r2\n    bucket: arts\n    host: arts.example.com\n"
+                   f"    sso: {{team: t.cloudflareaccess.com, aud: abc}}\n    push: {str(push).lower()}\ndefault: live\n")
+    monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(cfg))
+    configs = []
+
+    def run(*a, **k):
+        if a[:2] == ("wrangler", "deploy"):
+            configs.append(json.loads(Path(a[3]).read_text()))
+        return subprocess.CompletedProcess(a, 0, "", "")
+
+    monkeypatch.setattr(art, "run", run)
+    monkeypatch.setattr(art, "wrangler_ok", lambda: (True, "ok"))
+    return cfg, configs
+
+
+def test_setup_push_says_what_first_then_deploys_the_minute_schedule(tmp_path, monkeypatch):
+    cfg, configs = _live(tmp_path, monkeypatch)
+    out = art.setup_step("push", None, False)
+    assert "every minute" in out["would_run"] and out["next"].startswith("confirm") and not configs
+    out = art.setup_step("push", None, True)
+    assert out["ok"] and configs[-1]["triggers"] == {"crons": ["* * * * *"]} and configs[-1]["vars"]["HOST"] == "arts.example.com"
+    assert configs[-1]["vars"]["ACCESS_AUD"] == "abc"
+    assert yaml.safe_load(cfg.read_text())["targets"]["live"]["push"] is True
+    art.setup_step("push", None, True, off=True)
+    assert configs[-1]["triggers"] == {"crons": []} and "HOST" not in configs[-1].get("vars", {})
+
+
+def test_redeploying_the_worker_keeps_the_push_schedule(tmp_path, monkeypatch):
+    _cfg, configs = _live(tmp_path, monkeypatch, push=True)
+    art.worker(yes=True)
+    assert configs[-1]["triggers"] == {"crons": ["* * * * *"]}
+
+
+def test_push_status_lists_devices_by_label_never_their_address(env):  # noqa: F811
+    _r, bucket = env
+    (bucket / "_push").mkdir(parents=True)
+    (bucket / "_push" / "subs.json").write_text(json.dumps({"v": 1, "devices": {"ab12": {
+        "endpoint": "https://web.push.apple.com/SECRET", "keys": {}, "label": "iPhone", "only": "publishes"}}}))
+    out = art.push_status()
+    assert out["devices"][0]["label"] == "iPhone" and out["devices"][0]["only"] == "publishes"
+    assert "SECRET" not in json.dumps(out) and out["push"] is False and "setup push" in out["next"]

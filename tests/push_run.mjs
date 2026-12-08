@@ -5,6 +5,7 @@ import { encrypt, payloadFor, runOutbox, vapid, vapidAuth, pushHostOk, OUTBOX, S
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64u = (b) => Buffer.from(b).toString("base64url"), unb = (s) => new Uint8Array(Buffer.from(s, "base64url"));
 const out = {};
+const SEND = process.argv[3] === "send";  // the CLI's outbox → the minute's run → a device, end to end
 
 // RFC 8291 appendix A: the worked example, byte for byte
 const A = { plain: "When I grow up, I want to be a watermelon", asPriv: "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw",
@@ -38,6 +39,13 @@ async function browser() {
 }
 
 const env = { BUCKET: folderBucket(process.argv[2]), HOST: "h.example" };
+if (SEND) {
+  const dev = await browser(), got = [];
+  await env.BUCKET.put(SUBS_KEY, JSON.stringify({ v: 1, devices: { d1: { endpoint: "https://web.push.apple.com/one", keys: dev.sub, label: "Mac" } } }));
+  const run = await runOutbox(env, "https://h.example", async (url, init) => { got.push(await dev.open(new Uint8Array(init.body))); return new Response("", { status: 201 }); });
+  console.log(JSON.stringify({ run, got }));
+  process.exit(0);
+}
 const v = await vapid(env), v2 = await vapid(env);
 out.vapid_kept = v.public === v2.public && unb(v.public).length === 65;
 

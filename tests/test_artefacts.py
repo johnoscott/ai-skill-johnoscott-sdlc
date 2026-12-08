@@ -442,4 +442,4 @@ def test_worker_command_says_what_it_would_deploy_and_needs_yes(tmp_path, monkey
         art.worker("local")
     monkeypatch.setattr(art, "wrangler_ok", lambda: (True, "ok"))
     assert art.worker(yes=True)["action"] == "deployed"
-    assert calls == [("arts", "arts.example.com", "example.com", {"team": "t.cloudflareaccess.com", "aud": "abc"})]
+    assert calls == [("arts", "arts.example.com", "example.com", {"team": "t.cloudflareaccess.com", "aud": "abc"}, False)]  # no push (024)
