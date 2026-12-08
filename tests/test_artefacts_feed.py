@@ -106,3 +106,77 @@ def test_a_taken_port_is_an_error_before_anything_is_built(tmp_path):
             art.http_server(port, tmp_path)
     srv = art.http_server(port, tmp_path)  # free again: it binds
     srv.server_close()
+
+
+def test_a_rebuild_that_would_drop_events_needs_a_yes_and_can_be_undone(env):  # noqa: F811
+    """021, from the third agent trial: a rebuild ran unasked and lost what the records don't keep."""
+    r, bucket = env
+    r = seed(r)
+    art.adopt(r, ["docs/rollout.md"], None, False, False)
+    commit(r.root, "register")
+    art.publish(r, "rollout")
+    art.tag(art.Repo(r.root), "rollout", ["plan"], [])
+    commit(r.root, "tag")
+    art.publish(art.Repo(r.root), "rollout")  # a retag event: no record keeps it
+    before = (bucket / FEED).read_bytes()
+
+    out = art.feed(art.Repo(r.root), rebuild=True, dry_run=True)
+    assert out["action"] == "would-rebuild" and out["drops"] == 1 and out["dropped"] == {"retagged": 1}
+    assert out["keeps"] == 1 and [e["action"] for e in out["would_drop"]] == ["retagged"]
+    try:
+        art.feed(art.Repo(r.root), rebuild=True)
+        raise AssertionError("a lossy rebuild went ahead without a yes")
+    except art.Fail as e:
+        assert "--dry-run" in str(e) and "1 retagged" in str(e)
+    assert (bucket / FEED).read_bytes() == before  # refused: nothing written
+
+    done = art.feed(art.Repo(r.root), rebuild=True, yes=True)
+    assert done["action"] == "rebuilt" and done["drops"] == 1 and done["kept_previous"].endswith("feed.prev.json")
+    assert [e["action"] for e in events(bucket)] == ["published"]
+    assert art.feed(art.Repo(r.root), undo=True, dry_run=True)["action"] == "would-undo"
+    assert art.feed(art.Repo(r.root), undo=True)["action"] == "undone"
+    assert (bucket / FEED).read_bytes() == before  # back as it was
+    assert art.feed(art.Repo(r.root), undo=True)["events"] == 1  # the undo is a swap: it can be undone too
+
+
+def test_undo_without_a_rebuild_is_an_error(env):  # noqa: F811
+    r, _ = env
+    r = seed(r)
+    try:
+        art.feed(r, undo=True)
+        raise AssertionError("undo with nothing to put back")
+    except art.Fail as e:
+        assert "only a rebuild keeps one" in str(e)
+
+
+def test_page_checks_prefer_the_headless_shell(tmp_path, monkeypatch):
+    shell = tmp_path / ".cache" / "puppeteer" / "chrome-headless-shell" / "mac_arm-160.0.1.2" / "chrome-headless-shell-mac-arm64" / "chrome-headless-shell"
+    old = tmp_path / ".cache" / "puppeteer" / "chrome-headless-shell" / "mac_arm-99.0.1.2" / "chrome-headless-shell-mac-arm64" / "chrome-headless-shell"
+    for p in (shell, old):
+        p.parent.mkdir(parents=True)
+        p.write_text("#!/bin/sh\n")
+        p.chmod(0o755)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
+    monkeypatch.delenv("SDLC_CHROME", raising=False)
+    assert art.find_chrome() == str(shell)  # the newest shell, ahead of any Chrome app
+    monkeypatch.setenv("SDLC_CHROME", "/opt/my/chrome")
+    assert art.find_chrome() == "/opt/my/chrome"  # a pinned one still wins
+
+
+def test_a_rebuild_reports_the_repeat_as_lost_not_the_first_publish(env):  # noqa: F811
+    """The re-check (021): a version published, unpublished and published again; the records make its first publish,
+    so the dry run must name the later one, and every event shown carries its local time."""
+    r, bucket = env
+    r = seed(r)
+    art.adopt(r, ["docs/rollout.md"], None, False, False)
+    commit(r.root, "register")
+    art.publish(r, "rollout")
+    first = events(bucket)[0]["at"]
+    feed = json.loads((bucket / FEED).read_text())
+    again = {**feed["events"][0], "at": "2099-01-01T00:00:00Z"}  # the same version, recorded again later
+    feed["events"].insert(0, again)
+    (bucket / FEED).write_text(json.dumps(feed))
+    out = art.feed(art.Repo(r.root), rebuild=True, dry_run=True)
+    assert out["drops"] == 1 and out["would_drop"][0]["at"] == "2099-01-01T00:00:00Z"
+    assert out["newest"][0]["at"] == first and out["newest"][0]["local"]

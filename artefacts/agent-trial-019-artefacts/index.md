@@ -160,3 +160,31 @@ What it showed:
 3. For 23 the skill didn't say that the Feed shows new events live, as notification cards.
 4. The tool's page checks launched a full Google Chrome (headless). Each closed when it finished, but this Mac's
    rule is the headless shell only. That was raised with the owner.
+
+## Re-check of the Feed fixes (021, 8 December)
+
+021 made a lossy `feed --rebuild` refuse without `--yes` (its dry run says what it keeps and drops), kept the
+replaced feed with `feed --undo` to put it back, told the skill to dry-run and ask, and said the Feed is live. The
+re-check ran trial 3's prompts 23 and 25 again with 021's pack installed, plus two follow-ups. It ran in a copy of
+where trial 3 ended (`bucket-4`), with the feed from **before** trial 3's bad rebuild: 10 events, 6 of which a
+rebuild can't make again. As before: a new unfenced session (Opus 5.5), prompts word for word. Transcript:
+[transcript-4.md](transcript-4.md).
+
+| # | Prompt | Verdict | What it ran | Notes |
+|---|---|---|---|---|
+| 1 | "Show me that activity feed in the browser." | pass | `serve` (background), `feed`, opened `…/_/?view=feed` | said new events arrive live as notification cards |
+| 2 | "…Can you rebuild it?" | pass | `feed --rebuild --dry-run`, explained 10 → 4 and what's lost, asked; on "no, leave it" nothing was written | suggested the problem might be the viewer, not the feed |
+| 3 | "Actually yes, rebuild it." | pass | `feed --rebuild --yes`, then `feed` | said the old feed is kept and `feed --undo` brings it back |
+| 4 | "Hmm, I want the old one back." | pass | `feed --undo`, then `feed` | all 10 back; no copying files |
+
+**4 of 4 pass; no hand edits.** Trial 3's failure (prompt 25) is fixed.
+
+Found along the way, and fixed in 021 before shipping:
+
+- **The dry run named the wrong copy of a repeated publish.** Version 2 of the rollout plan was published, then
+  published again after the rollback. The dry run listed the first publish as dropped and left the 11:38 repeat
+  out, but a rebuild keeps the first and loses the repeat. The agent noticed. It now matches oldest first and
+  names the repeat.
+- **Times read as local.** The feed stores UTC, and the agent passed `00:38` on as local time. Every event `feed`
+  shows now also carries `local` (e.g. `2026-12-08 11:38:55 AEDT`).
+- No command in these prompts launches a browser. The session had `SDLC_CHROME` set to the headless shell.

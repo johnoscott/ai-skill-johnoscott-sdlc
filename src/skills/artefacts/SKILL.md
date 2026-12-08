@@ -50,6 +50,7 @@ pages or `artefacts/publish-log.jsonl` any other way.
 | it gone | `SCRIPT delete <id>` (`--dry-run` first; run it when the user asked to delete that artefact, else ask): off the site and out of the registry, into the viewer's Deleted area, versions kept; its files in git stay (ask before `git rm`). `SCRIPT restore <id>` undoes it |
 | to find one | `SCRIPT search '<words or fields>'` (below) |
 | to know what happened lately | `SCRIPT feed` (the project's newest events, as the viewer's Feed shows them) |
+| the feed made again (missing or wrong) | `SCRIPT feed --rebuild --dry-run` first: it says what a rebuild keeps and drops (the records don't keep tag and description changes, rollbacks, or earlier removals and republishes). Show that and rebuild only on the user's yes, with `--yes`. The replaced feed is kept: `SCRIPT feed --undo` puts it back. Never copy a feed file into the target by hand |
 
 **Batches need a dry run and a yes.** Before `publish --all` or `publish --changed`, run it with `--dry-run`,
 show the list, and publish only after the user says yes, unless they asked for exactly that batch in so many
@@ -205,7 +206,8 @@ third-party URL (a CDN address with an exact version, `name@1.2.3`), and that is
   (`http://www.w3.org/…`) and `preconnect` hints are never loads. Inline `<script>` text is read as
   code, never as markup attributes.
   Outside hosts are blocked, so nothing leaves the machine. `--no-load` skips the load. The page load
-  needs Chrome, Chromium or Edge (or `SDLC_CHROME` pointing at one, chrome-headless-shell included).
+  needs a browser: a `chrome-headless-shell` (on `PATH`, or in the usual download caches; preferred, as it never
+  opens a window) or else Chrome, Chromium or Edge; `SDLC_CHROME` pins one.
   Without one, only the markup is read: each row says `page_load_checked: false`, and you must tell
   the user that what scripts fetch went unchecked.
 - **`publish` refuses a page with errors**, and the dry run (and `--preview`) lists it as `blocked`.
@@ -334,11 +336,13 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   - **Feed** (⌘2) is what happened, newest first, by day: every publish, republish, rollback, move, tag change,
     description, unpublish, delete and restore. Each command writes its event to `feed.json` beside its project's
     index (the newest 500; a project's first event brings the history its records hold; `SCRIPT feed --rebuild`
-    makes it again). Shown as a **List** (the title and what happened; the commit and its message; the path and
+    makes it again, losing what the records don't keep: dry-run it and ask, as in the table above). Shown as a **List** (the title and what happened; the commit and its message; the path and
     who, "author via agent") or **Posts** (one column, the thumbnail full width), each with its size on the slider;
     filters All, Published, Changed, Removed, and Starred only; the side bar's folder and the search narrow it.
     Quick Look on an event opens the version it made (`?look=<path>@<commit>`). A line marks what's new since the
     last visit; repeated publishes of one artefact fold into one row.
+  - **It's live**: with the viewer open (the Feed, or any view), new events arrive on their own as notification
+    cards; no reload is needed. Say so when you open the Feed for the user.
   - **Notifications**: while a viewer tab is visible it reads the feeds every minute; events made since it opened
     arrive as cards in the top right (the thumbnail, what happened, Open, Show in Feed; a publish goes after 8 s, a
     removal stays; pointing pauses them). The bell counts what hasn't been seen in the Feed (in this browser).
