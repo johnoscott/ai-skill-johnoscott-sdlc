@@ -2,6 +2,13 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 020 The Feed and notifications — 2026-12-08
+
+- The viewer's second view, **Feed** (⌘2): what happened, newest first, by day, as a List (three lines: what happened, the commit, the path and who) or Posts (one column, the thumbnail full width), each with its size on the slider; filters, Starred only, "new since your last visit", folded runs of publishes; Quick Look opens the version an event made.
+- Notification cards with thumbnails arrive while the viewer is open (checked every minute); a bell counts what you haven't seen.
+- Every command that changes the site writes its event to the project's `feed.json` (the newest 500), seeded from the records' history; `artefacts.py feed [--rebuild]`.
+- Previews serve in-process: a taken port is a plain error, stopping a preview stops its server, and thumbnails no longer drop under load.
+
 ## 019 Agents search and manage artefacts on their own — 2026-12-08
 
 - `artefacts.py search` takes the viewer's syntax (`name:`, `tag:`/`#`, `folder:`, `kind:`, `text:`, `desc:`, `file:`, `feature:`, `commit:`, `is:unpublished`/`is:deleted`, `after:`/`before:`, phrases, `-exclude`), locally and with `--published`.
