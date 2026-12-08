@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import glob
 import hashlib
 import json
 import mimetypes
@@ -60,6 +61,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -2116,9 +2118,31 @@ CHROME_PATHS = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
                 "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")
 
 
+# Chrome's own headless build: no windows at all, so it never touches the window server the way the full app can,
+# even headless. Preferred wherever one is found; the newest wins.
+HEADLESS_SHELL_GLOBS = ("~/.cache/*/chrome-headless-shell/*/chrome-headless-shell-*/chrome-headless-shell",
+                        "~/.cache/puppeteer/chrome-headless-shell/*/chrome-headless-shell-*/chrome-headless-shell",
+                        "~/Library/Caches/ms-playwright/chromium_headless_shell-*/chrome-*/chrome-headless-shell",
+                        "~/.cache/ms-playwright/chromium_headless_shell-*/chrome-*/chrome-headless-shell")
+
+
+def _version_key(path: str) -> list:
+    return [int(n) for n in re.findall(r"\d+", path)]
+
+
+def find_headless_shell() -> str | None:
+    if shutil.which("chrome-headless-shell"):
+        return shutil.which("chrome-headless-shell")
+    found = [p for g in HEADLESS_SHELL_GLOBS for p in glob.glob(os.path.expanduser(g)) if os.access(p, os.X_OK)]
+    return max(found, key=_version_key) if found else None
+
+
 def find_chrome() -> str | None:
+    """The browser for page checks and thumbnails: SDLC_CHROME, else a chrome-headless-shell, else a Chrome app."""
     if os.environ.get("SDLC_CHROME"):
         return os.environ["SDLC_CHROME"]
+    if shell := find_headless_shell():
+        return shell
     for path in CHROME_PATHS:
         if Path(path).exists():
             return path
@@ -3093,22 +3117,65 @@ def restore(repo: Repo, ref: str, target: str | None = None) -> dict:
             "next": "commit artefacts.yaml and the publish log; `publish <id>` puts it online again"}
 
 
-def feed(repo: Repo, target: str | None = None, rebuild: bool = False, dry_run: bool = False, limit: int = 20) -> dict:
-    """This project's feed: its newest events; with `rebuild`, made again from what its records hold (a fresh start
-    for a feed that's missing or wrong; the events records don't keep, such as tag changes, are lost)."""
+def _feed_ident(e: dict) -> tuple:
+    return (e.get("action"), e.get("address"), (e.get("commit") or "")[:12])
+
+
+def feed_loss(have: list[dict], made: list[dict]) -> dict:
+    """What replacing `have` with `made` would lose: the events the records can't make again (tag and description
+    changes, rollbacks, earlier removals and republishes), counted by action."""
+    left = Counter(_feed_ident(e) for e in made)
+    lost: list[dict] = []
+    for e in have:
+        if left[_feed_ident(e)]:
+            left[_feed_ident(e)] -= 1
+        else:
+            lost.append(e)
+    return {"drops": len(lost), "dropped": dict(Counter(e.get("action") for e in lost)), "lost": lost}
+
+
+def feed(repo: Repo, target: str | None = None, rebuild: bool = False, dry_run: bool = False, limit: int = 20,
+         yes: bool = False, undo: bool = False) -> dict:
+    """This project's feed: its newest events. With `rebuild`, made again from what its records hold, for a feed
+    that's missing or wrong. A rebuild keeps the feed it replaces (feed.prev.json) and `undo` puts that back; one
+    that would drop events the records don't keep refuses without `yes`, so dry-run it and ask first."""
     cfg = repo.config()
     tname, tcfg = target_for(cfg, target)
     parent = "/".join(p for p in (cfg.get("group"), cfg.get("project")) if p)
     b = backend(tcfg)
     k = key(parent, "_", "feed.json")
+    prev = key(parent, "_", "feed.prev.json")
+    mime = "application/json; charset=utf-8"
+    have = read_json(b, k) or {"events": []}
+    if undo:
+        old = b.get(prev)
+        if old is None:
+            raise Fail("there's no earlier feed to put back: only a rebuild keeps one")
+        if not dry_run:
+            cur = b.get(k)
+            b.put(k, old, mime)
+            if cur is not None:
+                b.put(prev, cur, mime)  # a swap, so the undo can itself be undone
+        back = json.loads(old)["events"]
+        return {"target": tname, "feed": k, "action": "would-undo" if dry_run else "undone", "events": len(back),
+                "newest": back[:limit]}
     if rebuild:
         events = feed_history(b, parent, repo)
-        if not dry_run:
-            b.put(k, (json.dumps({"v": 1, "events": events, "updated": now()}, indent=1, sort_keys=True) + "\n").encode(),
-                  "application/json; charset=utf-8")
-        return {"target": tname, "feed": k, "action": "would-rebuild" if dry_run else "rebuilt", "events": len(events),
-                "newest": events[:limit]}
-    have = read_json(b, k) or {"events": []}
+        loss = feed_loss(have["events"], events)
+        out = {"target": tname, "feed": k, "events": len(events), "keeps": len(have["events"]) - loss["drops"],
+               "drops": loss["drops"], "dropped": loss["dropped"], "newest": events[:limit]}
+        if dry_run:
+            return {**out, "action": "would-rebuild", "would_drop": loss["lost"][:limit]}
+        if loss["drops"] and not yes:
+            what = ", ".join(f"{n} {a}" for a, n in sorted(loss["dropped"].items()))
+            raise Fail(f"a rebuild would drop {loss['drops']} event(s) the records can't make again ({what}). "
+                       f"Run `feed --rebuild --dry-run` to see them; rebuild only on the user's yes, with --yes "
+                       f"(the current feed is kept, and `feed --undo` puts it back)")
+        old = b.get(k)
+        if old is not None:
+            b.put(prev, old, mime)
+        b.put(k, (json.dumps({"v": 1, "events": events, "updated": now()}, indent=1, sort_keys=True) + "\n").encode(), mime)
+        return {**out, "action": "rebuilt", "kept_previous": prev if old is not None else None}
     return {"target": tname, "feed": k, "events": len(have["events"]), "newest": have["events"][:limit]}
 
 
@@ -4165,11 +4232,16 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("id")
     s.add_argument("--target")
     s.add_argument("--dry-run", action="store_true")
-    s = sub.add_parser("feed", help="this project's feed (what the viewer's Feed shows); --rebuild makes it from the records")
-    s.add_argument("--target")
-    s.add_argument("--rebuild", action="store_true")
-    s.add_argument("--dry-run", action="store_true")
-    s.add_argument("-n", "--limit", type=int, default=20)
+    s = sub.add_parser("feed", help="this project's feed: its newest events (what the viewer's Feed shows)",
+                       description="Show this project's newest events. --rebuild makes the feed again from the records, "
+                       "which don't keep tag and description changes, rollbacks, or earlier removals and republishes: "
+                       "always run it with --dry-run first and ask the user. The replaced feed is kept; --undo puts it back.")
+    s.add_argument("--target", help="the target to read (default: the repo's)")
+    s.add_argument("--rebuild", action="store_true", help="make the feed again from the records (lossy: dry-run it first)")
+    s.add_argument("--dry-run", action="store_true", help="say what a rebuild or undo would do: what it keeps and drops")
+    s.add_argument("--yes", action="store_true", help="let a rebuild drop events the records can't make again (the user's yes)")
+    s.add_argument("--undo", action="store_true", help="put back the feed the last rebuild replaced")
+    s.add_argument("-n", "--limit", type=int, default=20, help="how many events to show (default 20)")
     s = sub.add_parser("restore", help="bring a deleted artefact back into the registry (unpublished)")
     s.add_argument("ref", help="its id, or its address")
     s.add_argument("--target")
@@ -4331,7 +4403,7 @@ def dispatch(a):
     if a.cmd == "restore":
         return restore(repo, a.ref, a.target)
     if a.cmd == "feed":
-        return feed(repo, a.target, a.rebuild, a.dry_run, a.limit)
+        return feed(repo, a.target, a.rebuild, a.dry_run, a.limit, a.yes, a.undo)
     if a.cmd == "serve":
         return serve(a.target, a.port)
     if a.cmd == "open":
