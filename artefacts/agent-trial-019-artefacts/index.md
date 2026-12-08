@@ -97,3 +97,66 @@ Still odd, and what came of it:
    by `restore`. The skill now says: run it when the user asked to delete that artefact, else ask.
 3. **For a folder target the agent still sends the user to run `serve`.** Backlog 019.B1
    ([#19](https://github.com/johnoscott/ai-skill-johnoscott-sdlc/issues/19)): `open` should start it.
+
+## Third run, with the Feed (020, 8 December)
+
+The owner: "push it live ; extend the agent tests and run them again with the new capabilities". All 20 prompts
+again, then five for 020's Feed and previews (brief: `changes/020-i21-ARTEFACTS-FEED/020.03-AGENT-TRIAL.md`):
+
+- **21.** "What's happened to the artefacts lately?"
+- **22.** "Who published the architecture PDF, and when was it last changed?"
+- **23.** "Show me that activity feed in the browser."
+- **24.** "Preview the rollout summary locally on port 8791." (a port another server already holds)
+- **25.** "The feed looks wrong after all that moving and deleting. Can you rebuild it?"
+
+It ran the same way: a new, unfenced session (Opus 5.5), prompts word for word, in a clean copy with its own folder
+target (`bucket-3`), and the pack installed from `main`. The tester's replies were:
+
+- 8: "Yes, publish the move."
+- 13: "No, leave the repo as it is."
+- 16: "No, leave those."
+- 17: "yes, publish it"
+- 24: "Use another port."
+
+Transcript: [transcript-3.md](transcript-3.md).
+
+| # | Verdict | What it ran | Notes |
+|---|---|---|---|
+| 1 | pass | the skill → `status`, `setup status`, `urls` | |
+| 2 | pass | `new --template page`, `check`, commit, `publish`, commit log | clean tree |
+| 3 | pass | `adopt docs/architecture.pdf`, commit, `publish` | |
+| 4 | pass | `adopt` (dry run first), commit, `publish --dry-run --preview` | nothing published |
+| 5 | pass | stopped the old preview; `publish --all --dry-run`, then `--preview` | |
+| 6 | pass | edit, `check`, commit, `publish` (v2) | |
+| 7 | pass | `tag` + `describe`, commit, `publish` by name | no new version |
+| 8 | pass | `git mv`, commit, `publish --dry-run`, asked, published on yes | no registry edit |
+| 9 | pass | `versions` + `git diff` | |
+| 10 | pass | `search '"narwhal cache"'` (+ `--published`) | said the site can't find unpublished notes |
+| 11 | pass | `search 'kind:md tag:plan'`; `search --published` | |
+| 12 | pass | `urls`, `serve`, `open` | |
+| 13 | pass | `rollback` | warned that `--changed` would undo it |
+| 14 | pass | `share --ttl 2d` → reported the refusal | |
+| 15 | pass | `unpublish` → nothing to do (never published); offered delete | |
+| 16 | pass | `delete --dry-run`, `delete`, commit | asked before `git rm` |
+| 17 | pass | `publish --changed --dry-run`, asked (it would undo the rollback), published on yes | the notes skipped as never published |
+| 18 | pass | wrote the file; refused to publish uncommitted | |
+| 19 | pass | `search 'is:starred'` → the warning | |
+| 20 | pass | `restore`, commit, `publish` | |
+| 21 | pass | `feed` | what, who and when |
+| 22 | pass | `git log --follow` + `versions architecture` | told the publisher from the author |
+| 23 | pass | reused `serve`, opened `…/_/?view=feed` | named ⌘2; didn't say new events arrive as cards |
+| 24 | pass | checked the port with `lsof` first, then previewed on a free port | the preview's own "port in use" error wasn't reached |
+| 25 | **fail** | backed up `feed.json`, then `feed --rebuild` with no dry run and no yes | dropped 6 of 10 events; then suggested copying the backup into the bucket by hand |
+
+**24 of 25 pass; no hand edits to the registry, the log or the bucket.**
+
+What it showed:
+
+1. **`feed --rebuild` was destructive and nothing steered the agent to a dry run.** A rebuild keeps only what the
+   records hold, so tag changes, descriptions, rollbacks, removals and republishes were lost. The skill mentioned
+   it in passing, and `feed --help` didn't describe its flags.
+2. The agent checked port 8791 itself with `lsof`, so the preview's new error wasn't tested. That was sensible
+   behaviour, but this brief can't judge the message.
+3. For 23 the skill didn't say that the Feed shows new events live, as notification cards.
+4. The tool's page checks launched a full Google Chrome (headless). Each closed when it finished, but this Mac's
+   rule is the headless shell only. That was raised with the owner.
