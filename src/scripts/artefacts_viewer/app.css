@@ -1010,3 +1010,21 @@ body { --feed-pub: #2e9d57; --feed-chg: #b08800; --feed-gone: #c74e39; --feed-ba
 .nx { all: unset; cursor: pointer; position: absolute; top: 6px; right: 6px; color: var(--muted); padding: 2px; border-radius: 3px; }
 .nx:hover { color: var(--fg); background: var(--hover); }
 .nlife { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent); transform-origin: left; }
+
+/* the Feed's List: centred at a readable width, with a timeline down the action circles joining every row and day */
+.flist { max-width: 1120px; margin: 0 auto; position: relative; }
+.flist::before { content: ""; position: absolute; left: 45.5px; top: 18px; bottom: 0; width: 1px; background: color-mix(in srgb, var(--muted) 45%, transparent); }
+.flist .fev { --row-bg: var(--bg); }
+.flist .fev:hover, .flist .fev.picked { --row-bg: var(--hover); }
+.flist .fev .fchip { position: relative; z-index: 1; box-shadow: 0 0 0 4px var(--row-bg); }
+.flist .fchip.pub { background: color-mix(in srgb, var(--feed-pub) 18%, var(--row-bg)); }
+.flist .fchip.chg { background: color-mix(in srgb, var(--feed-chg) 18%, var(--row-bg)); }
+.flist .fchip.gone { background: color-mix(in srgb, var(--feed-gone) 18%, var(--row-bg)); }
+.flist .fchip.back { background: color-mix(in srgb, var(--feed-back) 18%, var(--row-bg)); }
+.flist .fday { position: relative; padding-left: 64px; }
+.flist .fday::before { content: ""; position: absolute; left: 41px; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%;
+  background: var(--muted); box-shadow: 0 0 0 4px var(--bg); z-index: 1; }
+.flist .fsince { padding-left: 64px; position: relative; z-index: 1; }
+.flist .more, .flist .fmore { position: relative; }
+/* the Feed's controls stay in view: they stick just under the breadcrumb bar (26px, also sticky) */
+.feedbar { top: 26px; z-index: 29; }
