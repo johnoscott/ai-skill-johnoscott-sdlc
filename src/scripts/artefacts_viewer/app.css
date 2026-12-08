@@ -1061,3 +1061,6 @@ body { --feed-pub: #2e9d57; --feed-chg: #b08800; --feed-gone: #c74e39; --feed-ba
 .sb-note:hover { background: rgba(255, 255, 255, .3); }
 .sb-note[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .setrow input[type="checkbox"], .setrow input[type="checkbox"]::after { transition: none; } }
+.setrow:has(input:disabled) { cursor: default; }
+.setrow:has(input:disabled):hover { background: none; }
+.setrow input[type="checkbox"]:disabled { opacity: .45; cursor: default; }
