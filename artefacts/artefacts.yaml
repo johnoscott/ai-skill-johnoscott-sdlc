@@ -446,3 +446,10 @@ artefacts:
     created: '2026-12-08T04:24:22Z'
     tags:
     - test
+  test-023-banners-auto-refresh:
+    title: 'Test: macOS banners and auto-refresh (023)'
+    source: artefacts/test-023-banners-auto-refresh
+    kind: md
+    created: '2026-12-08T04:32:14Z'
+    tags:
+    - test

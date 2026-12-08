@@ -2,6 +2,12 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 023 macOS banners and auto-refresh — 2026-12-08
+
+- The viewer's **Settings** (⚙ beside the bell): **macOS banners** turn new feed events into system notifications (thumbnail, what happened, by whom) while the viewer isn't in front; clicking one shows the event in the Feed. Permission is asked once, on your click.
+- **Auto-refresh** (on by default): new artefacts and changes appear without a reload, where you were; a new viewer version reloads the page when idle. Off, the status bar offers it.
+- Closed-app notifications (Web Push) are still to come.
+
 ## 021 A safe feed rebuild — 2026-12-08
 
 - `feed --rebuild` says what it keeps and drops (its dry run names the events the records can't make again); one that would drop events refuses without `--yes`. The replaced feed is kept and `feed --undo` puts it back. `feed --help` describes every flag; events also show their local time.

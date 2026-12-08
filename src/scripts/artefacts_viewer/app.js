@@ -58,6 +58,7 @@
     "tag": '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>',
     "pencil": '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
     "rotate-ccw": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+    "settings": '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
     "bell": '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
     "check-check": '<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>',
     "link": '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
@@ -2280,7 +2281,12 @@
     });
     nStack.addEventListener("pointerenter", () => { nPaused = true; nStack.classList.add("solid"); });
     nStack.addEventListener("pointerleave", () => { nPaused = false; nStack.classList.remove("solid"); });
+    const showInFeed = (e) => {
+      feedFilter = "all"; show("feed");
+      requestAnimationFrame(() => { const n = contentEl.querySelector(`[data-ev="${CSS.escape(evKey(e))}"]`); if (n) { n.scrollIntoView({ block: "center" }); n.classList.add("flash"); } });
+    };
     function notify(e) {
+      banner(e);
       const r = feedRec(e), [cls, icon, label] = actOf(e), life = cls === "gone" ? 0 : 8000;
       const strip = life ? el("span", { class: "nlife" }) : null;
       const card = el("div", { class: `ncard ${cls}` },
@@ -2292,10 +2298,7 @@
           el("div", { class: "nw" }, feedPath(e, r).split(" / ").slice(-2).join(" / "), " · ", ...feedWho(e)),
           el("div", { class: "nbtns" },
             r && !r.c.unpublished ? el("a", { class: "nbtn p", href: liveUrl(r), target: "_blank", rel: "noopener" }, "Open") : null,
-            el("button", { type: "button", class: "nbtn", onclick: () => {
-              card.remove(); paintBell(); feedFilter = "all"; show("feed");
-              requestAnimationFrame(() => { const n = contentEl.querySelector(`[data-ev="${CSS.escape(evKey(e))}"]`); if (n) { n.scrollIntoView({ block: "center" }); n.classList.add("flash"); } });
-            } }, "Show in Feed"))),
+            el("button", { type: "button", class: "nbtn", onclick: () => { card.remove(); paintBell(); showInFeed(e); } }, "Show in Feed"))),
         el("button", { type: "button", class: "nx", title: "Dismiss", "aria-label": "Dismiss", onclick: () => { card.remove(); paintBell(); } }, ico("x", 12)),
         strip);
       nHead.after(card);
@@ -2310,15 +2313,114 @@
       }
       paintBell();
     }
+    // ---- Settings (023): macOS banners, and Auto-refresh. Behind ⚙ beside the bell; kept in this browser.
+    const BANNERS_KEY = "sdlc-artefacts-banners", AUTO_KEY = "sdlc-artefacts-autorefresh";
+    const pref = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v === "1"; } catch { return d; } };
+    const savePref = (k, v) => { try { localStorage.setItem(k, v ? "1" : "0"); } catch { /* private mode */ } };
+    let bannersOn = pref(BANNERS_KEY, false), autoOn = pref(AUTO_KEY, true);
+    const canBanner = () => typeof Notification !== "undefined";
+    const bannersLive = () => bannersOn && canBanner() && Notification.permission === "granted";
+    // A system notification (a macOS banner) for an event, when the viewer isn't in front: behind other windows,
+    // or in a background tab. In front, the card is enough. Clicking it brings the viewer forward on that event.
+    function banner(e) {
+      if (!bannersLive() || (!document.hidden && document.hasFocus())) return;
+      const r = feedRec(e), [, , label] = actOf(e);
+      try {
+        const n = new Notification(`${label}: ${e.title || e.id}`, {
+          body: [e.version ? `v${e.version}` : "", e.subject || feedPath(e, r), e.author ? `by ${e.author}` : ""].filter(Boolean).join(" · "),
+          icon: new URL(e.thumb ? at(e.thumb) : `${ROOT}_viewer/icon-192.png`, location.href).href,
+          tag: evKey(e) });
+        n.onclick = () => { window.focus(); n.close(); showInFeed(e); };
+      } catch { /* a browser that only notifies from a service worker */ }
+    }
+    // Auto-refresh: new artefacts and events appear without a reload (the indexes read again, the view drawn again
+    // where you were); a new viewer version reloads the page when you're idle. Off, a note in the status bar
+    // offers it instead.
+    let lastInput = Date.now(), pending = { data: false, viewer: false }, viewerSig = null;
+    for (const t of ["pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(t, () => { lastInput = Date.now(); }, { passive: true, capture: true });
+    const idle = () => document.hidden || (Date.now() - lastInput > 60000 && !document.body.classList.contains("modal-open")
+      && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)));
+    const sbNote = el("button", { type: "button", class: "sb-note", hidden: "", onclick: () => applyUpdates(true) });
+    statusBar.querySelector(".sb-right").prepend(sbNote);
+    const paintNote = () => {
+      const any = pending.viewer || pending.data;
+      sbNote.hidden = !any || (autoOn && !pending.viewer);
+      sbNote.replaceChildren(ico("rotate-ccw", 12), pending.viewer ? " A new version of the viewer: reload" : " New changes: refresh");
+    };
+    async function refreshData() {
+      const res = await fetch(app.dataset.index || "index.json", { cache: "no-store" }).catch(() => null);
+      const fresh = res && res.ok ? await res.json().catch(() => null) : null;
+      if (!fresh || fresh.kind === "artefact") return;
+      const rowsNow = await collect(fresh);
+      Object.assign(node, fresh);
+      all.splice(0, all.length, ...rowsNow);
+      texts.clear();
+      const y = contentEl.scrollTop;
+      show();
+      contentEl.scrollTop = y;
+    }
+    async function applyUpdates(asked = false) {
+      if (pending.viewer && (asked || (autoOn && idle()))) { location.reload(); return; }
+      if (pending.data && (asked || autoOn)) { pending.data = false; await refreshData(); }
+      paintNote();
+    }
+    async function checkViewer() {
+      const r = await fetch(`${ROOT}_viewer/app.js`, { method: "HEAD", cache: "no-store" }).catch(() => null);
+      if (!r || !r.ok) return;
+      const sig = r.headers.get("etag") || r.headers.get("last-modified") || r.headers.get("content-length");
+      if (viewerSig === null) viewerSig = sig; else if (sig && sig !== viewerSig) pending.viewer = true;
+    }
     async function pollFeed() {
-      if (document.hidden) return;
+      if (document.hidden && !bannersLive() && !autoOn) return;
       const fresh = await loadFeed();
       for (const e of fresh.filter((x) => x.at >= TAB_START).reverse()) notify(e);
+      if (fresh.length) pending.data = true;
+      await checkViewer();
+      await applyUpdates();
       if (fresh.length && view === "feed") show(); else paintBell();
     }
     loadFeed().then(() => { paintBell(); if (view === "feed") show(); });
+    checkViewer();
     setInterval(pollFeed, 60000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) pollFeed(); });
+
+    const setBtn = el("button", { type: "button", class: "setbtn", title: "Settings", "aria-label": "Settings", "aria-haspopup": "dialog",
+      "aria-expanded": "false" }, ico("settings", 16));
+    const setPop = el("div", { class: "setpop", role: "dialog", "aria-label": "Settings", hidden: "" });
+    const toggle = (label, hint, on, change) => {
+      const box = el("input", { type: "checkbox", role: "switch" });
+      box.checked = on;
+      box.addEventListener("change", () => change(box));
+      return el("label", { class: "setrow" }, box, el("span", {}, el("strong", {}, label), el("span", { class: "muted" }, hint)));
+    };
+    const permText = () => !canBanner() ? "This browser can't show system notifications."
+      : Notification.permission === "denied" ? "Blocked: allow notifications for this site in the browser's settings, then turn this on."
+      : Notification.permission === "granted" ? (bannersOn ? "On: new changes show as macOS banners when the viewer isn't in front." : "Allowed by macOS; off here.")
+      : "Turning it on asks macOS for permission, once.";
+    function paintSettings() {
+      setPop.replaceChildren(el("div", { class: "sethead" }, "Settings"),
+        el("div", { class: "setsec" }, "Notifications"),
+        toggle("macOS banners", permText(), bannersOn, async (box) => {
+          if (box.checked && canBanner() && Notification.permission === "default") {
+            try { await Notification.requestPermission(); } catch { /* an old Safari: callback form only */ }
+          }
+          bannersOn = box.checked && canBanner() && Notification.permission === "granted";
+          savePref(BANNERS_KEY, bannersOn);
+          paintSettings();
+        }),
+        el("div", { class: "setsec" }, "Updates"),
+        toggle("Auto-refresh", "New artefacts and changes appear without a reload; a new version of the viewer reloads the page when you're idle. Checks every minute.", autoOn, (box) => {
+          autoOn = box.checked; savePref(AUTO_KEY, autoOn); applyUpdates(); paintSettings();
+        }));
+    }
+    const closeSettings = () => { setPop.hidden = true; setBtn.setAttribute("aria-expanded", "false"); setBtn.classList.remove("on"); };
+    setBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (!setPop.hidden) { closeSettings(); return; }
+      paintSettings(); setPop.hidden = false; setBtn.setAttribute("aria-expanded", "true"); setBtn.classList.add("on");
+    });
+    document.addEventListener("pointerdown", (e) => { if (!setPop.hidden && !setPop.contains(e.target) && e.target !== setBtn && !setBtn.contains(e.target)) closeSettings(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !setPop.hidden) closeSettings(); });
     if (all.length) document.body.append(nStack);
 
     if (!all.length) {
@@ -2352,7 +2454,7 @@
       el("header", { class: "titlebar" },
         el("div", { class: "tb-left" }, navButton, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts")),
         el("div", { class: "searchbox" }, el("span", { class: "s-ic", "aria-hidden": "true" }, ico("search", 15)), search, optBtn, kbd(`${MOD}F`), drop),
-        tabsBar, bellBtn),
+        tabsBar, setBtn, bellBtn, setPop),
       el("aside", { class: "sidenav" }, starSec, folderSec, tagSection, delSec),
       el("div", { class: "scrim", onclick: () => setNav(false) }),
       contentEl,
