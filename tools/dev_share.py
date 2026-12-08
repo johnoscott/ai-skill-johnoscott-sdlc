@@ -29,7 +29,8 @@ def setup(port: int) -> str:
         sys.exit("no preview yet: run `make dev` first (it builds .dev/preview)")
     DEV.mkdir(parents=True, exist_ok=True)
     CFG.write_text(yaml.safe_dump({"default": "dev-share", "targets": {"dev-share": {
-        "backend": "dir", "path": str(preview), "serve": "worker", "base_url": f"http://localhost:{port}"}}}))
+        "backend": "dir", "path": str(preview), "serve": "worker", "base_url": f"http://localhost:{port}",
+        "people": True}}}))  # people shares (025), signed in through worker_dev.mjs's stand-in for Access
     keyf = DEV / "keys" / "artefacts-dev-share.key"  # where artefacts.py looks under this config
     if not keyf.exists():
         keyf.parent.mkdir(parents=True, exist_ok=True)
@@ -60,8 +61,11 @@ def main() -> None:
     sys.path.insert(0, str(SCRIPT.parent))
     import artefacts as art  # noqa: E402  (for mint)
     owner = art.mint(key, "", 30 * 86400)
-    print(f"owner (you): http://localhost:{port}/_auth?t={owner}")
-    print("share something: make share ARGS='share <id>'  (or --path <folder>); list: make share ARGS=shares")
+    print(f"owner (you): http://localhost:{port}/_auth?t={owner}", flush=True)
+    print("share something: make share ARGS='share <id>'  (or --path <folder>; --to <email> for people); list: make share "
+          "ARGS=shares", flush=True)
+    print(f"people shares sign in at http://localhost:{port}/_for/ with any email (a local stand-in: no code is sent)",
+          flush=True)
     os.execvpe("node", ["node", str(ROOT / "tools" / "worker_dev.mjs"), str(ROOT / ".dev" / "preview"), str(port)],
                {**env, "SIGNING_KEY": key})
 

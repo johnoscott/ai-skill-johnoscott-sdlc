@@ -453,3 +453,24 @@ artefacts:
     created: '2026-12-08T04:32:14Z'
     tags:
     - test
+  test-025-access-log:
+    title: 'Test: proof of access for shares (025, phase 2)'
+    source: artefacts/test-025-access-log
+    kind: md
+    created: '2026-12-08T09:54:08Z'
+    tags:
+    - test
+  test-025-shares-panel:
+    title: 'Test: the owner''s Shares panel (025, phase 3)'
+    source: artefacts/test-025-shares-panel
+    kind: md
+    created: '2026-12-08T10:07:59Z'
+    tags:
+    - test
+  test-025-people-shares:
+    title: 'Test: shares for named people (025, phase 4), locally'
+    source: artefacts/test-025-people-shares
+    kind: md
+    created: '2026-12-08T12:10:12Z'
+    tags:
+    - test

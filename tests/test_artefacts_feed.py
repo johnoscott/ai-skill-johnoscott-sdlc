@@ -1,6 +1,7 @@
 """020: every action that changes what the site shows adds an event to its project's feed.json, which the viewer's
 Feed and notifications read; a project's first event starts the feed from the history its records hold."""
 
+import datetime as dt
 import json
 
 from test_artefacts import art, commit, env, git  # noqa: F401  (env is a fixture)
@@ -179,4 +180,8 @@ def test_a_rebuild_reports_the_repeat_as_lost_not_the_first_publish(env):  # noq
     (bucket / FEED).write_text(json.dumps(feed))
     out = art.feed(art.Repo(r.root), rebuild=True, dry_run=True)
     assert out["drops"] == 1 and out["would_drop"][0]["at"] == "2099-01-01T00:00:00Z"
-    assert out["newest"][0]["at"] == first and out["newest"][0]["local"]
+    # the rebuild takes the time from the artefact's record, written a moment before the feed's event: the two can sit
+    # either side of a second (this was the suite's occasional failure)
+    gap = abs(dt.datetime.fromisoformat(out["newest"][0]["at"].replace("Z", "+00:00"))
+              - dt.datetime.fromisoformat(first.replace("Z", "+00:00"))).total_seconds()
+    assert gap <= 2 and out["newest"][0]["local"]
