@@ -162,3 +162,21 @@ def test_page_checks_prefer_the_headless_shell(tmp_path, monkeypatch):
     assert art.find_chrome() == str(shell)  # the newest shell, ahead of any Chrome app
     monkeypatch.setenv("SDLC_CHROME", "/opt/my/chrome")
     assert art.find_chrome() == "/opt/my/chrome"  # a pinned one still wins
+
+
+def test_a_rebuild_reports_the_repeat_as_lost_not_the_first_publish(env):  # noqa: F811
+    """The re-check (021): a version published, unpublished and published again; the records make its first publish,
+    so the dry run must name the later one, and every event shown carries its local time."""
+    r, bucket = env
+    r = seed(r)
+    art.adopt(r, ["docs/rollout.md"], None, False, False)
+    commit(r.root, "register")
+    art.publish(r, "rollout")
+    first = events(bucket)[0]["at"]
+    feed = json.loads((bucket / FEED).read_text())
+    again = {**feed["events"][0], "at": "2099-01-01T00:00:00Z"}  # the same version, recorded again later
+    feed["events"].insert(0, again)
+    (bucket / FEED).write_text(json.dumps(feed))
+    out = art.feed(art.Repo(r.root), rebuild=True, dry_run=True)
+    assert out["drops"] == 1 and out["would_drop"][0]["at"] == "2099-01-01T00:00:00Z"
+    assert out["newest"][0]["at"] == first and out["newest"][0]["local"]

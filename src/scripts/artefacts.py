@@ -3126,12 +3126,22 @@ def feed_loss(have: list[dict], made: list[dict]) -> dict:
     changes, rollbacks, earlier removals and republishes), counted by action."""
     left = Counter(_feed_ident(e) for e in made)
     lost: list[dict] = []
-    for e in have:
+    for e in reversed(have):  # oldest first: the records make a version's first publish, so a later repeat is the loss
         if left[_feed_ident(e)]:
             left[_feed_ident(e)] -= 1
         else:
             lost.append(e)
+    lost.reverse()
     return {"drops": len(lost), "dropped": dict(Counter(e.get("action") for e in lost)), "lost": lost}
+
+
+def _local(e: dict) -> dict:
+    """An event as shown: with its time also in this machine's zone (the feed stores UTC), so nobody misreads it."""
+    try:
+        t = dt.datetime.fromisoformat(e["at"].replace("Z", "+00:00")).astimezone()
+        return {**e, "local": t.strftime("%Y-%m-%d %H:%M:%S %Z")}
+    except (KeyError, ValueError):
+        return e
 
 
 def feed(repo: Repo, target: str | None = None, rebuild: bool = False, dry_run: bool = False, limit: int = 20,
@@ -3158,14 +3168,14 @@ def feed(repo: Repo, target: str | None = None, rebuild: bool = False, dry_run: 
                 b.put(prev, cur, mime)  # a swap, so the undo can itself be undone
         back = json.loads(old)["events"]
         return {"target": tname, "feed": k, "action": "would-undo" if dry_run else "undone", "events": len(back),
-                "newest": back[:limit]}
+                "newest": [_local(e) for e in back[:limit]]}
     if rebuild:
         events = feed_history(b, parent, repo)
         loss = feed_loss(have["events"], events)
         out = {"target": tname, "feed": k, "events": len(events), "keeps": len(have["events"]) - loss["drops"],
-               "drops": loss["drops"], "dropped": loss["dropped"], "newest": events[:limit]}
+               "drops": loss["drops"], "dropped": loss["dropped"], "newest": [_local(e) for e in events[:limit]]}
         if dry_run:
-            return {**out, "action": "would-rebuild", "would_drop": loss["lost"][:limit]}
+            return {**out, "action": "would-rebuild", "would_drop": [_local(e) for e in loss["lost"][:limit]]}
         if loss["drops"] and not yes:
             what = ", ".join(f"{n} {a}" for a, n in sorted(loss["dropped"].items()))
             raise Fail(f"a rebuild would drop {loss['drops']} event(s) the records can't make again ({what}). "
@@ -3176,7 +3186,7 @@ def feed(repo: Repo, target: str | None = None, rebuild: bool = False, dry_run: 
             b.put(prev, old, mime)
         b.put(k, (json.dumps({"v": 1, "events": events, "updated": now()}, indent=1, sort_keys=True) + "\n").encode(), mime)
         return {**out, "action": "rebuilt", "kept_previous": prev if old is not None else None}
-    return {"target": tname, "feed": k, "events": len(have["events"]), "newest": have["events"][:limit]}
+    return {"target": tname, "feed": k, "events": len(have["events"]), "newest": [_local(e) for e in have["events"][:limit]]}
 
 
 def url_for(tcfg: dict, addr: str, viewer: bool = False) -> str:
