@@ -60,6 +60,7 @@
     "tag": '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>',
     "pencil": '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
     "rotate-ccw": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+    "refresh-cw": '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
     "settings": '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
     "bell": '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
     "check-check": '<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>',
@@ -2505,7 +2506,7 @@
     const idle = () => document.hidden || (Date.now() - lastInput > 60000 && !document.body.classList.contains("modal-open")
       && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)));
     const sbNote = el("button", { type: "button", class: "sb-note", hidden: "", onclick: () => applyUpdates(true) });
-    statusBar.querySelector(".sb-right").prepend(sbNote);
+    statusBar.querySelector(".sb-right").prepend(sbNote, viewerChip());
     const paintNote = () => {
       const any = pending.viewer || pending.data;
       sbNote.hidden = !any || (autoOn && !pending.viewer);
@@ -3105,6 +3106,7 @@
       el("div", { class: "sb-right" },
         el("span", {}, kind.label),
         a.updated ? el("span", { title: when(a.updated) }, `published ${ago(a.updated) || when(a.updated)}`) : null));
+    requestAnimationFrame(() => statusBar.querySelector(".sb-right").prepend(viewerChip()));
     requestAnimationFrame(() => statusBar.querySelector(".sb-right").append(themeBtn));
 
     return el("div", { class: "pageshell" }, topBar, el("main", {},
@@ -3132,6 +3134,66 @@
       el("p", {}, cmp),
       compare,
       inspector(a, versions)), statusBar);
+  }
+
+  // The viewer's version, in the status bar: the one this page loaded (the site's _viewer/version.json when it
+  // opened). Hovering it shows a card with its details and a button that checks the site for a newer one.
+  const VIEWER_INFO = fetch(`${ROOT}_viewer/version.json`, { cache: "no-store" }).then((r) => r.ok ? r.json() : null).catch(() => null);
+  const verName = (v) => v && (v.version || (v.built ? v.built.slice(0, 16).replace(/-/g, ".").replace("T", "-").replace(":", "") : "")) || "";
+  function viewerChip() {
+    const chip = el("button", { type: "button", class: "sb-ver", "aria-haspopup": "dialog" }, ico("info", 12), " viewer");
+    let card = null, hideT = 0, loaded = null, latest = null, checked = null, busy = false;
+    VIEWER_INFO.then((v) => { loaded = v; chip.replaceChildren(ico("info", 12), ` viewer ${verName(v) || "?"}`); });
+    const newer = () => latest && loaded && latest.sha256 !== loaded.sha256;
+    const row = (k, ...v) => el("tr", {}, el("th", {}, k), el("td", {}, ...v));
+    const paint = () => {
+      if (!card) return;
+      const v = loaded || {};
+      const status = busy ? el("span", { class: "muted" }, "Checking…")
+        : newer() ? el("span", {}, el("strong", {}, "A newer viewer is on the site: "), verName(latest) || latest.sha256.slice(0, 12), " ",
+          el("button", { type: "button", class: "btn primary", onclick: () => location.reload() }, "Reload"))
+        : checked ? el("span", { class: "muted" }, `Up to date · checked ${when(checked)}`) : null;
+      card.replaceChildren(
+        el("div", { class: "vc-head" }, el("strong", {}, "Artefacts viewer"), " ", el("code", {}, verName(v) || "version unknown")),
+        el("table", { class: "kv" }, el("tbody", {},
+          row("Built", v.built ? `${when(v.built)} (${ago(v.built) || v.built})` : "—"),
+          row("Commit", v.commit ? el("code", {}, v.commit) : "—"),
+          row("Content", v.sha256 ? el("code", { title: v.sha256 }, v.sha256.slice(0, 12)) : "—"),
+          row("On this site since", v.at ? `${when(v.at)} (${ago(v.at) || v.at})` : "—"))),
+        el("div", { class: "vc-foot" },
+          el("button", { type: "button", class: "btn", disabled: busy, onclick: check }, ico("refresh-cw", 13), " Check for updates"),
+          status));
+      chip.classList.toggle("newer", !!newer());
+    };
+    async function check() {
+      busy = true; paint();
+      latest = await fetch(`${ROOT}_viewer/version.json`, { cache: "no-store" }).then((r) => r.ok ? r.json() : null).catch(() => null);
+      busy = false; checked = new Date().toISOString(); paint();
+    }
+    const place = () => {
+      const r = chip.getBoundingClientRect();
+      card.style.right = Math.max(8, innerWidth - r.right) + "px";
+      card.style.bottom = (innerHeight - r.top + 6) + "px";
+    };
+    const show = () => {
+      clearTimeout(hideT);
+      if (!card) {
+        card = el("div", { class: "vcard", role: "dialog", "aria-label": "Viewer version" });
+        card.addEventListener("pointerenter", () => clearTimeout(hideT));
+        card.addEventListener("pointerleave", hide);
+        document.body.append(card);
+        paint();
+      }
+      place();
+    };
+    const hide = () => { clearTimeout(hideT); hideT = setTimeout(() => { if (card) { card.remove(); card = null; } }, 250); };
+    chip.addEventListener("pointerenter", show);
+    chip.addEventListener("pointerleave", hide);
+    chip.addEventListener("focus", show);
+    chip.addEventListener("blur", (e) => { if (!card || !card.contains(e.relatedTarget)) hide(); });
+    chip.addEventListener("click", () => { show(); check(); });
+    addEventListener("keydown", (e) => { if (e.key === "Escape" && card) { card.remove(); card = null; } });
+    return chip;
   }
 
   // The Inspector: everything the record holds, and every version's thumbnails (light and dark, each size)

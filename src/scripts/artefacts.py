@@ -636,6 +636,29 @@ def viewer_stamp() -> str:
     return iso_utc(last.stdout.strip()) if last.returncode == 0 and last.stdout.strip() else ""
 
 
+def viewer_commit() -> str:
+    """The commit the viewer's sources came from (short; "+" for uncommitted changes), shown in its status bar."""
+    built = VIEWER_SRC / ".built.json"
+    if built.is_file():
+        try:
+            return json.loads(built.read_text()).get("commit") or ""
+        except ValueError:
+            return ""
+    last = run("git", "log", "-1", "--format=%h", "--", ".", cwd=VIEWER_SRC, check=False)
+    if last.returncode != 0 or not last.stdout.strip():
+        return ""
+    dirty = run("git", "status", "--porcelain", "--", ".", cwd=VIEWER_SRC, check=False)
+    return last.stdout.strip() + ("+" if dirty.stdout.strip() else "")
+
+
+def viewer_version(stamp: str) -> str:
+    """The viewer's version, from when it was built (UTC): 2026.12.10-0830. Later builds sort later."""
+    try:
+        return dt.datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").strftime("%Y.%m.%d-%H%M")
+    except ValueError:
+        return ""
+
+
 def iso_utc(t: str) -> str:
     """An ISO time in UTC with a Z, so two stamps compare as strings."""
     try:
@@ -663,7 +686,8 @@ def ensure_viewer(b, force: bool = False) -> str:
         return "kept-newer"
     for name, data in files.items():
         b.put(key("_viewer", name), data, ctype(name))
-    b.put("_viewer/version.json", json.dumps({"sha256": version, "built": stamp, "at": now()}).encode(), "application/json")
+    b.put("_viewer/version.json", json.dumps({"sha256": version, "built": stamp, "at": now(), "version": viewer_version(stamp),
+                                              "commit": viewer_commit()}).encode(), "application/json")
     return "updated"
 
 

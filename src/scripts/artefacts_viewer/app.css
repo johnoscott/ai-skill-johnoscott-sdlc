@@ -1185,3 +1185,14 @@ table.insp-thumbs th { text-align: left; font-size: .8rem; color: var(--muted); 
 table.insp-thumbs td { vertical-align: top; font-size: .75rem; }
 table.insp-thumbs img { display: block; width: 220px; aspect-ratio: 3 / 2; object-fit: cover; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
 .insp-meta { margin-top: 4px; line-height: 1.35; }
+
+/* the viewer's version in the status bar, and its card */
+.sb-ver { all: unset; cursor: default; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; height: 22px; opacity: .9; }
+.sb-ver:hover, .sb-ver:focus-visible { background: rgb(255 255 255 / .15); opacity: 1; }
+.sb-ver.newer::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #ffcc4d; margin-left: 2px; }
+.vcard { position: fixed; z-index: 120; width: 340px; padding: 12px 14px; background: var(--bg); color: var(--fg, inherit); border: 1px solid var(--line);
+  border-radius: 10px; box-shadow: 0 12px 40px rgb(0 0 0 / .28); font-size: 12.5px; animation: pop-in .12s ease-out; }
+.vcard .vc-head { margin-bottom: 8px; }
+.vcard table.kv th { width: 1%; }
+.vcard .vc-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.vcard .btn { display: inline-flex; align-items: center; gap: 5px; }

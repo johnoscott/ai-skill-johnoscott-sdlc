@@ -189,10 +189,21 @@ def skill_scripts(skill: SkillSource, name: str, src: Path = SRC) -> dict[str, b
                 files[f"skills/{name}/scripts/{f.relative_to(src / 'scripts').as_posix()}"] = f.read_bytes()
             # when the folder's sources last changed, so a copy can tell whether it is older than another
             # (the artefacts viewer: a publish never replaces a newer live viewer with an older one)
-            files[f"skills/{name}/scripts/{entry}/.built.json"] = (json.dumps({"at": source_time(path)}) + "\n").encode()
+            files[f"skills/{name}/scripts/{entry}/.built.json"] = (json.dumps({"at": source_time(path), "commit": folder_commit(path)}) + "\n").encode()
         else:
             raise TemplateError(f"{skill.path}: script not found: {path}")
     return files
+
+
+def folder_commit(path: Path) -> str:
+    """The last commit that changed a source folder (short), with "+" when it has uncommitted changes; "" outside git."""
+    def git(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", *args], cwd=path, capture_output=True, text=True)
+    last = git("log", "-1", "--format=%h", "--", ".")
+    if last.returncode != 0 or not last.stdout.strip():
+        return ""
+    dirty = git("status", "--porcelain", "--", ".")
+    return last.stdout.strip() + ("+" if dirty.returncode == 0 and dirty.stdout.strip() else "")
 
 
 def source_time(path: Path) -> str:
