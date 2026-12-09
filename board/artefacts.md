@@ -109,6 +109,12 @@ milestones:
 - id: M19
   name: 'Better template examples (000.B2, #3)'
   status: next
+- id: M20
+  name: Multiple thumbnails, dark and light
+  status: now
+  feature: 16
+  start: '2026-12-06T20:50:24Z'
+  start_source: commit cd8bccd
 ---
 # Artefacts site
 

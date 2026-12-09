@@ -1,6 +1,7 @@
 """Pages adopted where they live in feature folders: discovery, identity across archive moves and
 renumbers, folder artefacts, symlinks, batch publishing and the URL map."""
 
+import io
 import json
 import os
 
@@ -942,11 +943,62 @@ def test_new_from_a_template_copies_the_house_style_in_and_restyle_updates_it(en
     assert art.check(fresh(r), None, runtime=False)["not_ok"] == 0
 
 
+def test_dark_look_is_found_in_the_files():
+    assert art.has_dark_look({"index.html": b"<style>@media (prefers-color-scheme: dark){}</style>"})
+    assert art.has_dark_look({"index.html": b"<p>x</p>", "house.css": b":root[data-theme=dark]{}"})
+    assert not art.has_dark_look({"index.html": b"<p>plain</p>", "a.png": b"data-theme"})
+
+
+@chrome
+def near(px, want, tol=4):  # WebP is lossy: a colour comes back within a step or two
+    return all(abs(x - y) <= tol for x, y in zip(px, want))
+
+
+def test_thumbnails_come_in_three_sizes_and_dark_only_for_a_dark_look(monkeypatch):
+    from PIL import Image
+    monkeypatch.setenv("SDLC_ARTEFACTS_THUMBS", "1")
+    themed = {"index.html": b"<!doctype html><style>body{background:#fff}"
+                            b"@media (prefers-color-scheme: dark){body{background:#111}}</style><h1>Hi</h1>"}
+    m = art.make_thumbnails(themed, "html")
+    sizes = {k: Image.open(io.BytesIO(v)).size for k, v in m["light"].items()}
+    assert sizes == {"s": (300, 200), "m": (600, 400), "l": (1200, 800)}
+    assert Image.open(io.BytesIO(m["light"]["s"])).format == "WEBP"
+    assert near(Image.open(io.BytesIO(m["dark"]["l"])).convert("RGB").getpixel((4, 4)), (17, 17, 17))
+    assert near(Image.open(io.BytesIO(m["light"]["l"])).convert("RGB").getpixel((4, 4)), (255, 255, 255))
+    plain = {"index.html": b"<!doctype html><h1>Plain</h1><p>no theme</p>"}
+    assert art.make_thumbnails(plain, "html")["dark"] is False
+    # a page that mentions a theme but draws the same either way keeps no dark copy either
+    same = {"index.html": b"<!doctype html><meta name=x content=color-scheme><h1>Same</h1>"}
+    assert art.make_thumbnails(same, "html")["dark"] is False
+    # a page with only its own theme switch (data-theme, no prefers-color-scheme) is themed as the viewer does it
+    toggle = (b'<!doctype html><html lang=en><style>body{background:#fff;margin:0;height:100vh}'
+              b'[data-theme=dark] body{background:#111}</style><script>document.documentElement.dataset.theme="light"'
+              b'</script><body>x</body></html>')
+    mt = art.make_thumbnails({"index.html": toggle}, "html")
+    assert near(Image.open(io.BytesIO(mt["dark"]["l"])).convert("RGB").getpixel((600, 400)), (17, 17, 17))
+    assert near(Image.open(io.BytesIO(mt["light"]["l"])).convert("RGB").getpixel((600, 400)), (255, 255, 255))
+    # a page that names one image for its thumbnail has one look; a second image for dark mode gives it two
+    def png(c):
+        buf = io.BytesIO()
+        Image.new("RGB", (60, 40), c).save(buf, "PNG")
+        return buf.getvalue()
+    one = b'<!doctype html><meta name="artefact:thumbnail" content="p.png"><style>:root{color-scheme:light dark}</style>'
+    assert art.make_thumbnails({"index.html": one, "p.png": png((255, 255, 255))}, "html")["dark"] is False
+    two = one + b'<meta name="artefact:thumbnail" content="d.png" media="(prefers-color-scheme: dark)">'
+    m2 = art.make_thumbnails({"index.html": two, "p.png": png((255, 255, 255)), "d.png": png((17, 17, 17))}, "html")
+    assert near(Image.open(io.BytesIO(m2["dark"]["m"])).convert("RGB").getpixel((300, 200)), (17, 17, 17))
+
+
 def test_a_page_can_name_an_image_for_its_thumbnail():
     page = b'<!doctype html><meta name="artefact:thumbnail" content="./img/poster.png"><title>x</title>'
     assert art.thumbnail_poster({"index.html": page, "img/poster.png": b"\x89PNG"}) == "img/poster.png"
     assert art.thumbnail_poster({"index.html": page}) is None  # not in the artefact: the page is shot instead
     assert art.thumbnail_poster({"index.html": b"<title>x</title>"}) is None
+    assert art.thumbnail_poster({"index.html": page, "img/poster.png": b"\x89PNG"}, dark=True) is None
+    both = (b'<!doctype html><meta name="artefact:thumbnail" content="poster.webp">'
+            b'<meta name="artefact:thumbnail" content="poster-dark.webp" media="(prefers-color-scheme: dark)">')
+    files = {"index.html": both, "poster.webp": b"L", "poster-dark.webp": b"D"}
+    assert art.thumbnail_poster(files) == "poster.webp" and art.thumbnail_poster(files, dark=True) == "poster-dark.webp"
 
 
 def test_a_moved_folders_created_date_is_when_its_pages_were_first_added(env):  # noqa: F811

@@ -60,6 +60,7 @@
     "tag": '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>',
     "pencil": '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
     "rotate-ccw": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+    "refresh-cw": '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
     "settings": '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
     "bell": '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>',
     "check-check": '<path d="M18 6 7 17l-5-5"/><path d="m22 10-7.5 7.5L13 16"/>',
@@ -149,13 +150,49 @@
     const t = typeOf(c);
     return el("span", { class: "ficon", style: `--fc:${t.color}`, "aria-hidden": "true", title: t.label }, t.glyph || "•");
   };
+  // Thumbnails (016) come in three sizes, light and (for pages with a dark look) dark: `thumbs` {s, m, l} and
+  // `thumbs_dark`; older versions have one medium `thumb`. The image shows the theme's set, the size picked by the
+  // browser from the width it is drawn at: it starts as if 300px wide, so the small one comes first, and a
+  // ResizeObserver then says the real width, so a big view swaps in the large one once it has loaded.
+  const THUMB_W = { s: 300, m: 600, l: 1200 };
+  const thumbSet = (c) => {
+    const L = c.thumbs && typeof c.thumbs === "object" ? c.thumbs : c.thumb ? { m: c.thumb } : null;
+    return L ? { L, D: c.thumbs_dark && typeof c.thumbs_dark === "object" ? c.thumbs_dark : null } : null;
+  };
+  const thumbFields = (c) => ({ thumb: c.thumb, thumbs: c.thumbs, thumbs_dark: c.thumbs_dark });
+  const themed = (set) => (set.D && dark()) ? set.D : set.L;
+  const thumbUrl = (c, size = "m") => {  // one image, for places that can't pick (a system notification's icon)
+    const set = thumbSet(c);
+    if (!set) return "";
+    const s = themed(set);
+    return at(s[size] || s.m || s.l || s.s);
+  };
+  function paintThumb(img) {
+    const s = themed(img._thumb);
+    const want = Object.keys(THUMB_W).filter((k) => s[k]).map((k) => `${at(s[k])} ${THUMB_W[k]}w`).join(", ");
+    if (img.getAttribute("srcset") !== want) { img.srcset = want; img.src = at(s.m || s.s || s.l); }
+  }
+  const thumbSizer = typeof ResizeObserver === "function" ? new ResizeObserver((es) => {
+    for (const e of es) {
+      const w = Math.ceil(e.contentRect.width);
+      if (w > 0 && e.target.sizes !== `${w}px`) e.target.sizes = `${w}px`;
+    }
+  }) : null;
   function picture(c, cls) {
     const t = typeOf(c);
     const box = el("div", { class: `thumb ${cls || ""}` });
     const mark = () => el("div", { class: "icon" }, icon(t));
-    if (c.thumb) {  // a failed image swaps only itself for the icon, so a button in the box survives
-      const img = el("img", { src: at(c.thumb), alt: "", loading: "lazy" });
-      img.addEventListener("error", () => img.replaceWith(mark()));
+    const set = thumbSet(c);
+    if (set) {  // a failed image swaps only itself for the icon, so a button in the box survives
+      const img = el("img", { alt: "", loading: "lazy", sizes: "300px", class: "timg" });
+      img._thumb = { L: { ...set.L }, D: set.D && { ...set.D } };
+      paintThumb(img);
+      img.addEventListener("error", () => {
+        if (img._thumb.D && dark()) { img._thumb.D = null; paintThumb(img); return; }  // no dark copy: the light one
+        thumbSizer && thumbSizer.unobserve(img);
+        img.replaceWith(mark());
+      });
+      if (thumbSizer) thumbSizer.observe(img);
       box.append(img);
     } else box.append(mark());
     return box;
@@ -891,7 +928,7 @@
         picked = lookList[lookIdx]; markPicked();
         navigate({ look: lookList[lookIdx] }, false);
       };
-      const wrap = el("div", { class: "popup-wrap", role: "presentation", onclick: (e) => { if (e.target === e.currentTarget) closeTop(); } },
+      const wrap = el("div", { class: "popup-wrap", role: "presentation", onclick: (e) => { if (e.target === e.currentTarget && !e.currentTarget.dragged) closeTop(); } },
         el("div", { class: "popup look", role: "dialog", "aria-modal": "true", "aria-label": `Quick Look: ${c.title || r.name}` },
           el("div", { class: "modal-bar" },
             el("div", { class: "modal-title" }, starBtn(r.bpath), " ",
@@ -906,13 +943,73 @@
               el("a", { href: href(r), class: "btn" }, "Its page"),
               c.unpublished ? null : el("a", { href: liveUrl(r), class: "btn", target: "_blank", rel: "noopener" }, "Open ", ico("external-link", 13)),
               closeBtn())),
-          ver ? el("iframe", { class: "modal-body", src: at("_v", bp, ver) + "/" + (c.type === "pdf" && c.source ? c.source.split("/").pop() : ""), title: `${c.title || r.name}, ${ver}` })
+          ver ? calmFrame(el("iframe", { class: "modal-body", src: at("_v", bp, ver) + "/" + (c.type === "pdf" && c.source ? c.source.split("/").pop() : ""), title: `${c.title || r.name}, ${ver}` }))
             : c.unpublished
               ? el("div", { class: "modal-body gone" }, picture(c), el("p", { class: "muted" }, "Unpublished: every version is still kept."))
-              : el("iframe", { class: "modal-body", src: liveUrl(r), title: c.title || r.name })));
+              : calmFrame(el("iframe", { class: "modal-body", src: liveUrl(r), title: c.title || r.name }))));
+      lookBox(wrap.firstChild);
       wrap.step = many ? step : null;
       wrap.look = true;
       return wrap;
+    }
+    // Quick Look's box: full height and 85% wide at first; drag its title bar to move it, an edge or a corner to
+    // resize it. Kept in this browser; a double click on the title bar puts it back. Not on a phone.
+    const LOOK_BOX = "sdlc-artefacts-look-box";
+    function lookBox(pop) {
+      if (matchMedia("(max-width: 700px)").matches) return;
+      const put = (b) => {
+        const vw = innerWidth, vh = innerHeight;
+        const w = Math.min(Math.max(b.w, 420), vw - 16), h = Math.min(Math.max(b.h, 300), vh - 16);
+        const x = Math.min(Math.max(b.x, 8), vw - w - 8), y = Math.min(Math.max(b.y, 8), vh - h - 8);
+        Object.assign(pop.style, { position: "fixed", left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
+        return { x, y, w, h };
+      };
+      let box = null;
+      try { box = JSON.parse(localStorage.getItem(LOOK_BOX) || "null"); } catch { /* none */ }
+      if (box) box = put(box);
+      const save = () => { try { localStorage.setItem(LOOK_BOX, JSON.stringify(box)); } catch { /* private mode */ } };
+      const now = () => { const r = pop.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+      // dragging: the frame below would take the pointer, so frames ignore it until the drag ends
+      const drag = (e, apply, cursor) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const start = now(), x0 = e.clientX, y0 = e.clientY;
+        document.body.classList.add("lookdrag");
+        document.body.style.cursor = cursor;
+        const move = (m) => { box = put(apply(start, m.clientX - x0, m.clientY - y0)); };
+        const up = () => {
+          removeEventListener("pointermove", move); removeEventListener("pointerup", up);
+          document.body.classList.remove("lookdrag"); document.body.style.cursor = "";
+          if (box) save();
+          const w = pop.parentNode;  // a drag let go over the dimmed page is not a click outside
+          if (w) { w.dragged = true; setTimeout(() => { w.dragged = false; }, 0); }
+        };
+        addEventListener("pointermove", move); addEventListener("pointerup", up);
+      };
+      const bar = pop.querySelector(".modal-bar");
+      bar.addEventListener("pointerdown", (e) => {
+        if (e.target.closest("button, a, input, select")) return;
+        drag(e, (s, dx, dy) => ({ ...s, x: s.x + dx, y: s.y + dy }), "grabbing");
+      });
+      bar.addEventListener("dblclick", (e) => {
+        if (e.target.closest("button, a")) return;
+        box = null;
+        try { localStorage.removeItem(LOOK_BOX); } catch { /* private mode */ }
+        for (const k of ["position", "left", "top", "width", "height"]) pop.style[k] = "";
+      });
+      for (const edge of ["n", "s", "e", "w", "ne", "nw", "se", "sw"]) {
+        const cur = { n: "ns", s: "ns", e: "ew", w: "ew", ne: "nesw", sw: "nesw", nw: "nwse", se: "nwse" }[edge] + "-resize";
+        const h = el("div", { class: `lookgrip ${edge}`, "aria-hidden": "true" });
+        h.addEventListener("pointerdown", (e) => drag(e, (s, dx, dy) => {
+          const b = { ...s };
+          if (edge.includes("e")) b.w = s.w + dx;
+          if (edge.includes("s")) b.h = s.h + dy;
+          if (edge.includes("w")) { b.w = s.w - dx; b.x = s.x + dx; }
+          if (edge.includes("n")) { b.h = s.h - dy; b.y = s.y + dy; }
+          return b;
+        }, cur));
+        pop.append(h);
+      }
     }
     function syncLayers(back) {
       hidePop();
@@ -1768,7 +1865,7 @@
     const feedPath = (e, r) => r ? [...r.dirs.map((d) => d.label), r.name].join(" / ") : e.location || e.address;
     const feedP = (e) => `${e.address}@${e.commit || ""}`;
     const feedPic = (e, r, cls) => {
-      const p = picture({ thumb: e.thumb, type: r ? r.c.type : e.kind, source: r ? r.c.source : e.location }, cls);
+      const p = picture({ ...thumbFields(e), type: r ? r.c.type : e.kind, source: r ? r.c.source : e.location }, cls);
       if (actOf(e)[0] === "gone") p.classList.add("dim");
       p.append(el("button", { type: "button", class: "qlbtn", title: "Quick Look (Space)", "aria-label": `Quick Look: ${e.title || e.id}`,
         onclick: (x) => { x.preventDefault(); x.stopPropagation(); openLook(feedP(e), x.currentTarget); } },
@@ -2235,7 +2332,12 @@
       const img = th.querySelector("img");
       if (!img || !th.isConnected) return;
       popFor = th;
-      thumbPop.replaceChildren(el("img", { src: img.currentSrc || img.src, alt: "" }),
+      const big = el("img", { src: img.currentSrc || img.src, alt: "" });
+      if (img._thumb) {  // the large size, swapped in once loaded (the one already on screen shows meanwhile)
+        const s = themed(img._thumb), want = s.l && at(s.l);
+        if (want && want !== big.src) { const pre = new Image(); pre.onload = () => { if (big.isConnected) big.src = want; }; pre.src = want; }
+      }
+      thumbPop.replaceChildren(big,
         el("div", { class: "tp-t" }, r.c.title || r.name),
         el("div", { class: "tp-s" }, [typeOf(r.c).label, when(bornOf(r.c))].filter(Boolean).join(" · ")));
       if (!thumbPop.isConnected) document.body.append(thumbPop);
@@ -2302,7 +2404,7 @@
       const r = feedRec(e), [cls, icon, label] = actOf(e), life = cls === "gone" ? 0 : 8000;
       const strip = life ? el("span", { class: "nlife" }) : null;
       const card = el("div", { class: `ncard ${cls}` },
-        picture({ thumb: e.thumb, type: r ? r.c.type : e.kind, source: e.location }, `nthumb${cls === "gone" ? " dim" : ""}`),
+        picture({ ...thumbFields(e), type: r ? r.c.type : e.kind, source: e.location }, `nthumb${cls === "gone" ? " dim" : ""}`),
         el("div", { class: "ninfo" },
           el("div", { class: "na" }, ico(icon, 12), ` ${label}${e.version ? ` · v${e.version}` : ""}`),
           el("div", { class: `nt${cls === "gone" ? " struck" : ""}` }, e.title || e.id),
@@ -2391,7 +2493,7 @@
       try {
         const n = new Notification(`${label}: ${e.title || e.id}`, {
           body: [e.version ? `v${e.version}` : "", e.subject || feedPath(e, r), e.author ? `by ${e.author}` : ""].filter(Boolean).join(" · "),
-          icon: new URL(e.thumb ? at(e.thumb) : `${ROOT}_viewer/icon-192.png`, location.href).href,
+          icon: new URL(thumbUrl(e) || `${ROOT}_viewer/icon-192.png`, location.href).href,
           tag: evKey(e) });
         n.onclick = () => { window.focus(); n.close(); showInFeed(e); };
       } catch { /* a browser that only notifies from a service worker */ }
@@ -2404,7 +2506,7 @@
     const idle = () => document.hidden || (Date.now() - lastInput > 60000 && !document.body.classList.contains("modal-open")
       && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)));
     const sbNote = el("button", { type: "button", class: "sb-note", hidden: "", onclick: () => applyUpdates(true) });
-    statusBar.querySelector(".sb-right").prepend(sbNote);
+    statusBar.querySelector(".sb-right").prepend(sbNote, viewerChip());
     const paintNote = () => {
       const any = pending.viewer || pending.data;
       sbNote.hidden = !any || (autoOn && !pending.viewer);
@@ -2968,7 +3070,7 @@
       const src = (v.files || []).find((f) => /\.(md|pdf)$/.test(f));
       return el("tr", { class: v.commit === a.current ? "current" : "" },
         el("td", {}, box),
-        el("td", { class: "vthumb" }, picture({ thumb: v.thumb, type: a.artefact_kind, kind: "artefact" }, "small")),
+        el("td", { class: "vthumb" }, picture({ ...thumbFields(v), type: a.artefact_kind, kind: "artefact" }, "small")),
         el("td", {}, el("a", { href: verUrl(v), target: "_blank" }, el("code", {}, v.commit)), v.commit === a.current ? el("span", { class: "tag on" }, "current") : null),
         el("td", {}, v.subject || ""),
         el("td", {}, when(v.at)),
@@ -3004,6 +3106,7 @@
       el("div", { class: "sb-right" },
         el("span", {}, kind.label),
         a.updated ? el("span", { title: when(a.updated) }, `published ${ago(a.updated) || when(a.updated)}`) : null));
+    requestAnimationFrame(() => statusBar.querySelector(".sb-right").prepend(viewerChip()));
     requestAnimationFrame(() => statusBar.querySelector(".sb-right").append(themeBtn));
 
     return el("div", { class: "pageshell" }, topBar, el("main", {},
@@ -3029,7 +3132,146 @@
         el("thead", {}, el("tr", {}, el("th", {}, ""), el("th", {}, ""), el("th", {}, "Commit"), el("th", {}, "Subject"), el("th", {}, "Published"), el("th", {}, "By"), el("th", {}, "Size"), el("th", {}, ""))),
         el("tbody", {}, rows))),
       el("p", {}, cmp),
-      compare), statusBar);
+      compare,
+      inspector(a, versions)), statusBar);
+  }
+
+  // The viewer's version, in the status bar: the one this page loaded (the site's _viewer/version.json when it
+  // opened). Hovering it shows a card with its details and a button that checks the site for a newer one.
+  const VIEWER_INFO = fetch(`${ROOT}_viewer/version.json`, { cache: "no-store" }).then((r) => r.ok ? r.json() : null).catch(() => null);
+  const verName = (v) => v && (v.version || (v.built ? v.built.slice(0, 16).replace(/-/g, ".").replace("T", "-").replace(":", "") : "")) || "";
+  function viewerChip() {
+    const chip = el("button", { type: "button", class: "sb-ver", "aria-haspopup": "dialog" }, ico("info", 12), " viewer");
+    let card = null, hideT = 0, loaded = null, latest = null, checked = null, busy = false;
+    VIEWER_INFO.then((v) => { loaded = v; chip.replaceChildren(ico("info", 12), ` viewer ${verName(v) || "?"}`); });
+    const newer = () => latest && loaded && latest.sha256 !== loaded.sha256;
+    const row = (k, ...v) => el("tr", {}, el("th", {}, k), el("td", {}, ...v));
+    const paint = () => {
+      if (!card) return;
+      const v = loaded || {};
+      const status = busy ? el("span", { class: "muted" }, "Checking…")
+        : newer() ? el("span", {}, el("strong", {}, "A newer viewer is on the site: "), verName(latest) || latest.sha256.slice(0, 12), " ",
+          el("button", { type: "button", class: "btn primary", onclick: () => location.reload() }, "Reload"))
+        : checked ? el("span", { class: "muted" }, `Up to date · checked ${when(checked)}`) : null;
+      card.replaceChildren(
+        el("div", { class: "vc-head" }, el("strong", {}, "Artefacts viewer"), " ", el("code", {}, verName(v) || "version unknown")),
+        el("table", { class: "kv" }, el("tbody", {},
+          row("Built", v.built ? `${when(v.built)} (${ago(v.built) || v.built})` : "—"),
+          row("Commit", v.commit ? el("code", {}, v.commit) : "—"),
+          row("Content", v.sha256 ? el("code", { title: v.sha256 }, v.sha256.slice(0, 12)) : "—"),
+          row("On this site since", v.at ? `${when(v.at)} (${ago(v.at) || v.at})` : "—"))),
+        el("div", { class: "vc-foot" },
+          el("button", { type: "button", class: "btn", disabled: busy, onclick: check }, ico("refresh-cw", 13), " Check for updates"),
+          status));
+      chip.classList.toggle("newer", !!newer());
+    };
+    async function check() {
+      busy = true; paint();
+      latest = await fetch(`${ROOT}_viewer/version.json`, { cache: "no-store" }).then((r) => r.ok ? r.json() : null).catch(() => null);
+      busy = false; checked = new Date().toISOString(); paint();
+    }
+    const place = () => {
+      const r = chip.getBoundingClientRect();
+      card.style.right = Math.max(8, innerWidth - r.right) + "px";
+      card.style.bottom = (innerHeight - r.top + 6) + "px";
+    };
+    const show = () => {
+      clearTimeout(hideT);
+      if (!card) {
+        card = el("div", { class: "vcard", role: "dialog", "aria-label": "Viewer version" });
+        card.addEventListener("pointerenter", () => clearTimeout(hideT));
+        card.addEventListener("pointerleave", hide);
+        document.body.append(card);
+        paint();
+      }
+      place();
+    };
+    const hide = () => { clearTimeout(hideT); hideT = setTimeout(() => { if (card) { card.remove(); card = null; } }, 250); };
+    chip.addEventListener("pointerenter", show);
+    chip.addEventListener("pointerleave", hide);
+    chip.addEventListener("focus", show);
+    chip.addEventListener("blur", (e) => { if (!card || !card.contains(e.relatedTarget)) hide(); });
+    chip.addEventListener("click", () => { show(); check(); });
+    addEventListener("keydown", (e) => { if (e.key === "Escape" && card) { card.remove(); card = null; } });
+    return chip;
+  }
+
+  // The Inspector: everything the record holds, and every version's thumbnails (light and dark, each size)
+  // with when each was written, for checking what the site has. Closed at first; its state is remembered.
+  const INSPECT_KEY = "sdlc-artefacts-inspector";
+  function inspector(a, versions) {
+    const box = el("details", { class: "inspector" });
+    try { box.open = localStorage.getItem(INSPECT_KEY) === "open"; } catch { /* private mode */ }
+    const body = el("div", { class: "insp-body" });
+    let built = false;
+    const build = () => {
+      if (built) return;
+      built = true;
+      const record = { ...a };
+      delete record.versions;
+      const big = (v) => Array.isArray(v) ? v.length > 6 : v && typeof v === "object";
+      const val = (k, v) => {
+        if (v === null || v === undefined) return el("span", { class: "muted" }, String(v));
+        if (typeof v === "boolean" || typeof v === "number") return el("code", {}, String(v));
+        if (typeof v === "string") {
+          if (/^\d{4}-\d\d-\d\dT/.test(v)) return el("span", { title: v }, `${when(v)} `, el("span", { class: "muted" }, `(${ago(v) || v})`));
+          if (/\/_\/(thumbs|text)/.test(v) || k === "text") return el("a", { href: at(v), target: "_blank" }, el("code", {}, v));
+          return el("code", {}, v);
+        }
+        const json = JSON.stringify(v, null, 1);
+        return big(v) ? el("details", {}, el("summary", {}, Array.isArray(v) ? `${v.length} items` : `${Object.keys(v).length} fields`), el("pre", {}, json))
+          : el("code", {}, JSON.stringify(v));
+      };
+      const kv = (o) => el("table", { class: "kv" }, el("tbody", {}, Object.keys(o).sort().map((k) =>
+        el("tr", {}, el("th", {}, k), el("td", {}, val(k, o[k]))))));
+
+      // one image: the picture, then its size, bytes and when it was written (the bucket's upload time)
+      const cell = (k, label) => {
+        if (!k) return el("td", { class: "muted" }, "—");
+        const url = at(k);
+        const meta = el("div", { class: "insp-meta muted" }, label);
+        const img = el("img", { src: url, alt: `${label} thumbnail`, loading: "lazy",
+          onload: () => meta.prepend(`${img.naturalWidth}×${img.naturalHeight} · `),
+          onerror: () => meta.prepend("missing · ") });
+        fetch(url, { method: "HEAD" }).then((r) => {
+          const n = +r.headers.get("content-length"), lm = r.headers.get("last-modified");
+          if (n) meta.append(` · ${size(n)}`);
+          if (lm) meta.append(el("br"), el("span", { title: new Date(lm).toISOString() }, `written ${when(new Date(lm).toISOString())}`));
+        }).catch(() => {});
+        return el("td", {}, el("a", { href: url, target: "_blank", title: k }, img), meta);
+      };
+      const darkNote = (v) => v.thumbs_dark === false ? "no dark look (one image for both themes)"
+        : v.thumbs_dark === undefined ? "dark copy not checked yet" : null;
+      const thumbs = versions.map((v, i) => {
+        const n = versions.length - i;
+        const light = v.thumbs || {}, dk = v.thumbs_dark && typeof v.thumbs_dark === "object" ? v.thumbs_dark : {};
+        return el("section", { class: "insp-ver" },
+          el("h4", {}, `v${n} `, el("code", {}, v.commit), v.commit === a.current ? el("span", { class: "tag on" }, "current") : null,
+            el("span", { class: "muted" }, ` · published ${when(v.at)}`,
+              v.thumbs_at ? ` · thumbnails made ${when(v.thumbs_at)}` : " · thumbnails made: not recorded (see each image's written time)")),
+          v.thumbs ? el("table", { class: "insp-thumbs" },
+            el("thead", {}, el("tr", {}, el("th", {}, ""), ...["s", "m", "l"].map((z) => el("th", {}, `${{ s: "small", m: "medium", l: "large" }[z]} · ${THUMB_W[z]}w`)))),
+            el("tbody", {},
+              el("tr", {}, el("th", {}, "Light"), ...["s", "m", "l"].map((z) => cell(light[z], `light ${z}`))),
+              el("tr", {}, el("th", {}, "Dark"), ...(darkNote(v) ? [el("td", { colspan: 3, class: "muted" }, darkNote(v))]
+                : ["s", "m", "l"].map((z) => cell(dk[z], `dark ${z}`))))))
+            : el("p", { class: "muted" }, v.thumb ? "Only the older single image: " : "No thumbnail. ", v.thumb ? el("a", { href: at(v.thumb), target: "_blank" }, el("code", {}, v.thumb)) : null),
+          el("details", {}, el("summary", {}, "This version's record"), kv(v)));
+      });
+      const raw = JSON.stringify(a, null, 1);
+      body.append(
+        el("h3", {}, "Record"), kv(record),
+        el("h3", {}, `Thumbnails · ${versions.length} version${versions.length === 1 ? "" : "s"}`), ...thumbs,
+        el("h3", {}, "Raw JSON ", copyButton(() => raw, "Copy the record as JSON")),
+        el("details", {}, el("summary", {}, `index.json · ${size(raw.length)}`), el("pre", {}, raw)));
+    };
+    box.append(el("summary", {}, el("h2", {}, "Inspector"), el("span", { class: "muted" }, " the record, and every thumbnail with when it was made")), body);
+    box.addEventListener("toggle", () => {
+      if (box.open) build();
+      try { localStorage.setItem(INSPECT_KEY, box.open ? "open" : "closed"); } catch { /* private mode */ }
+    });
+    if (box.open) build();
+    return box;
   }
 
   // A small line diff (longest common subsequence), enough for documents.
@@ -3065,8 +3307,28 @@
     } catch { /* not reachable: leave it to color-scheme */ }
   };
   document.addEventListener("load", (e) => { if (e.target.tagName === "IFRAME") themeFrame(e.target); }, true);
+  // No white flash: the load event waits for every image and font, and a page painted before it shows in
+  // its light default. So a frame stays hidden (over the viewer's own background) until its document
+  // exists, is themed at once, and has parsed; then it shows. A slow page shows after 2 s regardless.
+  function calmFrame(f) {
+    f.classList.add("calm");
+    const t0 = performance.now();
+    const tick = () => {
+      if (!f.isConnected && performance.now() - t0 > 100) return;
+      let doc = null;
+      try { doc = f.contentDocument; } catch { /* another origin: wait for load */ }
+      const real = doc && doc.documentElement && doc.URL !== "about:blank";
+      if (real) themeFrame(f);
+      if ((real && doc.readyState !== "loading") || performance.now() - t0 > 2000) { f.classList.remove("calm"); return; }
+      requestAnimationFrame(tick);
+    };
+    f.addEventListener("load", () => { themeFrame(f); f.classList.remove("calm"); }, { once: false });
+    requestAnimationFrame(tick);
+    return f;
+  }
   const paintTheme = () => {
     document.querySelectorAll("iframe").forEach(themeFrame);
+    document.querySelectorAll("img.timg").forEach((i) => i._thumb && paintThumb(i));  // thumbnails follow the theme
     const d = dark();
     // the installed app's title bar follows the theme the button picked, not only the system's
     for (const m of document.querySelectorAll('meta[name="theme-color"]')) {

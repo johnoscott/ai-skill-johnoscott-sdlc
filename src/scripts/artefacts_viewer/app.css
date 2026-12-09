@@ -254,7 +254,8 @@ body.modal-open { overflow: hidden; }
 .modal-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
 .modal-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .modal-bar .btn { font-size: .85rem; }
-.modal-body { flex: 1; width: 100%; border: 0; background: #fff; }
+.modal-body { flex: 1; width: 100%; border: 0; background: var(--bg); }
+iframe.calm { visibility: hidden; }  /* until the page inside is themed: no white flash in dark mode */
 .modal-body.gone { display: grid; place-items: center; background: var(--bg); }
 .sheet-body { overflow: auto; padding: 20px; background: var(--bg); }
 .sheet-body .card { font: inherit; color: inherit; text-align: left; padding: 0; cursor: pointer; }
@@ -869,7 +870,19 @@ body.index .thumb:has(> .qlbtn) { container-type: inline-size; position: relativ
 @container (max-width: 111px) { .qlbtn { display: none; } }
 @container (min-width: 240px) { .qlbtn .ql-l { display: inline; } }
 @media (hover: none) { .qlbtn { opacity: .85; } }
+.popup.look { width: 85vw; height: calc(100vh - 24px); position: relative; }
+.popup.look .modal-bar { cursor: grab; user-select: none; }
 .popup.look .modal-body { flex: 1; min-height: 0; }
+.lookgrip { position: absolute; z-index: 2; }
+.lookgrip.n, .lookgrip.s { left: 10px; right: 10px; height: 6px; cursor: ns-resize; }
+.lookgrip.e, .lookgrip.w { top: 10px; bottom: 10px; width: 6px; cursor: ew-resize; }
+.lookgrip.n { top: 0; } .lookgrip.s { bottom: 0; } .lookgrip.e { right: 0; } .lookgrip.w { left: 0; }
+.lookgrip.ne, .lookgrip.nw, .lookgrip.se, .lookgrip.sw { width: 14px; height: 14px; }
+.lookgrip.ne { top: 0; right: 0; cursor: nesw-resize; } .lookgrip.sw { bottom: 0; left: 0; cursor: nesw-resize; }
+.lookgrip.nw { top: 0; left: 0; cursor: nwse-resize; } .lookgrip.se { bottom: 0; right: 0; cursor: nwse-resize; }
+body.lookdrag { user-select: none; }
+body.lookdrag iframe { pointer-events: none; }
+@media (max-width: 700px) { .popup.look { width: 94vw; height: 86vh; } .popup.look .modal-bar { cursor: auto; } .lookgrip { display: none; } }
 .popup.look .modal-title .star { vertical-align: middle; }
 .popup.look .navs .btn { white-space: nowrap; }
 .thumbpop { position: fixed; z-index: 80; pointer-events: none; display: none; width: min(320px, 40vw); background: var(--bg); color: var(--fg);
@@ -1152,3 +1165,34 @@ body.shared .star, body.shared .starsec, body.shared .delsec, body.shared .shbtn
 .crumb-off { color: var(--muted); }
 .shended { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 92%, transparent); }
 .shended > div { max-width: 26rem; text-align: center; padding: 24px; }
+
+/* the Inspector on an artefact's page: the record, and every thumbnail with when it was written */
+.inspector { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 8px; }
+.inspector > summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 8px; }
+.inspector > summary::-webkit-details-marker { display: none; }
+.inspector > summary h2 { display: inline; margin: 0; }
+.inspector > summary::before { content: "▸"; color: var(--muted); }
+.inspector[open] > summary::before { content: "▾"; }
+.insp-body h3 { margin: 22px 0 8px; }
+.insp-body pre { max-height: 420px; overflow: auto; font-size: .78rem; background: var(--code, rgb(127 127 127 / .08)); padding: 8px 10px; border-radius: 6px; }
+table.kv { border-collapse: collapse; width: 100%; font-size: .85rem; }
+table.kv th { text-align: left; font-weight: 600; white-space: nowrap; padding: 3px 14px 3px 0; vertical-align: top; color: var(--muted); }
+table.kv td { padding: 3px 0; word-break: break-all; }
+.insp-ver { margin: 14px 0 22px; }
+.insp-ver h4 { margin: 0 0 8px; font-weight: 600; }
+table.insp-thumbs { border-collapse: separate; border-spacing: 10px 6px; margin-left: -10px; }
+table.insp-thumbs th { text-align: left; font-size: .8rem; color: var(--muted); font-weight: 600; vertical-align: top; }
+table.insp-thumbs td { vertical-align: top; font-size: .75rem; }
+table.insp-thumbs img { display: block; width: 220px; aspect-ratio: 3 / 2; object-fit: cover; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.insp-meta { margin-top: 4px; line-height: 1.35; }
+
+/* the viewer's version in the status bar, and its card */
+.sb-ver { all: unset; cursor: default; display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; height: 22px; opacity: .9; }
+.sb-ver:hover, .sb-ver:focus-visible { background: rgb(255 255 255 / .15); opacity: 1; }
+.sb-ver.newer::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #ffcc4d; margin-left: 2px; }
+.vcard { position: fixed; z-index: 120; width: 340px; padding: 12px 14px; background: var(--bg); color: var(--fg, inherit); border: 1px solid var(--line);
+  border-radius: 10px; box-shadow: 0 12px 40px rgb(0 0 0 / .28); font-size: 12.5px; animation: pop-in .12s ease-out; }
+.vcard .vc-head { margin-bottom: 8px; }
+.vcard table.kv th { width: 1%; }
+.vcard .vc-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.vcard .btn { display: inline-flex; align-items: center; gap: 5px; }
