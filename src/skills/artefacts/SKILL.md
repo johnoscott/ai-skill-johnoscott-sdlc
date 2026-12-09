@@ -438,7 +438,10 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
 - **Thumbnails made before the sizes and dark copies** (a single medium PNG): `publish --all --dry-run` lists the
   current versions as `would-thumb`, and `publish --all` (or `--changed`) makes them without a new version or a
   feed event. Older versions keep their PNG until `SCRIPT thumb fill --all --versions` (`--dry-run` first; it reads
-  each version's files back from the bucket, so it is slow on R2).
+  each version's files back from the bucket, so it is slow on R2). To make them all again, those already made
+  included (after a change to the sizes or quality, or to a page's thumbnail state), add `--redo`: rows say
+  `would-rethumb`, then `rethumbed`. It replaces the thumbnails in place (they aren't locked under `_v/`); still no
+  new version and no feed event. It is a batch: dry-run it, show the count, and run it on the user's yes.
   - **For an agent:** `SCRIPT search "<words>" [--json]` searches this repo's artefacts as committed (no network);
     `--published [--target T]` searches everything published to the target, every project, from the kept texts.
     It takes the viewer's syntax: a plain word matches the details or the text; `name:`, `tag:` (or `#x`),

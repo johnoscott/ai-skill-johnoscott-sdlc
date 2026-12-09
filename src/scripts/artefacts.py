@@ -31,7 +31,7 @@ a static viewer at ``<node>/_/`` on every level of the layout.
     artefacts.py vendor PAGE|FOLDER… [--commit SHA] [--map OLD=NEW] [--npm REF=PKG@X.Y.Z[/FILE]]
                  [--allow-large] [--refresh] [--no-load] [--dry-run]   copy what a page loads into _deps/, pinned
     artefacts.py versions ID                     the versions held in the bucket
-    artefacts.py thumb fill ID|--all [--versions] [--dry-run]
+    artefacts.py thumb fill ID|--all [--versions] [--redo] [--dry-run]
     artefacts.py rollback ID COMMIT
     artefacts.py unpublish ID
     artefacts.py open [ID]                       the viewer for this project (or one artefact)
@@ -2340,15 +2340,18 @@ def thumb_key(addr: str, commit: str, size: str = "m", dark: bool = False) -> st
     return key(addr, "_", "thumbs", f"{commit}{'.dark' if dark else ''}.{size}.webp")
 
 
-def fill_thumbs(b, addr: str, commit: str, files: dict[str, bytes], kind: str, have: dict | None) -> tuple[dict, list[str]]:
-    """A version's thumbnails, making what is missing: its fields, and what was added."""
+def fill_thumbs(b, addr: str, commit: str, files: dict[str, bytes], kind: str, have: dict | None,
+                redo: bool = False) -> tuple[dict, list[str]]:
+    """A version's thumbnails, making what is missing (with `redo`, all of them again): its fields, and what was
+    made."""
     fields = thumb_fields(have)
-    if not needs_thumbs(have):
+    if not redo and not needs_thumbs(have):
         return fields, []
     made = make_thumbnails(files, kind)
     if not made:
         return fields, []
     fields["thumbs"] = {}
+    fields.pop("thumbs_dark", None)  # what this run finds decides it (a page can lose its dark look)
     for size, data in made["light"].items():
         b.put(thumb_key(addr, commit, size), data, "image/webp")
         fields["thumbs"][size] = thumb_key(addr, commit, size)
@@ -3157,9 +3160,11 @@ def versions(repo: Repo, aid: str, target: str | None = None) -> dict:
 
 
 def thumb_fill(repo: Repo, aid: str | None, versions: bool = False, target: str | None = None,
-               dry_run: bool = False) -> dict:
+               dry_run: bool = False, redo: bool = False) -> dict:
     """Make the thumbnails published artefacts are missing (016's sizes and dark copies): the current version's,
-    and with `versions` every older one's too, from the files kept under _v/. No new version, no feed event."""
+    and with `versions` every older one's too, from the files kept under _v/. With `redo`, make them all again,
+    those already made included (after a change to the sizes, the quality or a page's thumbnail state). No new
+    version, no feed event."""
     cfg = repo.config()
     ids = [aid] if aid else list(cfg.get("artefacts") or {})
     if aid and aid not in (cfg.get("artefacts") or {}):
@@ -3169,33 +3174,38 @@ def thumb_fill(repo: Repo, aid: str | None, versions: bool = False, target: str 
     rows = []
     for i in ids:
         try:
-            rows.extend(_thumb_fill_one(repo, i, versions, target, dry_run))
+            rows.extend(_thumb_fill_one(repo, i, versions, target, dry_run, redo))
         except Fail as e:  # one artefact's failure is its row; the rest carry on
             rows.append({"id": i, "action": "failed", "error": str(e)})
     failed = sum(r["action"] == "failed" for r in rows)
     return {"artefacts": rows, "dry_run": dry_run, "failed": failed, **({"ok": False} if failed else {})}
 
 
-def _thumb_fill_one(repo: Repo, i: str, versions: bool, target: str | None, dry_run: bool) -> list[dict]:
+def _thumb_fill_one(repo: Repo, i: str, versions: bool, target: str | None, dry_run: bool,
+                    redo: bool = False) -> list[dict]:
     rows: list[dict] = []
     _cfg, _art, _tname, tcfg, _src, addr = resolve(repo, i, target)
     b = backend(tcfg)
     meta = read_json(b, node_key(addr))
     if not meta or not meta.get("current"):
         return [{"id": i, "action": "skipped (not published)"}]
-    todo = [v for v in meta["versions"] if (versions or v["commit"] == meta["current"]) and needs_thumbs(v)]
+    todo = [v for v in meta["versions"] if (versions or v["commit"] == meta["current"]) and (redo or needs_thumbs(v))]
     if not todo:
         return [{"id": i, "action": "unchanged"}]
     if dry_run:
-        return [{"id": i, "commit": v["commit"], "action": "would-thumb"} for v in todo]
+        return [{"id": i, "commit": v["commit"], "action": "would-rethumb" if redo else "would-thumb"} for v in todo]
     for v in todo:
         files = {n: b.get(key("_v", addr, v["commit"], n)) for n in v["files"]}
         if any(d is None for d in files.values()):
             rows.append({"id": i, "commit": v["commit"], "action": "failed", "error": "files missing under _v/"})
             continue
-        th, added = fill_thumbs(b, addr, v["commit"], files, meta.get("artefact_kind") or "html", v)
+        th, added = fill_thumbs(b, addr, v["commit"], files, meta.get("artefact_kind") or "html", v, redo)
         set_thumbs(meta, v["commit"], th)
-        rows.append({"id": i, "commit": v["commit"], "action": "thumbed" if added else "unchanged",
+        if redo and added and "thumbs_dark" not in th:  # dark couldn't be checked this time: back to unchecked
+            v.pop("thumbs_dark", None)
+            if meta.get("current") == v["commit"]:
+                meta.pop("thumbs_dark", None)
+        rows.append({"id": i, "commit": v["commit"], "action": ("rethumbed" if redo else "thumbed") if added else "unchanged",
                      **({"added": ", ".join(added)} if added else {})})
     write_node(b, addr, meta)
     node = read_json(b, node_key(addr.rsplit("/", 1)[0] if "/" in addr else "")) or {}
@@ -4945,6 +4955,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("id", nargs="?", help="one artefact (default: all with --all)")
     s.add_argument("--all", action="store_true", help="every artefact in this repo")
     s.add_argument("--versions", action="store_true", help="older versions too, from the files kept in the bucket")
+    s.add_argument("--redo", action="store_true", help="make every thumbnail again, those already made included")
     s.add_argument("--dry-run", action="store_true", help="list what would be made")
     s.add_argument("--target", help="the target to fill (default: the repo's)")
     s = sub.add_parser("restore", help="bring a deleted artefact back into the registry (unpublished)")
@@ -5113,7 +5124,7 @@ def dispatch(a):
     if a.cmd == "thumb":
         if not a.id and not a.all:
             raise Fail("name an artefact, or --all")
-        return thumb_fill(repo, a.id, a.versions, a.target, a.dry_run)
+        return thumb_fill(repo, a.id, a.versions, a.target, a.dry_run, a.redo)
     if a.cmd == "unpublish":
         return unpublish(repo, a.id, a.target)
     if a.cmd == "delete":

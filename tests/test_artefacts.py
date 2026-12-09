@@ -399,6 +399,32 @@ def test_older_thumbnails_are_filled_without_a_new_version(env, monkeypatch):
     assert art.thumb_fill(r, None, versions=True)["artefacts"] == [{"id": "doc", "action": "unchanged"}]
 
 
+def test_thumb_fill_redo_remakes_what_is_there(env, monkeypatch):
+    r, bucket = env
+    art.new(r, "doc", None, "md", "Doc")
+    commit(r.root, "v1")
+    fake_thumbs(monkeypatch)
+    v1 = art.publish(r, "doc")["commit"]
+    (r.dir / "doc" / "index.md").write_text("# Doc\n\nv2\n")
+    commit(r.root, "v2")
+    v2 = art.publish(r, "doc")["commit"]
+    assert art.thumb_fill(r, "doc", versions=True)["artefacts"] == [{"id": "doc", "action": "unchanged"}]
+    feed_before = json.loads((bucket / "acme/widget-app/_/feed.json").read_text())["events"]
+
+    calls = []
+    fake_thumbs(monkeypatch, dark=False, calls=calls)  # the page has since lost its dark look
+    rows = art.thumb_fill(r, "doc", redo=True, dry_run=True)["artefacts"]
+    assert [(x["commit"], x["action"]) for x in rows] == [(v2, "would-rethumb")] and calls == []
+    rows = cli_json(r, "thumb", "fill", "--all", "--versions", "--redo")["artefacts"]
+    assert sorted((x["commit"], x["action"]) for x in rows) == sorted([(v1, "rethumbed"), (v2, "rethumbed")])
+    meta = json.loads((bucket / "acme/widget-app/doc/_/index.json").read_text())
+    assert meta["thumbs_dark"] is False and all(v["thumbs_dark"] is False for v in meta["versions"])
+    assert len(meta["versions"]) == 2
+    proj = json.loads((bucket / "acme/widget-app/_/index.json").read_text())
+    assert proj["children"]["doc"]["thumbs_dark"] is False  # the folder pages follow
+    assert json.loads((bucket / "acme/widget-app/_/feed.json").read_text())["events"] == feed_before
+
+
 def test_thumb_fill_carries_on_past_a_failure(env, monkeypatch):
     r, _bucket = env
     for i in ("a", "b"):
@@ -406,7 +432,7 @@ def test_thumb_fill_carries_on_past_a_failure(env, monkeypatch):
     commit(r.root, "two")
     fake_thumbs(monkeypatch)
 
-    def one(repo, i, versions, target, dry_run):
+    def one(repo, i, versions, target, dry_run, redo=False):
         if i == "a":
             raise art.Fail("reading x from R2 failed: boom")
         return [{"id": i, "action": "thumbed"}]
