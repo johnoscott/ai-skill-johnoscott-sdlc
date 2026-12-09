@@ -154,6 +154,11 @@ def test_feature_done_finishes_linked_milestones(repo):
     assert out["done"] == ["motion/M2"] and "unfinished" in out["skipped"][0]
 
 
+def test_an_archived_feature_still_counts(repo):
+    (repo / "changes" / "000-ARCHIVED" / "000-099" / "007-OLD").mkdir(parents=True)
+    assert board.feature_exists(repo, 7) and not board.feature_exists(repo, 8)
+
+
 def test_render_writes_only_on_change(repo):
     board.cmd_wait(repo, "motion/M1", "Ship it?", False)
     out = board.render(repo, NOW)

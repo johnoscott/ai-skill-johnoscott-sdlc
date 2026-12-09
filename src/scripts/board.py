@@ -145,7 +145,8 @@ def check_time(p: Problems, where: str, m: dict, key: str, now: dt.datetime) -> 
 def feature_exists(root: Path, n) -> bool:
     num = str(n).zfill(3)
     changes = root / "changes"
-    return changes.is_dir() and (any(changes.glob(f"{num}-*")) or any(changes.glob(f"*/{num}-*")))
+    # live (changes/NNN-*), or archived by the ledger (changes/000-ARCHIVED/<range>/NNN-*)
+    return changes.is_dir() and any(any(changes.glob(g)) for g in (f"{num}-*", f"*/{num}-*", f"*/*/{num}-*"))
 
 
 def load(root: Path, now: dt.datetime) -> tuple[dict, list[dict], Problems]:
