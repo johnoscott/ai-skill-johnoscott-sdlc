@@ -514,3 +514,10 @@ artefacts:
     created: '2026-12-09T21:49:27Z'
     tags:
     - test
+  test-026-slides-view:
+    title: 'Test: the Slides view (026), built locally'
+    source: artefacts/test-026-slides-view
+    kind: md
+    created: '2026-12-09T23:11:14Z'
+    tags:
+    - test
