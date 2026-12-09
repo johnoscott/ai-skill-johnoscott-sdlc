@@ -68,6 +68,17 @@
     user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
     "share-2": '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>',
     "link": '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    presentation: '<path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/>',
+    "undo-2": '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
+    "redo-2": '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/>',
+    "panel-left-close": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/>',
+    "panel-left-open": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>',
+    "panel-right-close": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m8 9 3 3-3 3"/>',
+    "panel-right-open": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m10 15-3-3 3-3"/>',
+    "chevron-down": '<path d="m6 9 6 6 6-6"/>',
+    "ellipsis": '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+    "image": '<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+    "app-window": '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 4v4"/><path d="M2 8h20"/><path d="M6 4v4"/>',
     "gallery-vertical-end": '<path d="M7 2h10"/><path d="M5 6h14"/><rect width="18" height="12" x="3" y="10" rx="2"/>',
   };
   const ico = (name, size = 16, cls = "") => {
@@ -293,11 +304,12 @@
 
   // Grid (thumbnails) or list, remembered per browser.
   const VIEW_KEY = "sdlc-artefacts-view-v3";  // v3: the default became Home
-  const VIEWS = ["home", "feed", "grid", "list", "carousel", "timeline"];  // 020: the Feed is second (⌘2)
+  const VIEWS = ["home", "feed", "grid", "list", "carousel", "timeline", "slides"];  // 020: the Feed is second (⌘2); 026: Slides last (⌘7)
   const URLQ = new URLSearchParams(location.search);  // ?view=timeline&dir=v: a link can pick the view
   const getView = () => {
-    if (VIEWS.includes(URLQ.get("view"))) return URLQ.get("view");
-    try { const v = localStorage.getItem(VIEW_KEY); return VIEWS.includes(v) ? v : "home"; } catch { return "home"; }
+    const ok = (v) => VIEWS.includes(v) && !(v === "slides" && SHARED);  // 026: no slide shows under a share (yet)
+    if (ok(URLQ.get("view"))) return URLQ.get("view");
+    try { const v = localStorage.getItem(VIEW_KEY); return ok(v) ? v : "home"; } catch { return "home"; }
   };
   const setView = (v) => { try { localStorage.setItem(VIEW_KEY, v); } catch { /* private mode */ } };
 
@@ -505,7 +517,7 @@
       ico("eye", 16), el("span", { class: "ql-l" }, "Quick Look"));
     const lookPic = (r, cls) => { const p = picture(r.c, cls); p.append(qlBtn(r)); return p; };
     const card = (r) => el("a", { class: `card${goneCls(r.c)}`, href: href(r), "data-p": r.bpath, "data-ql": "", title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name },
-      el("div", { class: "pic" }, lookPic(r), starBtn(r.bpath)),
+      el("div", { class: "pic" }, lookPic(r), starBtn(r.bpath), slideBtn([r.bpath], `“${r.c.title || r.name}”`)),
       el("div", { class: "meta" },
         el("strong", {}, r.c.title || r.name),
         el("div", { class: "line" }, suffix(r.c), tag(r.c)),
@@ -686,7 +698,7 @@
         ...gs.map(({ head, items }) => el("tbody", {},
           head,
           sorted(items).map((r) => el("tr", { class: goneCls(r.c).trim(), "data-p": r.bpath, "data-ql": "" },
-            el("td", { class: "st" }, starBtn(r.bpath)),
+            el("td", { class: "st" }, starBtn(r.bpath), slideBtn([r.bpath], `“${r.c.title || r.name}”`, "slbtn inrow")),
             el("td", { class: "ico" }, lookPic(r, "tiny")),
             el("td", { class: "name" }, el("div", { class: "nline" }, el("a", { href: href(r) }, r.c.title || r.name), tag(r.c)),
               descOf(r.c, "desc small"), snip(r, "snip small")),
@@ -721,7 +733,7 @@
         // above the preview: what it is (title, description, date); below it: previous / next, then the strip
         el("div", { class: "caption" },
           el("div", {}, r.folder ? el("span", { class: "muted" }, `${r.folder} / `) : null,
-            starBtn(r.bpath), " ", el("a", { href: href(r) }, el("strong", {}, c.title || r.name)), " ", suffix(c), tag(c), descOf(c, "desc full"), snip(r)),
+            starBtn(r.bpath), slideBtn([r.bpath], `“${c.title || r.name}”`, "slbtn inrow"), " ", el("a", { href: href(r) }, el("strong", {}, c.title || r.name)), " ", suffix(c), tag(c), descOf(c, "desc full"), snip(r)),
           el("span", { class: "muted cdate" }, current(c), dated(c))),
         c.unpublished
           ? el("div", { class: "slide gone" }, picture(c), el("p", { class: "muted" }, "Unpublished: every version is still kept."))
@@ -931,7 +943,7 @@
       const wrap = el("div", { class: "popup-wrap", role: "presentation", onclick: (e) => { if (e.target === e.currentTarget && !e.currentTarget.dragged) closeTop(); } },
         el("div", { class: "popup look", role: "dialog", "aria-modal": "true", "aria-label": `Quick Look: ${c.title || r.name}` },
           el("div", { class: "modal-bar" },
-            el("div", { class: "modal-title" }, starBtn(r.bpath), " ",
+            el("div", { class: "modal-title" }, starBtn(r.bpath), slideBtn([r.bpath], `“${c.title || r.name}”`, "slbtn inrow"), " ",
               r.folder ? el("span", { class: "muted" }, `${r.folder} / `) : null,
               el("strong", {}, c.title || r.name), " ", suffix(c),
               ver ? el("span", { class: "muted" }, ` · ${(() => { const ev = feedEvents.find((e) => e.address === bp && e.commit === ver); return ev && ev.version ? `v${ev.version} · ` : ""; })()}${ver.slice(0, 7)}`)
@@ -1641,6 +1653,7 @@
       home: { min: 32, max: 120, def: 56, label: "Thumbnail size", css: "--home-thumb" },
       "feed-list": { min: 56, max: 240, def: 96, label: "Thumbnail size", css: "--feed-thumb" },
       "feed-posts": { min: 360, max: 900, def: 560, label: "Post width", css: "--feed-col" },
+      slides: { min: 96, max: 260, def: 150, label: "Slide strip width", css: "--film-w" },
     };
     const sizeKey = () => view === "feed" ? `feed-${feedLayout}` : view;  // the Feed: one size for each layout
     const sizes = (() => { try { const v = JSON.parse(localStorage.getItem(SIZE_KEY) || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; } })();
@@ -1797,10 +1810,17 @@
       sbUpdated.title = node.updated ? when(node.updated) : "";
       paintNav();
       paintWhere();
-      paintStarred(); paintDeleted();
+      paintStarred(); paintDeleted(); paintSlideShows(); paintSlSync();
       paintSize();
       paintAct();
       if (v !== "timeline") tlApi = null;
+      if (v === "slides") {  // its own, kept between paints (see paintSlides); the search and folder don't narrow it
+        if (body.firstChild !== slRoot || body.childNodes.length !== 1) { slStageKey = ""; body.replaceChildren(slRoot); }
+        paintSlides();
+        for (const [k, btn] of Object.entries(buttons)) { btn.setAttribute("aria-selected", String(k === v)); btn.classList.toggle("on", k === v); }
+        return;
+      }
+      document.body.classList.remove("sl-editing");
       const content = rows.length ? (v === "home" ? home() : v === "feed" ? feedView() : v === "list" ? list() : v === "carousel" ? carousel() : v === "timeline" ? timeline() : grid()).filter(Boolean) : [];
       body.replaceChildren(...(content.length ? content : [el("p", { class: "muted empty" }, `Nothing here matches “${q}”.`)]));
       for (const [k, btn] of Object.entries(buttons)) { btn.setAttribute("aria-selected", String(k === v)); btn.classList.toggle("on", k === v); }
@@ -1948,7 +1968,7 @@
       return out;
     };
     // The views, as editor tabs
-    const TABS = { home: ["Home", "house"], feed: ["Feed", "rss"], grid: ["Cards", "layout-grid"], list: ["List", "list"], carousel: ["Carousel", "gallery-horizontal"], timeline: ["Timeline", "chart-gantt"] };
+    const TABS = { home: ["Home", "house"], feed: ["Feed", "rss"], grid: ["Cards", "layout-grid"], list: ["List", "list"], carousel: ["Carousel", "gallery-horizontal"], timeline: ["Timeline", "chart-gantt"], slides: ["Slides", "presentation"] };
     const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent), MOD = MAC ? "⌘" : "Ctrl+";
     // holding ⌘ (Ctrl elsewhere) for 300 ms shows each shortcut on its control; letting go, or using one, hides them
     const kbd = (keys) => el("span", { class: "kbd", "aria-hidden": "true" }, keys);
@@ -1961,10 +1981,11 @@
     document.addEventListener("keyup", (e) => { if (e.key === "Meta" || e.key === "Control") hideKeys(); });
     addEventListener("blur", hideKeys);
     document.addEventListener("visibilitychange", hideKeys);
-    const TIPS = { carousel: "Carousel (← → to move)", timeline: "Timeline (zoom with pinch, Ctrl/⌘ + scroll, + −)" };
+    const TIPS = { slides: "Slides: collect artefacts into a slide show and present it", carousel: "Carousel (← → to move)", timeline: "Timeline (zoom with pinch, Ctrl/⌘ + scroll, + −)" };
     const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": "View" }, ...Object.entries(TABS).map(([k, [label, g]]) =>
       (buttons[k] = el("button", { type: "button", role: "tab", class: "tab", title: `${TIPS[k] || label}  ${MOD}${VIEWS.indexOf(k) + 1}`, onclick: () => show(k) },
         el("span", { class: "tg", "aria-hidden": "true" }, ico(g, 16)), el("span", { class: "vl" }, label), kbd(`${MOD}${VIEWS.indexOf(k) + 1}`)))));
+    if (SHARED) buttons.slides.hidden = true;
     const search = el("input", { type: "search", class: "search", placeholder: `Search artefacts (${MOD}F)`, role: "combobox",
       "aria-label": "Search everything below this folder; name:, tag:, folder:, kind:, text:, is:starred and more",
       "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": "sdrop", autocomplete: "off", spellcheck: "false" });
@@ -2110,6 +2131,386 @@
     const statusBar = el("footer", { class: "statusbar" },
       el("div", { class: "sb-left" }, sbWhere, sbCount, sbStars),
       el("div", { class: "sb-right" }, sbUpdated));
+    // ---- The Slides view (026), laid out as Google Slides: the show's title and Slideshow above, a toolbar, the
+    // numbered slides down the left, the current one large in the middle (live, or its picture), tools on the right.
+    // Built once and changed in place, so the slide's live frame isn't reloaded by every edit. Without a show
+    // chosen: every slide show, and a card to make one. Search and the folder don't narrow it.
+    const SL_UI_KEY = "sdlc-artefacts-slides-ui";
+    const slUi = (() => { try { return { film: true, rail: true, tools: true, grid: false, zoom: "fit", ...JSON.parse(localStorage.getItem(SL_UI_KEY) || "{}") }; } catch { return { film: true, rail: true, tools: true, grid: false, zoom: "fit" }; } })();
+    const saveSlUi = () => { try { localStorage.setItem(SL_UI_KEY, JSON.stringify(slUi)); } catch { /* private mode */ } };
+    let curShow = URLQ.get("show") || null, slideIdx = Math.max(0, Number(URLQ.get("slide") || 1) - 1), askPresent = URLQ.has("present");
+    const slAddr = (id, idx) => {
+      try {
+        const u = new URL(location.href);
+        if (id) { u.searchParams.set("view", "slides"); u.searchParams.set("show", id); } else u.searchParams.delete("show");
+        if (id && idx > 0) u.searchParams.set("slide", String(idx + 1)); else u.searchParams.delete("slide");
+        u.searchParams.delete("present");
+        history.replaceState(history.state, "", u);
+      } catch { /* file: pages */ }
+    };
+    openSlideShow = (id) => { curShow = id; slideIdx = 0; if (narrow()) setNav(false); show("slides"); };
+    const recsOf = (s) => s.items.map((it) => slideRec(it.a, all));
+    const slTitle = (r, it) => (r ? r.c.title || r.name : it.a.split("/").pop());
+    const aspectOf = (s) => (s.opts && s.opts.aspect) || "16:9";
+    const modeOf = (s) => (s.opts && s.opts.show) || "live";
+    const ASPECT_WH = { "16:9": [1280, 720], "4:3": [1280, 960] };
+    // the parts, made once
+    const slRoot = el("section", { class: "slides" });
+    const slFill = (n, ...kids) => n.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
+    let slStageKey = "", slStageBox = null, slShownId = null;
+    const slCanvas = el("div", { class: "sl-canvas" });
+    const slHead = el("div", { class: "sl-head" }), slTools = el("div", { class: "sl-tools" }), slCap = el("div", { class: "sl-cap" });
+    const slStart = el("div", { class: "sl-startbox" });
+    const slStage = el("div", { class: "sl-stage" }, slCanvas, slCap, slStart);
+    const slFilmFoot = el("div", { class: "sl-filmfoot" });
+    const slRail = el("div", { class: "sl-rail" });
+    const fitSlide = () => {
+      const s = getShow(curShow);
+      if (!slStageBox || !s) return;
+      const asp = aspectOf(s);
+      if (asp === "page") { Object.assign(slStageBox.style, { width: "", height: "", transform: "" }); return; }
+      const [W, H] = ASPECT_WH[asp];
+      const cw = slCanvas.clientWidth - 48, ch = slCanvas.clientHeight - 48;
+      const k = slUi.zoom === "fit" ? Math.max(0.1, Math.min(cw / W, ch / H)) : Number(slUi.zoom);
+      const live = slStageBox.classList.contains("live");
+      // a live page lays out at W×H and is scaled to fit; a picture is simply drawn at the fitted size
+      Object.assign(slStageBox.style, live ? { width: W + "px", height: H + "px", transform: `scale(${k})` }
+        : { width: W * k + "px", height: H * k + "px", transform: "" });
+      slStageBox.parentNode.style.width = W * k + "px"; slStageBox.parentNode.style.height = H * k + "px";
+    };
+    if (typeof ResizeObserver === "function") new ResizeObserver(() => fitSlide()).observe(slCanvas);
+    function paintStage(s) {
+      const it = s.items[slideIdx], r = it && slideRec(it.a, all), asp = aspectOf(s), mode = modeOf(s);
+      const key = it ? `${it.a}|${asp}|${mode}|${r ? (r.c.current || "") + (r.c.unpublished ? "u" : "") : r === null ? "missing" : "loading"}` : "empty";
+      if (key === slStageKey) { fitSlide(); return; }
+      slStageKey = key;
+      let inner;
+      if (!it) inner = el("div", { class: "sl-empty" }, el("p", {}, "No slides yet."),
+        el("button", { type: "button", onclick: () => addSlidesPicker(s) }, ico("plus", 14), " Add slides"),
+        el("p", { class: "muted small" }, "Or use ", ico("presentation", 12), " on any artefact (a card, a row, Quick Look, a folder in the side bar)."));
+      else if (r === undefined) inner = el("div", { class: "sl-empty muted" }, "Loading…");
+      else if (r === null) inner = el("div", { class: "sl-empty muted" }, el("p", {}, `Not found: ${it.a}`), el("p", { class: "small" }, "It may have been removed from the site."),
+        el("button", { type: "button", onclick: () => {
+          const gone = s.items.map((x, i) => (slideRec(x.a, all) === null ? i : -1)).filter((i) => i >= 0);
+          removeSlides(s.id, gone); slideIdx = 0; paintSlides();
+          toast(`Removed ${gone.length} missing slide${gone.length === 1 ? "" : "s"}`, "Undo", () => { undoShow(s.id); paintSlides(); });
+        } }, "Remove the missing slides"));
+      else if (mode === "picture" || !playable(r)) inner = el("div", { class: "sl-pic" }, picture(r.c, "sl-thumb"),
+        playable(r) ? null : el("p", { class: "muted sl-gone" }, r.c.deleted ? "Deleted" : "Unpublished: skipped when presenting"));
+      else inner = calmFrame(el("iframe", { class: `sl-if${r.c.type === "pdf" ? " pdf" : ""}`, src: slideUrl(r), title: slTitle(r, it) }));
+      const box = el("div", { class: `sl-box${it && r && mode === "live" && playable(r) ? " live" : ""}${asp === "page" ? " page" : ""}` }, inner);
+      slStageBox = box;
+      slCanvas.classList.toggle("page", asp === "page");
+      slCanvas.classList.toggle("zoomed", slUi.zoom !== "fit");
+      slCanvas.replaceChildren(el("div", { class: "sl-shadow" }, box));
+      requestAnimationFrame(fitSlide);
+    }
+    const slNum = (i) => el("span", { class: "fnum" }, String(i + 1));
+    function slThumb(s, i, r, it) {
+      const b = el("button", { type: "button", class: `fslide${i === slideIdx ? " on" : ""}${r && !playable(r) ? " gone" : ""}${r === null ? " missing" : ""}`,
+        "data-i": String(i), title: slTitle(r, it) + (r === null ? " (not found)" : r && !playable(r) ? (r.c.deleted ? " (deleted)" : " (unpublished)") : ""),
+        "aria-label": `Slide ${i + 1}: ${slTitle(r, it)}`, "aria-current": i === slideIdx ? "true" : null,
+        onclick: () => { if (b.dragged) return; selectSlide(i); if (slUi.grid) { slUi.grid = false; saveSlUi(); paintSlides(); } },
+        ondblclick: () => { if (slUi.grid) return; presentFrom(i); } },
+        el("div", { class: "fthumb" }, r ? picture(r.c, "fpic") : el("div", { class: "fph muted" }, r === null ? "Not found" : "…")),
+        slUi.grid ? el("span", { class: "fcap" }, slTitle(r, it)) : null);
+      return el("div", { class: "frow" }, slNum(i), b);
+    }
+    // drag to reorder (the filmstrip or the grid): the mouse after a few pixels, a finger after a long press
+    function filmDrag(box, horizontal) {
+      let st = null;
+      const line = el("div", { class: "fdrop", hidden: "" });
+      const targetAt = (x, y) => {
+        const rows = [...box.querySelectorAll(".frow")];
+        let best = rows.length;
+        for (let i = 0; i < rows.length; i++) {
+          const r = rows[i].getBoundingClientRect();
+          if (slUi.grid ? (y < r.bottom && (y < r.top || x < r.left + r.width / 2)) : horizontal ? x < r.left + r.width / 2 : y < r.top + r.height / 2) { best = i; break; }
+        }
+        return best;
+      };
+      const showLine = (i) => {
+        const rows = [...box.querySelectorAll(".frow")], ref = rows[Math.min(i, rows.length - 1)];
+        if (!ref) return;
+        const r = ref.getBoundingClientRect(), b = box.getBoundingClientRect(), after = i >= rows.length;
+        line.hidden = false;
+        if (slUi.grid || horizontal) Object.assign(line.style, { left: (after ? r.right : r.left) - b.left + box.scrollLeft - 3 + "px", top: r.top - b.top + box.scrollTop + "px", width: "3px", height: r.height + "px" });
+        else Object.assign(line.style, { left: "6px", top: (after ? r.bottom : r.top) - b.top + box.scrollTop - 2 + "px", width: "calc(100% - 12px)", height: "3px" });
+      };
+      box.addEventListener("pointerdown", (e) => {
+        const btn = e.target.closest(".fslide"); if (!btn || e.button !== 0 || slRO) return;
+        st = { from: Number(btn.dataset.i), x: e.clientX, y: e.clientY, on: false, btn, touch: e.pointerType !== "mouse", t: 0 };
+        if (st.touch) st.t = setTimeout(() => { if (st) { st.on = true; btn.classList.add("dragging"); box.classList.add("dragging"); } }, 300);
+      });
+      addEventListener("pointermove", (e) => {
+        if (!st) return;
+        if (!st.on) {
+          if (st.touch) { if (Math.hypot(e.clientX - st.x, e.clientY - st.y) > 8) { clearTimeout(st.t); st = null; } return; }
+          if (Math.hypot(e.clientX - st.x, e.clientY - st.y) < 6) return;
+          st.on = true; st.btn.classList.add("dragging"); box.classList.add("dragging");
+        }
+        e.preventDefault();
+        st.to = targetAt(e.clientX, e.clientY); showLine(st.to);
+        const b = box.getBoundingClientRect();  // scroll near the ends
+        if (!horizontal && !slUi.grid) { if (e.clientY < b.top + 30) box.scrollTop -= 12; else if (e.clientY > b.bottom - 30) box.scrollTop += 12; }
+      }, { passive: false });
+      const end = () => {
+        if (!st) return;
+        clearTimeout(st.t);
+        const { on, from, to, btn } = st; st = null;
+        line.hidden = true; box.classList.remove("dragging");
+        if (!on) return;
+        btn.classList.remove("dragging");
+        btn.dragged = true; setTimeout(() => { btn.dragged = false; }, 0);
+        if (to == null) return;
+        const dest = to > from ? to - 1 : to;
+        if (dest !== from) { moveSlide(curShow, from, dest); slideIdx = dest; paintSlides(); }
+      };
+      addEventListener("pointerup", end); addEventListener("pointercancel", end);
+      box.addEventListener("touchmove", (e) => { if (st && st.on) e.preventDefault(); }, { passive: false });
+      box.addEventListener("dragstart", (e) => e.preventDefault());  // an image's own drag would take the pointer
+      box.append(line);
+      return box;
+    }
+    const slFilm = filmDrag(el("div", { class: "sl-film", role: "listbox", "aria-label": "Slides" }), false);
+    const slGrid = filmDrag(el("div", { class: "sl-grid", role: "listbox", "aria-label": "Slides" }), false);
+    const slFilmBox = el("div", { class: "sl-filmbox" }, slFilm, slFilmFoot);
+    const slGridBox = el("div", { class: "sl-stage grid" }, slGrid);
+    const slMain = el("div", { class: "sl-main" }, slFilmBox, slStage, slGridBox, slRail);
+    function selectSlide(i) {
+      const s = getShow(curShow); if (!s) return;
+      slideIdx = Math.max(0, Math.min(s.items.length - 1, i));
+      slAddr(curShow, slideIdx);
+      paintSlides();
+      const on = (slUi.grid ? slGrid : slFilm).querySelector(".fslide.on");
+      if (on) on.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    const presentFrom = (i) => {
+      const s = getShow(curShow); if (!s) return;
+      presentSlides(recsOf(s), i, s.title, (j) => { slideIdx = j; paintSlides(); });
+    };
+    const slRO = false;  // read-only (a share's slide show): Phase 2
+    const tbtn = (iconName, label, onclick, opts = {}) => el("button", { type: "button", class: `tbtn${opts.on ? " on" : ""}${opts.cls ? " " + opts.cls : ""}`, title: label + (opts.keys ? `  ${opts.keys}` : ""),
+      "aria-label": label, "aria-pressed": opts.on != null ? String(!!opts.on) : null, disabled: opts.disabled || null, onclick },
+      ico(iconName, 16), opts.text ? el("span", { class: "tl" }, opts.text) : null);
+    const railBtn = (iconName, label, onclick, opts = {}) => el(opts.href ? "a" : "button", { type: opts.href ? null : "button", class: "rbtn", title: label, href: opts.href || null,
+      target: opts.blank ? "_blank" : null, rel: opts.blank ? "noopener" : null, disabled: opts.disabled || null, onclick: opts.href ? null : onclick },
+      ico(iconName, 18), el("span", {}, opts.short || label));
+    function slideshowBtn(s) {
+      const main = el("button", { type: "button", class: "sl-play", title: `Present from this slide  ${MOD}↵`, onclick: () => presentFrom(slideIdx) },
+        ico("play", 15), el("span", {}, "Slideshow"));
+      const more = el("button", { type: "button", class: "sl-play-more smenu-open", title: "More ways to present", "aria-label": "More ways to present",
+        onclick: (e) => popMenu(e.currentTarget,
+          menuItem("From the beginning", () => { closeMenu(); presentFrom(0); }, { icon: "play", hint: `${MOD}⇧↵` }),
+          menuItem("From this slide", () => { closeMenu(); presentFrom(slideIdx); }, { icon: "play", hint: `${MOD}↵` }),
+          menuItem("In a new window", () => {
+            closeMenu();
+            const u = new URL(location.href); u.searchParams.set("view", "slides"); u.searchParams.set("show", s.id); u.searchParams.set("slide", String(slideIdx + 1)); u.searchParams.set("present", "");
+            window.open(u.href, "_blank", "noopener");
+          }, { icon: "app-window" })) }, ico("chevron-down", 15));
+      return el("div", { class: "sl-playbox" }, main, more);
+    }
+    function slideGallery() {
+      const shows = slideShows();
+      const newCard = el("button", { type: "button", class: "card sl-card sl-new", onclick: () => { const s = newShow(""); openSlideShow(s.id); requestAnimationFrame(() => { const t = slRoot.querySelector(".sl-title"); if (t) { t.focus(); t.select(); } }); } },
+        el("div", { class: "thumb sl-newpic" }, ico("plus", 36)), el("div", { class: "meta" }, el("strong", {}, "New slide show")));
+      const need = shows.flatMap((s) => s.items.slice(0, 1).map((it) => it.a));
+      loadSlides(need, all, () => { if (view === "slides" && !getShow(curShow)) paintSlides(); });
+      return [el("div", { class: "sl-gallery" },
+        el("div", { class: "sl-ghead" }, el("h2", {}, "Slide shows"),
+          el("span", { class: "muted" }, collSynced ? "Kept on the site, for every device you sign in on" : "Kept in this browser")),
+        el("div", { class: "cards" }, newCard, ...shows.map((s) => {
+          const it = s.items[0], r = it && slideRec(it.a, all);
+          return el("div", { class: "card sl-card", role: "link", tabindex: "0", onclick: (e) => { if (!e.target.closest("button")) openSlideShow(s.id); },
+            onkeydown: (e) => { if (e.key === "Enter") openSlideShow(s.id); } },
+            el("div", { class: "pic" }, r ? picture(r.c) : el("div", { class: "thumb" }, el("div", { class: "icon" }, ico("presentation", 40))),
+              el("button", { type: "button", class: "sl-del", title: "Delete this slide show", "aria-label": `Delete ${s.title}`, onclick: () => {
+                const was = deleteShow(s.id); paintSlides(); toast(`Deleted “${s.title}”`, "Undo", () => { restoreShow(was); paintSlides(); });
+              } }, ico("trash-2", 14))),
+            el("div", { class: "meta" }, el("strong", {}, s.title),
+              el("div", { class: "line muted" }, `${s.items.length} slide${s.items.length === 1 ? "" : "s"} · changed ${ago(new Date(s.updated).toISOString()) || when(new Date(s.updated).toISOString())}`)));
+        })))];
+    }
+    function paintSlides() {
+      if (view !== "slides") return;
+      const s = getShow(curShow);
+      document.body.classList.toggle("sl-editing", !!s);
+      if (!s) { if (slShownId || curShow) slAddr(null); slShownId = null; slStageKey = ""; slCanvas.replaceChildren(); slRoot.replaceChildren(...slideGallery()); paintSlideShows(); return; }
+      if (slRoot.firstChild !== slHead) { slRoot.replaceChildren(slHead, slTools, slMain); slStageKey = ""; }
+      const fresh = slShownId !== s.id;
+      slShownId = s.id;
+      slideIdx = Math.max(0, Math.min(slideIdx, s.items.length - 1));
+      slAddr(s.id, slideIdx);
+      const recs = recsOf(s);
+      loadSlides(s.items.map((it) => it.a), all, () => { if (view === "slides" && curShow === s.id) { slStageKey = ""; paintSlides(); } });
+      const asp = aspectOf(s), mode = modeOf(s), it = s.items[slideIdx], r = recs[slideIdx];
+      // the head
+      const title = el("input", { type: "text", class: "sl-title", value: s.title, "aria-label": "The slide show's name", maxlength: "200",
+        onkeydown: (e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") { e.target.value = s.title; e.target.blur(); } },
+        onchange: (e) => { renameShow(s.id, e.target.value); paintSlideShows(); } });
+      slFill(slHead, 
+        el("button", { type: "button", class: "tbtn", title: "Every slide show", "aria-label": "Every slide show", onclick: () => { curShow = null; slAddr(null); paintSlides(); } }, ico("chevron-left", 18)),
+        el("div", { class: "sl-name" }, title,
+          el("div", { class: "muted small" }, `${s.items.length} slide${s.items.length === 1 ? "" : "s"} · `,
+            el("span", { title: collSynced ? "Kept on the site: on every device you sign in on" : "Kept in this browser only" }, collSynced ? "saved to the site" : "saved in this browser"))),
+        el("span", { class: "grow" }),
+        tbtn("trash-2", "Delete this slide show", () => {
+          const was = deleteShow(s.id); curShow = null; slAddr(null); paintSlides();
+          toast(`Deleted “${s.title}”`, "Undo", () => { restoreShow(was); openSlideShow(was.id); });
+        }),
+        slideshowBtn(s));
+      // the toolbar
+      const seg = (label, opts, cur, set) => el("div", { class: "tseg", role: "group", "aria-label": label },
+        ...opts.map(([k, t, tip]) => el("button", { type: "button", class: `tsb${k === cur ? " on" : ""}`, "aria-pressed": String(k === cur), title: tip || t, onclick: () => set(k) }, t)));
+      slTools.classList.toggle("folded", !slUi.tools);
+      slFill(slTools, 
+        tbtn("plus", "Add slides", () => addSlidesPicker(s), { text: "Add" }),
+        el("span", { class: "tsep" }),
+        tbtn("undo-2", "Undo", () => { undoShow(s.id); paintSlides(); }, { keys: `${MOD}Z`, disabled: !canUndo(s.id) }),
+        tbtn("redo-2", "Redo", () => { undoShow(s.id, true); paintSlides(); }, { keys: `${MOD}⇧Z`, disabled: !canUndo(s.id, true) }),
+        el("span", { class: "tsep" }),
+        seg("Zoom", [["fit", "Fit"], ["0.5", "50%"], ["1", "100%"]], slUi.zoom, (k) => { slUi.zoom = k; saveSlUi(); slStageKey = ""; paintSlides(); }),
+        el("span", { class: "tsep" }),
+        seg("Shape", [["16:9", "16:9", "Widescreen, as a projector"], ["4:3", "4:3"], ["page", "Page", "Fill the space"]], asp, (k) => { setShowOpts(s.id, { aspect: k }); paintSlides(); }),
+        el("span", { class: "tsep" }),
+        seg("Show", [["live", "Live", "The page itself"], ["picture", "Picture", "Its thumbnail: quick to flick through"]], mode, (k) => { setShowOpts(s.id, { show: k }); paintSlides(); }),
+        el("span", { class: "grow" }),
+        tbtn(slUi.tools ? "chevron-up" : "chevron-down", slUi.tools ? "Hide the toolbar" : "Show the toolbar", () => { slUi.tools = !slUi.tools; saveSlUi(); paintSlides(); }, { cls: "tfold" }));
+      // the filmstrip (or the grid)
+      const thumbs = s.items.map((x, i) => slThumb(s, i, recs[i], x));
+      const line = (slUi.grid ? slGrid : slFilm).querySelector(".fdrop");
+      (slUi.grid ? slGrid : slFilm).replaceChildren(...thumbs, line);
+      slFilmBox.classList.toggle("folded", !slUi.film);
+      slFilmBox.classList.toggle("is-grid", slUi.grid);
+      slFill(slFilmFoot, 
+          tbtn("layout-grid", slUi.grid ? "Back to the slide" : "Every slide, as a grid", () => { slUi.grid = !slUi.grid; saveSlUi(); paintSlides(); }, { on: slUi.grid }),
+          tbtn(slUi.film ? "panel-left-close" : "panel-left-open", slUi.film ? "Hide the slides" : "Show the slides", () => { slUi.film = !slUi.film; saveSlUi(); paintSlides(); }));
+      // the caption under the slide
+      slCap.replaceChildren(...(it ? [
+        el("span", { class: "fnum" }, String(slideIdx + 1)),
+        r ? [r.folder ? el("span", { class: "muted" }, `${r.folder} / `) : null, el("strong", {}, slTitle(r, it)), " ", suffix(r.c),
+          el("span", { class: "muted" }, r.c.deleted ? " · deleted" : r.c.unpublished ? " · unpublished" : r.c.current ? ` · ${r.c.current.slice(0, 7)} · ${when(r.c.updated)}` : "")]
+          : el("span", { class: "muted" }, it.a)].flat(2).filter(Boolean) : []));
+      slStart.replaceChildren(...(askPresent && s.items.length ? [el("button", { type: "button", class: "sl-start", onclick: () => { askPresent = false; slStart.replaceChildren(); presentFrom(slideIdx); } },
+        ico("play", 18), " Start slide show")] : []));
+      // the rail
+      const inAll = r && all.some((x) => x.bpath === r.bpath);
+      slRail.classList.toggle("folded", !slUi.rail);
+      slFill(slRail, 
+        railBtn("plus", "Add slides", () => addSlidesPicker(s), { short: "Add" }),
+        railBtn("arrow-up-right", "Its own page", null, { href: r ? viewerOf(r.bpath) : null, short: "Its page", disabled: !r }),
+        railBtn("external-link", "Open the page in a new tab", null, { href: r && playable(r) ? slideUrl(r) : null, blank: true, short: "Open", disabled: !r || !playable(r) }),
+        railBtn("eye", "Quick Look", () => openLook(r.bpath), { short: "Look", disabled: !inAll }),
+        r ? el("div", { class: "rstar" }, starBtn(r.bpath), el("span", {}, "Star")) : null,
+        railBtn("trash-2", "Remove this slide (Delete)", () => removeAt(slideIdx), { short: "Remove", disabled: !it }),
+        el("span", { class: "grow" }),
+        el("button", { type: "button", class: "rfold", title: slUi.rail ? "Hide the tools" : "Show the tools", "aria-label": slUi.rail ? "Hide the tools" : "Show the tools",
+          onclick: () => { slUi.rail = !slUi.rail; saveSlUi(); paintSlides(); } }, ico(slUi.rail ? "panel-right-close" : "panel-right-open", 16)));
+      // the canvas holds the live frame: it is hidden for the grid, never moved, so it doesn't reload
+      slMain.classList.toggle("is-grid", slUi.grid);
+      slStage.hidden = slUi.grid; slGridBox.hidden = !slUi.grid;
+      paintStage(s);
+      if (fresh) requestAnimationFrame(() => { const on = slFilm.querySelector(".fslide.on"); if (on) on.scrollIntoView({ block: "nearest" }); });
+      paintSlideShows();
+    }
+    function removeAt(i) {
+      const s = getShow(curShow); if (!s || !s.items[i]) return;
+      const r = slideRec(s.items[i].a, all), name = slTitle(r, s.items[i]);
+      removeSlides(s.id, [i]);
+      if (slideIdx >= getShow(s.id).items.length) slideIdx = Math.max(0, slideIdx - 1);
+      paintSlides();
+      toast(`Removed “${name}”`, "Undo", () => { undoShow(s.id); paintSlides(); });
+    }
+    // Add slides: everything on this page, searched as the search box is (#tag, folder:, kind:…), ticked to add
+    function addSlidesPicker(s) {
+      const chosen = new Set();
+      const input = el("input", { type: "search", class: "search", placeholder: "Search: words, #tag, folder:, kind:…", "aria-label": "Find artefacts to add" });
+      const grid = el("div", { class: "cards pick-cards" });
+      const addBtn = el("button", { type: "button", class: "primary", disabled: "" }, "Add");
+      const paint = () => {
+        const ts = terms(input.value);
+        const found = all.filter((r) => !r.c.deleted && ts.every((t) => matches(r, t)));
+        grid.replaceChildren(...walk(tree(found)).slice(0, 400).map((r) => {
+          const inShow = s.items.some((it) => it.a === r.bpath);
+          const box = el("input", { type: "checkbox", tabindex: "-1", "aria-hidden": "true" });
+          box.checked = chosen.has(r.bpath) || inShow; box.disabled = inShow;
+          return el("button", { type: "button", class: `card pick${chosen.has(r.bpath) ? " on" : ""}${inShow ? " has" : ""}${goneCls(r.c)}`, title: inShow ? "Already in this slide show" : r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name,
+            onclick: () => { if (inShow) return; if (chosen.has(r.bpath)) chosen.delete(r.bpath); else chosen.add(r.bpath); paint(); } },
+            el("div", { class: "pic" }, picture(r.c), box),
+            el("div", { class: "meta" }, el("strong", {}, r.c.title || r.name), el("div", { class: "line muted" }, r.folder || "")));
+        }));
+        addBtn.disabled = !chosen.size;
+        addBtn.textContent = chosen.size ? `Add ${chosen.size}` : "Add";
+      };
+      input.addEventListener("input", paint);
+      let wrap;
+      const close = () => { wrap.remove(); document.body.classList.remove("modal-open"); };
+      addBtn.addEventListener("click", () => {
+        const order = walk(tree(all)).map((r) => r.bpath).filter((p) => chosen.has(p));
+        const at = s.items.length ? slideIdx + 1 : 0;
+        addToShow(s.id, order, at);
+        slideIdx = at; close(); paintSlides();
+        toast(`Added ${order.length} slide${order.length === 1 ? "" : "s"}`, "Undo", () => { undoShow(s.id); paintSlides(); });
+      });
+      wrap = el("div", { class: "popup-wrap", role: "presentation", onclick: (e) => { if (e.target === e.currentTarget) close(); },
+        onkeydown: (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } } },
+        el("div", { class: "popup sl-picker", role: "dialog", "aria-modal": "true", "aria-label": `Add slides to ${s.title}` },
+          el("div", { class: "modal-bar" }, el("div", { class: "modal-title" }, el("strong", {}, "Add slides"), el("span", { class: "muted" }, ` to “${s.title}”, after slide ${s.items.length ? slideIdx + 1 : 0}`)),
+            el("div", { class: "navs" }, addBtn, el("button", { type: "button", class: "nav close", title: "Close (Esc)", "aria-label": "Close", onclick: close }, "×"))),
+          el("div", { class: "sl-pickbar" }, input),
+          el("div", { class: "sheet-body" }, grid)));
+      document.body.append(wrap); document.body.classList.add("modal-open");
+      paint(); input.focus();
+    }
+    // the view's keys (none while presenting, in a dialog, or typing)
+    document.addEventListener("keydown", (e) => {
+      if (view !== "slides" || layers.length || menuEl || document.body.classList.contains("presenting") || document.body.classList.contains("modal-open")) return;
+      const s = getShow(curShow); if (!s) return;
+      const a = document.activeElement;
+      if (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName)) return;
+      const cmd = e.metaKey || e.ctrlKey, n = s.items.length;
+      const k = e.key;
+      if (cmd && k === "Enter") { e.preventDefault(); presentFrom(e.shiftKey ? 0 : slideIdx); return; }
+      if (cmd && (k === "z" || k === "Z")) { e.preventDefault(); undoShow(s.id, e.shiftKey); paintSlides(); return; }
+      if (cmd && (k === "ArrowUp" || k === "ArrowDown")) {
+        e.preventDefault();
+        const to = e.shiftKey ? (k === "ArrowUp" ? 0 : n - 1) : slideIdx + (k === "ArrowUp" ? -1 : 1);
+        if (to >= 0 && to < n && to !== slideIdx) { moveSlide(s.id, slideIdx, to); slideIdx = to; selectSlide(to); }
+        return;
+      }
+      if (cmd || e.altKey) return;
+      if (k === "ArrowDown" || k === "ArrowRight" || k === "PageDown") { e.preventDefault(); selectSlide(slideIdx + 1); }
+      else if (k === "ArrowUp" || k === "ArrowLeft" || k === "PageUp") { e.preventDefault(); selectSlide(slideIdx - 1); }
+      else if (k === "Home") { e.preventDefault(); selectSlide(0); }
+      else if (k === "End") { e.preventDefault(); selectSlide(n - 1); }
+      else if ((k === "Delete" || k === "Backspace") && n) { e.preventDefault(); removeAt(slideIdx); }
+    });
+    collWatch.add(() => { paintSlideShows(); if (view === "slides" && !(document.activeElement && document.activeElement.classList.contains("sl-title"))) paintSlides(); paintSlSync(); });
+    // the side bar's Slide shows section
+    const slList = el("div", { class: "slist" });
+    const slSec = section("Slide shows", slList);
+    slSec.classList.add("slsec");
+    slSec.querySelector("summary").insertBefore(el("button", { type: "button", class: "secact", title: "New slide show", "aria-label": "New slide show",
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); const s = newShow(""); openSlideShow(s.id); requestAnimationFrame(() => { const t = slRoot.querySelector(".sl-title"); if (t) { t.focus(); t.select(); } }); } },
+      ico("plus", 15)), slSec.querySelector("summary .n"));
+    function paintSlideShows() {
+      const shows = slideShows();
+      slSec.hidden = !!SHARED;
+      slSec.querySelector(".n").textContent = shows.length ? String(shows.length) : "";
+      slList.replaceChildren(...(shows.length ? shows.map((s) => el("div", { class: `nrow srow${view === "slides" && curShow === s.id ? " sel" : ""}`, style: "--d:0" },
+        el("button", { type: "button", class: "nlabel", title: s.title, "aria-current": view === "slides" && curShow === s.id ? "true" : null, onclick: () => openSlideShow(s.id) },
+          el("span", { class: "sicon" }, ico("presentation", 13)), el("span", { class: "nl" }, s.title), el("span", { class: "n" }, String(s.items.length)))))
+        : [el("p", { class: "muted small hint" }, "Collect artefacts into a slide show with ", ico("presentation", 11), ", then present them.")]));
+    }
+    const sbSlides = el("span", { class: "sb-slides" });
+    const paintSlSync = () => {
+      const n = slideShows().length;
+      sbSlides.hidden = !!SHARED || !n;
+      sbSlides.replaceChildren(ico("presentation", 12), ` ${n}`);
+      sbSlides.title = `${n} slide show${n === 1 ? "" : "s"}: ${collSynced ? "kept on the site, on every device you sign in on" : "kept in this browser"}`;
+    };
+    statusBar.querySelector(".sb-left").append(sbSlides);
+    paintSlSync();
 
     // The sidebar: search, the folder tree (choosing a folder shows only what's in it, in every view; in the
     // address as ?in=), and the tags. Folders open and close with their chevron, remembered; the way to the
@@ -2162,6 +2563,7 @@
       el("span", { class: "nacts" },
         el("a", { class: "nact", href: href(r), title: "Open its own page", "aria-label": `Open ${r.c.title || r.name}'s own page` }, ico("arrow-up-right", 14)),
         copyButton(() => new URL(href(r), location.href).href, "Copy its link"),
+        slideBtn([r.bpath], `“${r.c.title || r.name}”`, "nact"),
         amOwner && !r.c.unpublished && !r.c.deleted ? el("button", { type: "button", class: "nact", title: "Share it…", "aria-label": `Share ${r.c.title || r.name}`,
           onclick: () => sharesPanel().open(artPreset(r), sharePresets()) }, ico("share-2", 14)) : null));
     const filesBtn = el("button", { type: "button", class: "secact", onclick: (e) => {
@@ -2208,7 +2610,8 @@
         };
         const shareAct = amOwner ? el("button", { type: "button", class: "nact", title: "Share this folder…", "aria-label": `Share ${d.label}`,
           onclick: () => sharesPanel().open(scopeFor(allIn(d), d.label), sharePresets()) }, ico("share-2", 14)) : null;
-        const acts = has ? el("span", { class: "nacts" }, shareAct,
+        const slideAct = slideBtn(() => walk(d).filter((x) => !x.c.deleted).map((x) => x.bpath), `the folder “${d.label}”`, "nact");
+        const acts = has ? el("span", { class: "nacts" }, shareAct, slideAct,
           el("button", { type: "button", class: "nact", title: "Expand everything in this folder", "aria-label": `Expand everything in ${d.label}`,
             onclick: () => setOpen(() => keysBelow(d, labels).forEach((k) => opened.add(k))) },
             ico("square-plus", 16)),
@@ -2704,7 +3107,7 @@
         el("div", { class: "tb-left" }, navButton, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts")),
         el("div", { class: "searchbox" }, el("span", { class: "s-ic", "aria-hidden": "true" }, ico("search", 15)), search, optBtn, kbd(`${MOD}F`), drop),
         tabsBar, shareBtn, setBtn, bellBtn, setPop),
-      el("aside", { class: "sidenav" }, starSec, folderSec, tagSection, delSec),
+      el("aside", { class: "sidenav" }, starSec, slSec, folderSec, tagSection, delSec),
       el("div", { class: "scrim", onclick: () => setNav(false) }),
       contentEl,
       sash,
@@ -3096,7 +3499,9 @@
       onclick: () => sharesPanel().open({ label: `The artefact “${a.title || a.id}”`, name: a.title || a.id, scope: { type: "artefact", address: a.path || PATH } }, []) },
       ico("share-2", 14), " Share…");
     if (!a.unpublished && !a.deleted) isOwner().then((ok) => { shareA.hidden = !ok; });
-    const topBar = el("header", { class: "pagebar" }, back, crumbs(a.path), el("span", { class: "grow" }), shareA);
+    const slideA = a.deleted ? null : slideBtn([a.path || PATH], `“${a.title || a.id}”`, "shbtn");
+    if (slideA) slideA.append(" Add to slide show");
+    const topBar = el("header", { class: "pagebar" }, back, crumbs(a.path), el("span", { class: "grow" }), slideA, shareA);
     const kind = typeOf({ type: a.artefact_kind, kind: "artefact" });
     const statusBar = el("footer", { class: "statusbar" },
       el("div", { class: "sb-left" },
@@ -3348,6 +3753,316 @@
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paintTheme);
   paintTheme();
   document.body.append(themeBtn);
+
+  // ---- Slides (026): slide shows, each an ordered list of artefact addresses. Kept in this browser, and, for the
+  // owner where the site's Worker offers /_owner/collections, once for the whole site (_owner/collections.json): on
+  // load, when the tab comes back and after each change the two are merged, the later change winning per show. A
+  // deleted show is kept as {id, deleted} so a merge can't bring it back. `kind` leaves room for groups (025.B1).
+  const COLL_KEY = "sdlc-artefacts-collections-v1";
+  const coll = (() => {
+    try { const v = JSON.parse(localStorage.getItem(COLL_KEY) || "null"); if (v && typeof v === "object" && !Array.isArray(v)) return v; } catch { /* none */ }
+    return {};
+  })();
+  const collWatch = new Set(), collDirty = new Set();
+  let collSynced = false, collPushT = 0;
+  const saveColl = () => { try { localStorage.setItem(COLL_KEY, JSON.stringify(coll)); } catch { /* private mode */ } };
+  const collStamp = (r) => (r ? Number(r.deleted || r.updated || 0) : -1);
+  const collChanged = () => { saveColl(); collWatch.forEach((f) => f()); };
+  function mergeColls(remote) {  // returns whether anything here changed
+    let changed = false;
+    for (const [id, r] of Object.entries(remote || {})) {
+      if (!r || typeof r !== "object") continue;
+      if (collStamp(r) > collStamp(coll[id])) { coll[id] = r; changed = true; }
+      if (collStamp(r) >= collStamp(coll[id])) collDirty.delete(id);
+    }
+    for (const id of Object.keys(coll)) if (!remote || collStamp(coll[id]) > collStamp(remote[id])) collDirty.add(id);
+    if (changed) collChanged();
+    return changed;
+  }
+  const setCollSynced = (on) => { if (on !== collSynced) { collSynced = on; collWatch.forEach((f) => f()); } };
+  const pushColls = () => {
+    if (!collSynced) return;
+    clearTimeout(collPushT);
+    collPushT = setTimeout(async () => {
+      if (!collDirty.size) return;
+      const send = {};
+      for (const id of collDirty) if (coll[id]) send[id] = coll[id];
+      try { mergeColls((await api("PUT", "collections", { collections: send })).collections); }
+      catch (e) { if (e.status === 404 || e.status === 401) setCollSynced(false); }
+    }, 400);
+  };
+  async function pullColls() {
+    if (!(await isOwner())) return;
+    try {
+      const d = await api("GET", "collections");
+      setCollSynced(true);
+      mergeColls(d.collections);
+      if (collDirty.size) pushColls();
+    } catch { setCollSynced(false); }
+  }
+  if (!SHARED && location.protocol !== "file:") {
+    setTimeout(pullColls, 0);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pullColls(); });
+  }
+  const newCollId = () => "c_" + Array.from(crypto.getRandomValues(new Uint8Array(9)), (b) => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"[b & 63]).join("");
+  const slideShows = () => Object.values(coll).filter((r) => r && !r.deleted && r.kind === "slides").sort((a, b) => b.updated - a.updated);
+  const getShow = (id) => { const r = coll[id]; return r && !r.deleted && r.kind === "slides" ? r : null; };
+  // edits: each one remembered for undo (per show, this visit), stamped, kept and sent
+  const undos = new Map(), redos = new Map();
+  const stackOf = (m, id) => { if (!m.has(id)) m.set(id, []); return m.get(id); };
+  function putShow(rec, undoable = true) {
+    const was = coll[rec.id];
+    if (undoable && was && !was.deleted) { stackOf(undos, rec.id).push({ items: was.items, title: was.title, opts: was.opts }); redos.delete(rec.id); }
+    coll[rec.id] = { ...rec, updated: Math.max(Date.now(), collStamp(was) + 1) };
+    collDirty.add(rec.id);
+    collChanged(); pushColls();
+    return coll[rec.id];
+  }
+  function newShow(title, addrs = []) {
+    const id = newCollId();
+    return putShow({ id, kind: "slides", title: (title || "").trim() || "Untitled slide show", items: addrs.map((a) => ({ a })), opts: {},
+      created: new Date().toISOString() }, false);
+  }
+  const hasAll = (show, addrs) => addrs.every((a) => show.items.some((it) => it.a === a));
+  function addToShow(id, addrs, at = null) {
+    const s = getShow(id); if (!s) return null;
+    const add = addrs.filter((a, i) => addrs.indexOf(a) === i && !s.items.some((it) => it.a === a)).map((a) => ({ a }));
+    const items = [...s.items]; items.splice(at == null ? items.length : at, 0, ...add);
+    return putShow({ ...s, items });
+  }
+  const removeFromShow = (id, addrs) => { const s = getShow(id); return s && putShow({ ...s, items: s.items.filter((it) => !addrs.includes(it.a)) }); };
+  const removeSlides = (id, idxs) => { const s = getShow(id); return s && putShow({ ...s, items: s.items.filter((_, i) => !idxs.includes(i)) }); };
+  function moveSlide(id, from, to) {
+    const s = getShow(id); if (!s || from === to || from < 0 || from >= s.items.length) return s;
+    const items = [...s.items]; const [it] = items.splice(from, 1);
+    items.splice(Math.max(0, Math.min(items.length, to)), 0, it);
+    return putShow({ ...s, items });
+  }
+  const renameShow = (id, title) => { const s = getShow(id); return s && title.trim() && title.trim() !== s.title ? putShow({ ...s, title: title.trim().slice(0, 200) }) : s; };
+  const setShowOpts = (id, o) => { const s = getShow(id); return s && putShow({ ...s, opts: { ...(s.opts || {}), ...o } }, false); };
+  function deleteShow(id) {
+    const was = coll[id];
+    coll[id] = { id, deleted: Math.max(Date.now(), collStamp(was) + 1) };
+    collDirty.add(id); collChanged(); pushColls();
+    return was;
+  }
+  const restoreShow = (rec) => putShow({ ...rec }, false);
+  function undoShow(id, back = false) {
+    const from = back ? redos : undos, to = back ? undos : redos;
+    const s = getShow(id), st = stackOf(from, id);
+    if (!s || !st.length) return false;
+    const prev = st.pop();
+    stackOf(to, id).push({ items: s.items, title: s.title, opts: s.opts });
+    putShow({ ...s, ...prev }, false);
+    return true;
+  }
+  const canUndo = (id, back = false) => stackOf(back ? redos : undos, id).length > 0;
+
+  // a slide's artefact, from anywhere on the site: what the page already loaded, else its folder's index.json
+  const slideRecs = new Map();  // address → row ({name, c, bpath, folder}) or null (not found)
+  const slideLoads = new Map();
+  function slideRec(addr, known) {
+    const k = known && known.find((r) => r.bpath === addr);
+    if (k) return k;
+    if (slideRecs.has(addr)) return slideRecs.get(addr);
+    return undefined;  // not yet known: loadSlides fetches it
+  }
+  function loadSlides(addrs, known, done) {
+    const want = addrs.filter((a) => slideRec(a, known) === undefined && !slideLoads.has(a));
+    if (!want.length) return;
+    const byNode = new Map();
+    for (const a of want) { const i = a.lastIndexOf("/"); const n = a.slice(0, i); if (!byNode.has(n)) byNode.set(n, []); byNode.get(n).push(a); }
+    const jobs = [...byNode].map(([n, as]) => {
+      const job = fetch(at(n, "_", "index.json"), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((idx) => {
+        for (const a of as) {
+          const name = a.slice(n.length + 1), c = idx && idx.children && idx.children[name];
+          slideRecs.set(a, c && c.kind === "artefact" ? { name, c, bpath: a, dirs: [], folder: n } : null);
+          slideLoads.delete(a);
+        }
+      });
+      for (const a of as) slideLoads.set(a, job);
+      return job;
+    });
+    Promise.all(jobs).then(done);
+  }
+  const slideUrl = (r) => {
+    const file = r.c.type === "pdf" && r.c.source ? r.c.source.split("/").pop() : "";
+    return file ? at(r.bpath, file) : at(r.bpath) + "/";
+  };
+  const playable = (r) => !!r && !r.c.unpublished && !r.c.deleted;
+
+  // a short note at the bottom of the window, with an action (Undo)
+  let toastEl = null, toastT = 0;
+  function toast(text, actLabel, act) {
+    if (toastEl) toastEl.remove();
+    clearTimeout(toastT);
+    toastEl = el("div", { class: "toast", role: "status" }, el("span", {}, text),
+      act ? el("button", { type: "button", class: "link", onclick: () => { act(); toastEl && toastEl.remove(); toastEl = null; } }, actLabel) : null);
+    document.body.append(toastEl);
+    toastT = setTimeout(() => { if (toastEl) { toastEl.remove(); toastEl = null; } }, 6000);
+  }
+
+  // A small menu beside a button: the items, closed by a choice, Esc or a click elsewhere
+  let menuEl = null;
+  const closeMenu = () => { if (menuEl) { menuEl.remove(); menuEl = null; } };
+  function popMenu(anchor, ...kids) {
+    closeMenu();
+    menuEl = el("div", { class: "smenu", role: "menu" }, ...kids);
+    document.body.append(menuEl);
+    const a = anchor.getBoundingClientRect(), m = menuEl.getBoundingClientRect();
+    let x = a.left, y = a.bottom + 4;
+    if (x + m.width > innerWidth - 8) x = Math.max(8, a.right - m.width);
+    if (y + m.height > innerHeight - 8) y = Math.max(8, a.top - m.height - 4);
+    Object.assign(menuEl.style, { left: x + "px", top: y + "px" });
+    const first = menuEl.querySelector("input, button");
+    if (first) first.focus();
+    return menuEl;
+  }
+  document.addEventListener("pointerdown", (e) => { if (menuEl && !menuEl.contains(e.target) && !e.target.closest(".smenu-open")) closeMenu(); }, true);
+  document.addEventListener("keydown", (e) => { if (menuEl && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMenu(); } }, true);
+  const menuItem = (label, onclick, opts = {}) => el("button", { type: "button", role: opts.check != null ? "menuitemcheckbox" : "menuitem",
+    class: `mi${opts.check ? " on" : ""}`, "aria-checked": opts.check != null ? String(!!opts.check) : null, disabled: opts.disabled || null,
+    onclick: (e) => { e.preventDefault(); e.stopPropagation(); onclick(e); } },
+    opts.check != null ? el("span", { class: "mi-ck" }, opts.check ? ico("check-check", 14) : "") : opts.icon ? el("span", { class: "mi-ck" }, ico(opts.icon, 14)) : null,
+    el("span", { class: "mi-l" }, label), opts.hint ? el("span", { class: "mi-h" }, opts.hint) : null);
+  // "Add to slide show": the shows, ticked where they hold all of these; a click adds or takes them out
+  function slidesMenu(addrs, anchor, what) {
+    const paint = () => {
+      const shows = slideShows();
+      const name = el("input", { type: "text", class: "mi-new", placeholder: "New slide show…", "aria-label": "Name a new slide show",
+        onkeydown: (e) => {
+          if (e.key === "Enter" && name.value.trim()) {
+            const s = newShow(name.value, addrs); closeMenu();
+            toast(`Added ${what || "it"} to “${s.title}”`, "Open it", () => openSlideShow(s.id));
+          }
+        } });
+      return [el("div", { class: "mi-head" }, addrs.length > 1 ? `Add ${addrs.length} artefacts to a slide show` : "Add to a slide show"),
+        ...shows.map((s) => menuItem(s.title, () => {
+          if (hasAll(s, addrs)) { removeFromShow(s.id, addrs); toast(`Taken out of “${s.title}”`); }
+          else { addToShow(s.id, addrs); toast(`Added ${what || "it"} to “${s.title}”`, "Open it", () => openSlideShow(s.id)); }
+          closeMenu();
+        }, { check: hasAll(s, addrs), hint: String(s.items.length) })),
+        el("div", { class: "mi-newrow" }, ico("plus", 14), name)];
+    };
+    popMenu(anchor, ...paint());
+  }
+  let openSlideShow = (id) => { location.href = viewerOf("") + `?view=slides&show=${encodeURIComponent(id)}`; };  // an index page sets its own
+  function slideBtn(addrs, what, cls = "slbtn") {
+    if (SHARED) return null;
+    return el("button", { type: "button", class: `${cls} smenu-open`, title: "Add to a slide show", "aria-label": `Add ${what || "it"} to a slide show`,
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); slidesMenu(typeof addrs === "function" ? addrs() : addrs, e.currentTarget, what); } },
+      ico("presentation", 14));
+  }
+
+  // Presenting: full screen (else the whole window), the live page of each playable slide, two frames taking turns
+  // so a step never flashes. → Space PageDown Enter next; ← PageUp Backspace back; Home End; a number then Enter;
+  // B black; F full screen; Esc leaves. The keys work inside a slide's own page too (same site).
+  function presentSlides(recs, start, title, onSlide) {
+    const list = recs.map((r, i) => ({ r, i })).filter((x) => playable(x.r));
+    const skipped = recs.length - list.length;
+    if (!list.length) { toast("Nothing to present: no slide here is published."); return; }
+    let k = Math.max(0, list.findIndex((x) => x.i >= start)), typed = "", idleT = 0, fs = false;
+    const frames = [0, 1].map(() => el("iframe", { class: "pframe", title: "slide", hidden: "" }));
+    const black = el("div", { class: "pblack", hidden: "" });
+    const posEl = el("span", { class: "ppos" });
+    const ov = el("div", { class: "present", role: "dialog", "aria-modal": "true", "aria-label": `Slide show: ${title}`, tabindex: "-1" },
+      ...frames, black,
+      el("div", { class: "pbar" },
+        el("button", { type: "button", class: "nav", title: "Previous (←)", "aria-label": "Previous", onclick: () => go(k - 1) }, ico("chevron-left", 20)),
+        posEl,
+        el("button", { type: "button", class: "nav", title: "Next (→)", "aria-label": "Next", onclick: () => go(k + 1) }, ico("chevron-right", 20)),
+        skipped ? el("span", { class: "pskip" }, `${skipped} skipped (not published, or not found)`) : null,
+        el("button", { type: "button", class: "nav", title: "Full screen (F)", "aria-label": "Full screen", onclick: () => toggleFull() }, ico("maximize-2", 17)),
+        el("button", { type: "button", class: "nav", title: "Leave (Esc)", "aria-label": "Leave the slide show", onclick: () => leave() }, ico("x", 18))));
+    let cur = 0;  // which frame shows
+    const src = (x) => slideUrl(x.r);
+    const wire = (f) => {  // the presenter's keys and swipes inside a same-site page
+      try {
+        const w = f.contentWindow; if (!w || w.__sdlcPresent) return;
+        w.__sdlcPresent = true;
+        w.addEventListener("keydown", onKey);
+        w.addEventListener("mousemove", wake);
+        swipe(w);
+      } catch { /* another site: the bar still works */ }
+    };
+    frames.forEach((f) => f.addEventListener("load", () => { themeFrame(f); wire(f); }));
+    function paint() {
+      const x = list[k], want = src(x);
+      const show = frames[cur].dataset.src === want ? cur : frames[1 - cur].dataset.src === want ? 1 - cur : -1;
+      const swap = (i) => { frames[i].hidden = false; frames[1 - i].hidden = true; cur = i; preload(); };
+      if (show >= 0) swap(show);
+      else {
+        const n = 1 - cur, f = frames[n];
+        f.dataset.src = want; f.src = want;
+        let done = false;
+        const ready = () => { if (!done) { done = true; swap(n); } };
+        f.addEventListener("load", ready, { once: true });
+        setTimeout(ready, 1500);
+      }
+      posEl.textContent = `${k + 1} / ${list.length}`;
+      if (onSlide) onSlide(x.i);
+      try { const u = new URL(location.href); u.searchParams.set("slide", String(x.i + 1)); u.searchParams.delete("present"); history.replaceState(history.state, "", u); } catch { /* file: pages */ }
+    }
+    function preload() {  // the next slide, into the frame not showing
+      const nx = list[k + 1]; if (!nx) return;
+      const f = frames[1 - cur], want = src(nx);
+      if (f.dataset.src !== want) { f.dataset.src = want; f.src = want; }
+    }
+    function go(n) { if (n < 0 || n >= list.length) return; k = n; black.hidden = true; paint(); }
+    function wake() {
+      ov.classList.remove("idle"); clearTimeout(idleT);
+      idleT = setTimeout(() => ov.classList.add("idle"), 2500);
+    }
+    function onKey(e) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target && e.target.tagName;
+      if (/INPUT|TEXTAREA|SELECT/.test(t || "") || (e.target && e.target.isContentEditable)) return;
+      const key = e.key;
+      if (/^[0-9]$/.test(key)) { typed += key; e.preventDefault(); return; }
+      if (key === "Enter" && typed) { e.preventDefault(); go(Math.min(list.length, Number(typed)) - 1); typed = ""; return; }
+      typed = "";
+      if (["ArrowRight", "ArrowDown", " ", "PageDown", "Enter"].includes(key)) { e.preventDefault(); go(k + 1); }
+      else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(key)) { e.preventDefault(); go(k - 1); }
+      else if (key === "Home") { e.preventDefault(); go(0); }
+      else if (key === "End") { e.preventDefault(); go(list.length - 1); }
+      else if (key === "b" || key === "B" || key === ".") { e.preventDefault(); black.hidden = !black.hidden; }
+      else if (key === "f" || key === "F") { e.preventDefault(); toggleFull(); }
+      else if (key === "Escape") { e.preventDefault(); if (!fs) leave(); }
+      wake();
+    }
+    function swipe(target) {
+      let x0 = null, y0 = 0;
+      target.addEventListener("touchstart", (e) => { if (e.touches.length === 1) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; } }, { passive: true });
+      target.addEventListener("touchend", (e) => {
+        if (x0 === null) return;
+        const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null;
+        if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(dy)) go(k + (dx < 0 ? 1 : -1));
+        wake();
+      }, { passive: true });
+    }
+    const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
+    function toggleFull() {
+      if (fsEl()) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+      const req = ov.requestFullscreen || ov.webkitRequestFullscreen;
+      if (req) { try { const p = req.call(ov); if (p && p.catch) p.catch(() => {}); } catch { /* not allowed: the window it is */ } }
+    }
+    const onFs = () => { if (fsEl() === ov) fs = true; else if (fs) leave(); };
+    function leave() {
+      document.removeEventListener("keydown", onKey, true);
+      document.removeEventListener("fullscreenchange", onFs); document.removeEventListener("webkitfullscreenchange", onFs);
+      if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch { /* gone */ } }
+      ov.remove(); document.body.classList.remove("presenting");
+      clearTimeout(idleT);
+    }
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
+    ov.addEventListener("mousemove", wake);
+    swipe(ov);
+    document.body.append(ov); document.body.classList.add("presenting");
+    toggleFull();
+    ov.focus();
+    paint(); wake();
+  }
 
   fetch(app.dataset.index || "index.json", { cache: "no-store" })
     .then((r) => { if (!r.ok) throw new Error(`index.json: ${r.status}`); return r.json(); })

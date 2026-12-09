@@ -154,7 +154,7 @@ thumbnail and when it was made.
 
 Every folder of the site has the same viewer, laid out like VS Code (in its Light+ and Dark+ themes):
 a **side bar** with starred artefacts, a **folder tree** and the tags, under a head that is always shown:
-the side-bar button (shows and hides the side bar, or ⌘\), the name and the search (⌘F or `/`); the views as tabs (⌘1–⌘6; hold ⌘ to see the keys on the page), and a status bar. Drag the side bar's edge to make it wider or narrower (double-click to reset). Choosing a folder narrows every view to what's in it; on a phone the
+the side-bar button (shows and hides the side bar, or ⌘\), the name and the search (⌘F or `/`); the views as tabs (⌘1–⌘7; hold ⌘ to see the keys on the page), and a status bar. Drag the side bar's edge to make it wider or narrower (double-click to reset). Choosing a folder narrows every view to what's in it; on a phone the
 side bar slides over the page. The file icon in the Folders header lists the artefacts in the tree too,
 as files with their type's icon. Clicking one selects it in the view you're in; hover its row for ↗ (its own
 page) and a button that copies its link.
@@ -198,6 +198,16 @@ page) and a button that copies its link.
   (each folder a heading over its rows), None, Tag (a heading per tag) or Day (the day each was created, newest first).
 - **Carousel**: one artefact at a time, live and filling the window: its title and description above,
   previous / next and a strip of the rest below.
+- **Slides** (⌘7): collect artefacts into a slide show and present it, laid out as Google Slides: the numbered
+  slides down the left, the current one large in the middle (the live page at 16:9, 4:3 or filling the space, or its
+  picture), a toolbar above and tools down the right. Add slides with the ▭ button on any card, row, Quick Look, a
+  folder in the side bar (the whole folder) or an artefact's own page, or with **Add** in the view. Drag to reorder
+  (⌘↑/⌘↓ too), Delete to remove, ⌘Z to undo. Your slide shows are listed in the side bar, and kept on the site for
+  every device you sign in on (in a local preview, in the browser).
+
+**Presenting.** **Slideshow** goes full screen from the current slide (▾ for from the beginning, or in a new
+window). → or Space for the next slide, ← back, a number then Enter to jump, B for a black screen, Esc to leave;
+swipe on a phone or tablet. Slides that aren't published are skipped.
 
 An artefact's own page has its preview, files and every version kept, with **Back** to the index you
 came from and the same status bar.

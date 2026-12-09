@@ -392,7 +392,7 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
 - Each viewer page lists **everything below it, nested by the repo's folders** (where each artefact's files
   live now), with search over the whole subtree. It looks and works like VS Code (its Light+ and Dark+
   themes): a title bar, a side bar, a breadcrumb bar over the view, and a status bar. The title bar, always shown:
-  the side-bar button (shows and hides the side bar) and the name over the side bar; the views (Home, Feed, Cards, List, Carousel, Timeline)
+  the side-bar button (shows and hides the side bar) and the name over the side bar; the views (Home, Feed, Cards, List, Carousel, Timeline, Slides)
   as tabs from the content's left edge (icons only below 1280px; a second row on a phone); the search, wide, in the
   space to their right. Icons are Lucide's (ISC licence), inlined in `app.js` (`LUCIDE`, `ico()`): add any new one
   there rather than a text glyph. Focusing the
@@ -401,10 +401,10 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   the query, as Gmail does. The query syntax: a word matches anywhere (details or content); `name:`, `tag:` (or
   `#x`), `folder:` (`in:`), `kind:` (`type:`), `text:` (content only), `desc:`, `file:`, `feature:`, `commit:`,
   `is:starred|unpublished|published`, `after:`/`before:` (created, `YYYY-MM-DD`) search one field; `"two words"`
-  is a phrase; `-word` leaves out what matches. Keys: ⌘1–⌘6 (Ctrl elsewhere) the views, ⌘F or `/` the
+  is a phrase; `-word` leaves out what matches. Keys: ⌘1–⌘7 (Ctrl elsewhere) the views, ⌘F or `/` the
   search, ⌘\ the side bar; holding ⌘ for 300 ms shows each key on its control. Drag the side bar's right edge to
   resize it (remembered; double-click resets).
-  The views are **Home**, **Feed**, Cards, List, Carousel and **Timeline**; Home is the default.
+  The views are **Home**, **Feed**, Cards, List, Carousel, **Timeline** and **Slides**; Home is the default.
   - **Feed** (⌘2) is what happened, newest first, by day: every publish, republish, rollback, move, tag change,
     description, unpublish, delete and restore. Each command writes its event to `feed.json` beside its project's
     index (the newest 500; a project's first event brings the history its records hold; `SCRIPT feed --rebuild`
@@ -477,7 +477,30 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     link into it), with no folder column. Its **Group by** (Folder, None, Tag: a heading per tag, an artefact
     under each of its tags, Untagged last; or Day: the day each was created, newest first) is its own setting, remembered. Dates are one line each, the full date in their tooltip.
   - The Carousel's title, description and date sit above its live page, which fills the height left; the
-    previous / next controls and the strip of thumbnails sit below it. The timeline is the default view. The view you choose is remembered per browser, and a link can pick one: `…/_/?view=timeline&dir=v`.
+    previous / next controls and the strip of thumbnails sit below it.
+  - **Slides** (⌘7) collects artefacts into **slide shows** and presents them, laid out as Google Slides: the
+    show's name (click to rename), how it's kept and **Slideshow ▾** above; a toolbar (Add, undo, redo, zoom, the
+    shape 16:9 / 4:3 / Page, Live / Picture); the numbered slides down the left (their width on the size slider;
+    a grid button shows them all; both fold away, remembered); the current slide large in the middle, the live
+    page laid out at 1280×720 (or 1280×960) and scaled to fit, or its thumbnail with **Picture**; tools down the
+    right (Add, its page, open, Quick Look, star, remove). Without a show chosen it lists them, with a card to make
+    one; the side bar has a **Slide shows** section. Search and the folder don't narrow it.
+    - **Adding**: the ▭ button on a card, a List row, Quick Look, the Carousel, a tree row, a tree folder (the
+      whole folder, in tree order) and an artefact's own page opens "Add to a slide show" (ticked where it's in
+      one; click again to take it out; type a name for a new one). **Add** in the view picks from everything on
+      the page with the search box's syntax, and puts them after the current slide.
+    - **Editing**: drag a slide (a long press on a phone) to move it; ↑/↓ choose, ⌘↑/⌘↓ move, ⌘⇧↑/⌘⇧↓ to the start
+      or end, Delete removes (with Undo), ⌘Z / ⌘⇧Z undo and redo. A slide whose artefact is unpublished shows its
+      picture, dimmed; one no longer on the site says so, with "Remove the missing slides".
+    - **Presenting**: Slideshow (⌘↵ from this slide, ⌘⇧↵ from the start, or ▾ In a new window) goes full screen
+      (the whole window where it can't, as on an iPhone), each slide its live page. → Space PageDown Enter next,
+      ← PageUp Backspace back, Home/End, a number then Enter, B black, F full screen, Esc leaves; the keys work
+      inside a slide's page too, and on a touch screen a swipe moves. Unpublished and missing slides are skipped.
+      `?view=slides&show=<id>&slide=N` opens a show on a slide; `&present` adds a "Start slide show" button.
+    - **Where they're kept**: in the browser, and, for the owner where the Worker has `/_owner/collections`
+      (owner-only, like the Shares panel), once for the whole site in `_owner/collections.json` (never served as a
+      file), merged on load, when the tab comes back and after each change, the later change winning per show. The
+      status bar (▭ n) and the view say which. A local preview keeps them in the browser only. Not under a share. The timeline is the default view. The view you choose is remembered per browser, and a link can pick one: `…/_/?view=timeline&dir=v`.
 - **An artefact's own page** keeps its one-column layout (title, description, the live preview, files,
   versions, compare) in the same VS Code style: a top bar with **Back** (to the index page and view it was
   opened from; opened directly, to its folder's page) and the breadcrumbs, and the status bar (its path,
