@@ -2,6 +2,26 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 016 Thumbnails in three sizes, light and dark — 2026-12-10
+
+- Every thumbnail is made in three sizes (small, medium and large, WebP), plus a dark copy for any page that looks
+  different in dark mode. The viewer shows the copy that matches its theme, swaps them all when the theme changes, and
+  loads the size each place draws (small first, then larger as the size slider goes up).
+- Dark copies follow the page as the viewer shows it: `prefers-color-scheme`, or the page's own `data-theme` switch.
+  A page that names a poster image can name one for dark mode too:
+  `<meta name="artefact:thumbnail" content="poster-dark.webp" media="(prefers-color-scheme: dark)">`.
+- `thumb fill ID|--all|--published [--versions] [--redo] [--dry-run]` makes missing thumbnails (or all of them again)
+  from the bucket, without new versions or Feed events. `--published` covers every project on the site, and the
+  Feed's events get the new thumbnails too. Reads and uploads to R2 retry, and one failed artefact doesn't stop a batch.
+- Pages whose animation never settles are shot after 3 s of real time instead of hanging.
+- Quick Look opens full height and wider, and can be moved and resized (remembered in the browser). It no longer
+  flashes white in dark mode.
+- An Inspector at the foot of each artefact's page: every field of its record, and each version's thumbnails in
+  each size and theme, with pixel size, bytes and when each was written (the Worker now sends `Last-Modified`).
+- The viewer's version (its build time, e.g. `2026.12.09-2105`) in the status bar; hovering it shows the build,
+  commit, content hash and when it reached the site, with **Check for updates**.
+- Still to come (016.B1): thumbnails captured from the artefact's own page, a chosen cover, and `thumb add|list|cover|remove`.
+
 ## 024 Web Push: banners with the viewer closed — 2026-12-09
 
 - The owner's devices get banners for new changes even with the viewer closed: each publish, move or delete queues them in the bucket, and the Worker sends them once a minute (several in one run make one summary). Clicking one opens that change in the Feed.

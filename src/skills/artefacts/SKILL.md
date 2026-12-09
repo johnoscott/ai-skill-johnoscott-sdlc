@@ -70,6 +70,22 @@ For everything else, run `SCRIPT --json setup status` first, every time. If `com
 is no `artefacts/artefacts.yaml`, do the setup below before anything else, then continue with what was asked.
 Setup is safe to repeat: every step checks first and only acts on what is missing.
 
+**What a site is made of**, so the user knows what they're agreeing to: an R2 bucket (the files, every version
+kept); a custom domain on it; a Worker on the hostname (it serves folders, checks every request's sign-in, and
+answers the viewer's own calls: stars, shares, push); the Worker's secrets (the signing key, and the Access
+settings when sign-in is on); optionally two or three Cloudflare Access applications (sign-in) and a once-a-minute
+schedule (push banners). The viewer's pages (`_viewer/`) arrive with the first publish. The user config,
+`~/.config/sdlc/artefacts.yaml`, records the target and what's been set up; it holds no secrets.
+
+**Before starting, check the user has** (say what's missing; don't install anything for them):
+- a Cloudflare account with **R2 turned on** (Dashboard → R2: once per account, card on file, free tier);
+- the domain they want **as a zone on that same account** (the hostname is a subdomain of it);
+- `wrangler` installed{%if claude%} (`npm i -g wrangler`){%endif%} and logged in to that account;
+- `uv` (the script brings its own Python packages; Python 3.10 or later);
+- for thumbnails and `check`'s page loads: a `chrome-headless-shell` (preferred) or Chrome; PDF thumbnails need
+  macOS (`qlmanage`); without them publishing still works, with icons for thumbnails;
+- for `sso`: **Zero Trust turned on** in the dashboard (once, Free plan: choose a team name).
+
 1. **A target** (once per user). If `setup status` shows no target, ask the user for the bucket name and
    hostname (suggest `artefacts` and `artefacts.<their domain>`) and the layout (default
    `{group}/{project}/{id}`), then:
@@ -80,43 +96,92 @@ Setup is safe to repeat: every step checks first and only acts on what is missin
    their own{%if claude%} (or `! SCRIPT serve &`){%endif%}, then open `http://localhost:8799/_/`.
    An R2 target can be added later and made the default; the local one stays for trials.
 2. **Each step in order**: `login`, `bucket`, `domain`, `index`, `access`, `retention`, `smoke`:
-   run `SCRIPT --json setup <step>`.
+   run `SCRIPT --json setup <step>`. These seven make `complete` true.
    - `"ok": true`: say so in one line and go on.
-   - A `would_run` command: it is **outward-facing** (it creates a bucket, attaches a domain, locks
-     versions, or writes a test object). Show the user the exact command and what it does, and **wait for
-     a yes**. Only then run `SCRIPT --json setup <step> --yes`.
+   - A `would_run` command: it is **outward-facing** (it creates a bucket, attaches a domain, deploys the
+     Worker, sets its secret, locks versions, or writes a test object). Show the user the exact command and what
+     it does, and **wait for a yes**. Only then run `SCRIPT --json setup <step> --yes`.
    - **login** fails: the user must run `wrangler login` themselves{%if claude%} (`! wrangler login`){%endif%}.
-     Stop until they have.
+     Stop until they have. With several Cloudflare accounts, wrangler asks which, or reads `CLOUDFLARE_ACCOUNT_ID`.
+   - **domain**: attaches the hostname to the bucket in the zone the hostname belongs to. A hostname under a
+     two-part suffix (`x.example.co.uk`) needs `--zone-id <the zone's id>` (Dashboard → the domain → Overview).
    - **index**: R2 serves objects, not folders, so a URL ending in `/` would 404. The step proposes a small
      Worker on the hostname that reads the bucket and serves `a/b/` from `a/b/index.html`, plus a tiny probe
-     page. Until `access` is done the Worker serves nothing but that probe.
-   - **access**: the Worker is the lock. The step makes a signing key (kept in the user's keychain), gives it
-     to the Worker as a secret, and checks that the domain refuses requests without a signed link. Nothing
-     is done in the Cloudflare dashboard. **Never call a target private while this step fails.** Then
-     run `SCRIPT signin`: it opens a sign-in link in the user's browser (it never prints it unless asked).
-   - **sso** (optional, recommended): sign in with **Cloudflare Access** instead of signed links, on any
-     device, with an emailed one-time code. `SCRIPT setup sso` says what it will do; with the user's yes,
-     `SCRIPT setup sso --yes` does it all. The user's only part is to authorise it:
-     - it opens Cloudflare's token page with two Access permissions already ticked, for this account;
+     page. Until `access` is done the Worker serves nothing but that probe. A new route can take up to a minute
+     to answer; the step waits. If the site is already behind a sign-in, the step can't see the probe: ask the
+     user to open it in their browser, then run `setup index --confirmed`.
+   - **access**: the Worker is the lock. The step makes a signing key (kept in the user's keychain, or a
+     0600 file off macOS), gives it to the Worker as a secret, turns off the bucket's public r2.dev address, and
+     checks that the domain refuses requests without a signed link. Nothing is done in the Cloudflare dashboard.
+     **Never call a target private while this step fails.** Then run `SCRIPT signin`: it opens a sign-in link in
+     the user's browser (it never prints it unless asked). **Running it again on a machine without the key makes
+     a new one and ends every link already given out**: on a second machine, see below first.
+   - **retention**: explain before asking that the lock keeps every version under `_v/` forever. Once
+     it's on, no version can be deleted or overwritten until the rule is removed in the dashboard (R2 → the
+     bucket → Settings → Object lock rules). Nothing ever expires, with or without it.
+   - **smoke**: writes a test object to the bucket, reads it back and deletes it, then checks again that the site
+     refuses a request without a sign-in.
+3. **Sign-in, sharing with people, banners** (optional; each needs the one before it; each says what it will
+   do first, and does it on the user's yes with `--yes`):
+   - **sso** (recommended): sign in with **Cloudflare Access** instead of signed links, on any device, with an
+     emailed one-time code. Zero Trust must be on first (see above). `SCRIPT setup sso` says what it will do;
+     with the user's yes, `SCRIPT setup sso --yes` does it all. The user's only part is to authorise it:
+     - it opens Cloudflare's token page with two Access permissions already ticked, for this account
+       (`--account <id or name>` with several);
      - the user clicks **Create token**, then **Copy**;
      - the script takes the token from the clipboard, checks it with Cloudflare, keeps it in the keychain,
-       and clears the clipboard. It never prints it.
+       and clears the clipboard. It never prints it. (Off macOS: put it in `SDLC_CF_API_TOKEN` instead.)
 
      The script then creates two Access applications. The first covers the site and allows the user's
      Cloudflare login email (`--email` to choose another); sign-ins last a month. The second covers
      `/_share` and is set to Bypass, so share links still work. It redeploys the Worker to accept Access's
      sign-in and checks that the site sends you to the sign-in. Run it again at any time: it updates the
-     applications rather than duplicating them.
+     applications rather than duplicating them. **It resets the site's allow-list to that one email**: emails
+     added in the dashboard since are dropped, so add them again after.
 
      The Worker verifies Access's token itself (RS256, the team's keys, this application's AUD, not
      expired), so nothing gets past it some other way. To do it by hand instead, use `setup sso --how`,
      then `--team` and `--aud`.
-   - **retention**: explain before asking that the lock keeps every version under `_v/` forever. Once
-     it's on, no version can be deleted or overwritten until the rule is removed in the dashboard.
-     Nothing ever expires, with or without it.
-3. **This repo** (once per repo): `SCRIPT init`. It names the project from the git remote, and the group
+   - **people** (needs sso): shares for named people (section 5). Adds a one-time-PIN login and an Access
+     application for `/_for`, and records the owner's email: from then on only that email gets the owner's
+     Shares panel and push. Each person who signs in uses one of Zero Trust's 50 free seats.
+   - **push** (needs sso): banners on the owner's devices with the viewer closed. Adds a once-a-minute schedule
+     to the Worker (every later Worker redeploy keeps it); the push keys are made on the site by itself. Then, on
+     each device, Settings (⚙) → Notification banners. iPhone and iPad need the site added to the Home Screen and
+     opened from there. `setup push --off` removes the schedule.
+
+   `setup status` shows `people` and `push` as true or false; `next` only ever points at the seven steps.
+4. **This repo** (once per repo): `SCRIPT init`. It names the project from the git remote, and the group
    from the remote's owner. Show both and ask before going on: the project name fixes every published
    address. Commit `artefacts/artefacts.yaml`.
+
+**A second machine** (the same site, another computer): don't run the setup steps there.
+1. Copy the target's whole block from the first machine's `~/.config/sdlc/artefacts.yaml` into the same file on
+   the new one (it has no secrets; its `sso` and `push` parts are what a Worker redeploy needs, so a redeploy from
+   a machine without them would turn the sign-in off). `setup status` then reads `complete`.
+2. `wrangler login` there, to the same account.
+3. With sso, that's all: the browser signs in as anywhere else. Without it (or for `signin --print` and link
+   shares from the command line), copy the signing key too: on macOS
+   `security find-generic-password -s sdlc-artefacts -a <target> -w` on the first machine, and on the second
+   `security add-generic-password -s sdlc-artefacts -a <target> -w '<key>'` (elsewhere, the 0600 file
+   `~/.config/sdlc/keys/artefacts-<target>.key`). Never `setup access` there: it would make a new key.
+
+**After updating the pack**, the site keeps the Worker and viewer it had until they're updated: `SCRIPT worker`
+(then `--yes`) and `SCRIPT viewer` (each on the owner's word: they change the live site). Any publish also
+brings the viewer up to date, never replacing a newer one.
+
+**When something stops working:**
+- `wrangler` says not authenticated, or an R2 call fails with an auth error: the login expired. The user runs
+  `wrangler login` again. (`setup status` reports when each step last passed; it doesn't re-check.)
+- The site answers 404 for everything, or `setup smoke` fails after a change: `SCRIPT worker` (then `--yes`)
+  redeploys the Worker with this target's route, bucket and sign-in settings.
+- `access` or `smoke` fails with "Cloudflare error 1010": the zone's bot protection refused the check, so it
+  couldn't tell whether the site is private, and counts it as open. Check the zone's Security settings (Browser
+  Integrity Check, Bot Fight Mode) and run the step again; never call the site private until it passes.
+- A token step says a permission is missing: make the token again from the page the step opens (the
+  permissions are ticked there).
+- Everything is signed out at once: the signing key changed (`setup access` ran on a machine without it).
+  Every link given out has ended; sign in again, and re-send shares with `shares relink`.
 
 ## 1. Create
 
@@ -596,14 +661,17 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     on localhost).
   - Give the user the link and the expiry; make shares only when asked. Never edit `_shares/` by hand.
 - Rotating the key (delete it from the keychain, `setup access --yes`) ends every link at once, the owner's
-  and every share's.
+  and every share's. Do it only on purpose; on a second machine, copy the key instead (section 0).
+- To let someone else in for good with sso, add their email to the site's Access application in the dashboard
+  (Zero Trust → Access → Applications). A later `setup sso --yes` resets that list to the owner: add them again.
 
 ## Rules
 
 - **Never publish what isn't committed**, and never put a secret, token or key in an artefact,
   `artefacts.yaml` or the user config (`~/.config/sdlc/artefacts.yaml`).
 - **Outward-facing setup actions need the user's yes every time**: creating a bucket, attaching a
-  domain, adding a lock, and the smoke test.
+  domain, deploying or redeploying the Worker and setting its secrets (`index`, `access`, `worker`), adding a
+  lock, the smoke test, and `sso`, `people` and `push` (Access applications, sign-in methods, the schedule).
 - A published URL needs a sign-in (Cloudflare Access) or a signed link. Don't describe it as public,
   never print a `signin` link, and make shares only when asked.
 - **Publish only self-contained artefacts.** When `check` or the dry run reports errors, fix the page,

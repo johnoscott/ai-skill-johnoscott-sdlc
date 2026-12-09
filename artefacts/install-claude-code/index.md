@@ -23,8 +23,12 @@ Don't install the plain `-v claude` build as well: every skill would show up twi
 ## Notes
 
 - **No sign-in for the clone.** The repo is public.
-- **Publishing artefacts** from that machine needs its own setup: sign in with `/sdlc:artefacts signin`, and
-  supply the Cloudflare target details. The prompt doesn't cover that.
+- **Publishing artefacts** to a site you already have: don't run its setup again on the new machine. Copy the
+  site's block from `~/.config/sdlc/artefacts.yaml` on your first machine into the same file on the new one (it
+  holds no secrets), then run `wrangler login` there. With Cloudflare Access sign-in (`setup sso`), that's all.
+  Without it, copy the signing key from your keychain as well: running `setup access` on a machine without the key
+  makes a new one and ends every link already given out. The artefacts skill's setup section has the commands.
+  A brand-new site is the skill's onboarding: `/sdlc:artefacts setup`.
 - **Updating.** Run `git pull` in the clone, then step 4 again. A re-install updates the files you haven't
   edited and leaves the ones you have edited alone (`--force` overwrites them).
 - **Removing.** `uv run sdlc uninstall -v claude-plugin --scope user`.

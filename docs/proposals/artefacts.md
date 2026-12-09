@@ -1,6 +1,8 @@
 # Proposal: `artefacts` — publish from git, to your own storage
 
-**Status:** proposal, 2026-12-04. Nothing is built yet.
+**Status:** proposal, 2026-12-04; built since, and the build differs in places (no R2 API token or AWS tools step;
+Cloudflare Access sign-in is the optional `setup sso`; no `sdlc doctor` checks). For how a site is set up today,
+read section 0 of `src/skills/artefacts/SKILL.md` and the user guide; this page is kept as the record of the design.
 
 ## The problem
 

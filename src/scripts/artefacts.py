@@ -11,7 +11,8 @@ a static viewer at ``<node>/_/`` on every level of the layout.
 
     artefacts.py setup status [--json]           what is configured and verified, and the next step
     artefacts.py setup target --name N --backend cloudflare-r2 --bucket B --host H [--layout L]
-    artefacts.py setup bucket|domain|access|retention|smoke [--yes]
+    artefacts.py setup login|bucket|domain|index|access|retention|smoke [--yes]   the seven steps, in that order
+    artefacts.py setup sso|people|push [--yes]     optional, each after the one before: sign-in, people shares, banners
     artefacts.py init [--project P] [--group G]  this repo: artefacts/ and artefacts.yaml
     artefacts.py new ID [--feature NNN] [--kind md|html|pdf | --template NAME] [--title T]
     artefacts.py templates                       the page templates (page, slides, mockup-lofi, mockup-hifi)

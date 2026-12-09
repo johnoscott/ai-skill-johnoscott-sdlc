@@ -123,7 +123,8 @@ The ledger skills carry `ledger.py` (`src/scripts/`, bundled by the `scripts:` f
 below). Two more carry their own scripts and may be picked up from what the user asks:
 
 - **`artefacts`** publishes committed pages, documents and PDFs to the user's own bucket, every
-  version kept, private behind signed links (`docs/proposals/artefacts.md`). `artefacts.py` also:
+  version kept, private behind a sign-in (Cloudflare Access, or signed links), with shares for people without an
+  account; setting up a site is the skill's section 0 (`src/skills/artefacts/SKILL.md`). `artefacts.py` also:
   - **`adopt`** registers pages where they already live in feature folders, following archive moves
     and renumbers without changing their address. A folder of pages, or a folder named outright (a
     study with its rounds), is one artefact.

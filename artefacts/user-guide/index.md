@@ -31,7 +31,7 @@ progress. It's on by default for one repo and off for every-project installs.
 
 ## 2. Install
 
-You need `uv` and Python 3.9 or later.
+You need `uv` and Python 3.10 or later.
 
 ```bash
 uv sync --extra dev
@@ -72,10 +72,38 @@ Cloudflare R2 behind your own domain. Every version is kept, and the site is pri
 
 ### Set up once
 
-Run the skill and follow its onboarding. It creates the bucket, the Worker that serves it and the
-domain. For sign-in it uses Cloudflare Access: you authorise one token, and it sets up the rest.
-Sign-in is a one-time code by email, and lasts a month. Share links still work for people without
-an account.
+**What you need first:**
+- a Cloudflare account with R2 turned on (once, in the dashboard);
+- your domain as a zone on that account (the site is a subdomain of it, such as `artefacts.example.com`);
+- `wrangler`, logged in (`wrangler login`);
+- for thumbnails, a headless Chrome (`chrome-headless-shell`) or Chrome;
+- for sign-in with a code by email, Zero Trust turned on in the dashboard (once, Free plan).
+
+**Then run the skill and follow its onboarding.** `setup status` says what's done and what's next, and each step
+says what it will do in your Cloudflare account before it does it:
+
+| Step | What it makes |
+|---|---|
+| `target` | The site's name, bucket and hostname, in `~/.config/sdlc/artefacts.yaml` (no secrets). |
+| `login` | Checks `wrangler` is logged in. |
+| `bucket` | The R2 bucket. |
+| `domain` | The hostname, attached to the bucket. |
+| `index` | The Worker on the hostname, which serves folders and checks every request's sign-in. |
+| `access` | The signing key (in your keychain, and the Worker's secret); the bucket's public address turned off. |
+| `retention` | A lock that keeps every version for good. |
+| `smoke` | A test write and read, and a check that the site refuses anyone not signed in. |
+| `sso` *(optional, recommended)* | Sign-in with Cloudflare Access: a one-time code by email, on any device, for a month. You authorise one token; it sets up the rest. Share links still work for people without an account. |
+| `people` *(optional, needs sso)* | Shares for named people, who sign in with a code to their email. |
+| `push` *(optional, needs sso)* | Banners on your devices with the viewer closed; then turn on Notification banners in each device's Settings. |
+
+The viewer appears with your first publish.
+
+**Another computer.** Don't run the steps again there: copy the site's block from `~/.config/sdlc/artefacts.yaml`,
+and `wrangler login`. With `sso` that's all. Without it, copy the signing key from your keychain too: running
+`setup access` on a machine without the key makes a new one and ends every link already given out.
+
+**After updating the pack**, `artefacts.py worker --yes` and `artefacts.py viewer` bring the live site's Worker and
+viewer up to date (any publish updates the viewer too).
 
 Then, once per repo: `artefacts.py init` names the project (from the git remote) and its group (the
 remote's owner). Every published address is `<group>/<project>/<id>`, so check the names first.
@@ -100,7 +128,7 @@ in the child, under its own project name.
 | `tag <id> <tag>…` | Tags show in the viewer and filter it (`#tag`). |
 | `describe <id> "text"` | A description: commentary shown with the artefact and searchable. |
 | `created <id> <date>` | Sets when it was created: where the timeline places it. |
-| `share <id>` | A signed, expiring link for someone without an account. |
+| `share <id>` / `share --path <folder>` | A link that expires, for someone without an account; `--to <email>` shares with named people instead, who sign in with a code. `shares` lists, extends, narrows and revokes them, and shows who opened each. |
 | `search "<words>" [--published]` | Finds artefacts by what they say: this repo's, or everything published. Takes the viewer's syntax (`name:`, `tag:`, `kind:pdf`, `after:2026-01-31`, `"a phrase"`, `-word`…). |
 
 A content change makes a new version. A change of tags, description, place or date updates the
@@ -117,7 +145,10 @@ Thumbnails are taken from `index.html?thumbnail`, with reduced motion, in three 
 the small one first and the large one where it draws them big. A page with a dark look (as house-style pages
 have) gets a dark thumbnail too, which the viewer shows in dark mode. A page shows the
 state to remember it by there: an animation at its end, a slideshow on its first slide, controls
-hidden. A page can name an image instead with `<meta name="artefact:thumbnail" content="poster.png">`.
+hidden. A page can name an image instead with `<meta name="artefact:thumbnail" content="poster.png">`, and a
+second one for dark mode with the same tag plus `media="(prefers-color-scheme: dark)"`. `thumb fill` makes
+thumbnails that are missing (`--redo` makes them all again), and each artefact's page has an Inspector showing every
+thumbnail and when it was made.
 
 ### The viewer
 
