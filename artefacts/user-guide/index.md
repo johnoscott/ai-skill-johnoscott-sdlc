@@ -80,6 +80,10 @@ an account.
 Then, once per repo: `artefacts.py init` names the project (from the git remote) and its group (the
 remote's owner). Every published address is `<group>/<project>/<id>`, so check the names first.
 
+In a workspace the artefacts live at the workspace's root. A child repo can keep its own instead: put
+`artefacts: {ledger: here}` in the child's `sdlc.yaml` and run `init` there. It then publishes what's committed
+in the child, under its own project name.
+
 ### Make and publish
 
 | Command | What it does |
@@ -87,14 +91,17 @@ remote's owner). Every published address is `<group>/<project>/<id>`, so check t
 | `new <id> [--kind md\|html\|pdf]` | Starts an artefact in `artefacts/<id>/`. |
 | `new <id> --template <name>` | Starts from a template: `page`, `slides`, `mockup-lofi` or `mockup-hifi`, in the project's house style. |
 | `restyle <id>` | Takes the project's current house style (`artefacts/house.css`) into a template artefact. |
-| `adopt <path…>` | Publishes pages where they already live in feature folders, following later moves. |
+| `adopt <path…>` | Registers committed files where they already are: a page, Markdown, a PDF or a folder, anywhere in the repo (and pages in feature folders). Later moves (`git mv`) are followed. |
 | `check [<id>]` | Tests that a page is self-contained, including what its scripts fetch. |
 | `vendor <page>` | Copies what a page loads from outside it into the page, pinned. |
-| `publish <id>` / `publish --changed [--dry-run]` | Publishes. Only committed content is ever published. |
+| `publish <id>` / `publish --changed [--dry-run]` | Publishes. Only committed content is ever published. `--changed` leaves alone artefacts never published (`--include-new` adds them). |
+| `unpublish <id>` | Takes it off the site; it stays registered and every version is kept. |
+| `delete <id> [--dry-run]` / `restore <id>` | Takes it off the site and out of the registry, into the viewer's Deleted area (versions kept, files in git left alone); `restore` brings it back, ready to publish. |
 | `tag <id> <tag>…` | Tags show in the viewer and filter it (`#tag`). |
 | `describe <id> "text"` | A description: commentary shown with the artefact and searchable. |
 | `created <id> <date>` | Sets when it was created: where the timeline places it. |
 | `share <id>` | A signed, expiring link for someone without an account. |
+| `search "<words>" [--published]` | Finds artefacts by what they say: this repo's, or everything published. Takes the viewer's syntax (`name:`, `tag:`, `kind:pdf`, `after:2026-01-31`, `"a phrase"`, `-word`…). |
 
 A content change makes a new version. A change of tags, description, place or date updates the
 record without one.
@@ -113,15 +120,30 @@ hidden. A page can name an image instead with `<meta name="artefact:thumbnail" c
 ### The viewer
 
 Every folder of the site has the same viewer, laid out like VS Code (in its Light+ and Dark+ themes):
-an activity bar, a **side bar** with the search, starred artefacts, a **folder tree** and the tags, the
-views as tabs, and a status bar. Choosing a folder narrows every view to what's in it; on a phone the
+a **side bar** with starred artefacts, a **folder tree** and the tags, under a head that is always shown:
+the side-bar button (shows and hides the side bar, or ⌘\), the name and the search (⌘F or `/`); the views as tabs (⌘1–⌘6; hold ⌘ to see the keys on the page), and a status bar. Drag the side bar's edge to make it wider or narrower (double-click to reset). Choosing a folder narrows every view to what's in it; on a phone the
 side bar slides over the page. The file icon in the Folders header lists the artefacts in the tree too,
-as files with their type's icon.
+as files with their type's icon. Clicking one selects it in the view you're in; hover its row for ↗ (its own
+page) and a button that copies its link.
 
-- **Home** (the default): the latest change as a hero, a few figures, recent changes by day, and your
-  starred artefacts. Star (☆) anything to pin it there and in the side bar; stars are kept in your
-  browser.
-- A **size slider** sets the thumbnail size in Home, Thumbnails, List and the Carousel, each remembered.
+- **Home** (the default): the last ten changes as a hero that moves on by itself (thumbnails under it, a thin line timing the next
+  slide, a play / pause button, and hovering a thumbnail shows its slide), a few figures, recent changes by day, and your
+  starred artefacts. Star (☆) anything to pin it there and in the side bar. Signed in, your stars
+  follow you to every browser and device; on a local preview they stay in the browser.
+- **Feed** (⌘2): what happened, newest first, by day: each publish, rollback, move, tag change, description,
+  unpublish, delete and restore, with who did it ("Johno Scott via claude-code"). **List** gives three lines a
+  row (the title and what happened; the commit and its message; where it is); **Posts** shows one column of
+  cards with the thumbnail full width. The size slider sets each. Filter by Published, Changed or Removed, or
+  Starred only; the side bar's folder and the search narrow it too. A line marks what's new since your last
+  visit, and Quick Look on an event opens the version it made. `artefacts.py feed` shows the same from a terminal.
+- **Notifications**: while the viewer is open, anything published, moved or removed arrives within a minute as a
+  card in the top right, with its thumbnail, **Open** and **Show in Feed**. A publish's card goes by itself after a
+  few seconds; a removal's stays until you close it. The bell counts what you haven't seen in the Feed, and hides
+  or shows the cards.
+- **Deleted** artefacts stay where they were, struck through and dimmed. The side bar's **Deleted** section
+  lists them, with **All Deleted** to see only those, and an eye button that hides them everywhere else.
+  Search finds them with `is:deleted`.
+- A **size slider** sets the thumbnail size in Home, Feed, Cards, List and the Carousel, each remembered.
 
 - **Timeline** (the default). Artefacts placed in time over a calendar of months, weeks and days,
   opening on the last month with today near the right edge. The weeks around today are named (This
@@ -136,9 +158,11 @@ as files with their type's icon.
   - **Tracks** split it into swimlanes by tag, group, group / project or kind. The pills above filter
     them.
   - Card layouts (title below, title beside, pictures only) and a size slider trade detail for room.
-- **Thumbnails**: a grid of cards across the full width, in the repo's folders, newest first.
-- **List**: sortable columns (name, file, current version, created, published), each folder a heading
-  over its rows.
+- **Cards**: a grid of cards across the full width. **Details** shows the thumbnail only, with its name, or
+  with all its details; **Group by** Folder (the repo's folders, nested), None,
+  Tag or Day (the day each was created, newest first), and **Sort by** any of the List's columns (the two views share it); newest first to start with.
+- **List**: sortable columns (name, file, current version, created, published). **Group by** Folder
+  (each folder a heading over its rows), None, Tag (a heading per tag) or Day (the day each was created, newest first).
 - **Carousel**: one artefact at a time, live and filling the window: its title and description above,
   previous / next and a strip of the rest below.
 
@@ -149,13 +173,25 @@ Clicking a card opens a full-page **preview**, with ← → to step through time
 address and in the browser's history, so **Back** or **Esc** closes only the top one, and a link
 can open one.
 
-Search finds words anywhere, including descriptions; `#tag` filters by tag. The theme button
+Small thumbnails show a larger copy when you rest the mouse on them. Larger ones have a **Quick Look** button
+(the eye): the artefact live over most of the window, with the view still behind it. ← → step through the
+artefacts in the order the view shows them, and **Space** opens and closes it, as in Finder. Unlike the
+preview, which steps through time, Quick Look follows the list in front of you. On a touch screen the button
+is always shown and a tap opens it.
+
+The search sits in the middle of the title bar. It finds words anywhere, including descriptions and what the
+artefacts themselves say (pages, Markdown and PDFs), with a snippet showing where. Focus it to see your recent
+searches. Its ▾ opens **Search by**, a form for searching one field at a time, which writes the query for you;
+or type it, as in Gmail: `name:bob`, `tag:x` (or `#x`), `folder:`, `kind:pdf`, `text:` (content only), `desc:`,
+`file:`, `feature:14`, `commit:`, `is:starred`, `after:2026-01-31`, `before:`, `"two words"`, and `-word` to
+leave something out. In the side bar's Tags, a click
+chooses one tag, Shift-click adds more, and ✕ clears them. The theme button
 switches light and dark, and previews follow it.
 
 ### On a phone or tablet
 
 Pinch zooms the timeline, not the page; a swipe pans it, and a flick carries on. On narrow screens
-the settings fold behind ⚙ so the timeline gets the height.
+the settings fold behind the settings button so the timeline gets the height.
 
 The site is an installable app: in Chrome choose **Install app** (or **Add to Home screen**). It
 opens in its own window, with no browser tabs or address bar. Viewer updates arrive on the next

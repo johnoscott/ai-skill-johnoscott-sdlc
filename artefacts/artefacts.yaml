@@ -418,3 +418,85 @@ artefacts:
       puts every screen in one row.'
     tags:
     - template
+  agent-trial-019-artefacts:
+    title: 'Agent trial: the artefacts skill (019)'
+    source: artefacts/agent-trial-019-artefacts
+    kind: md
+    created: '2026-12-07T21:34:41Z'
+    tags:
+    - agent-trial
+    description: 'A fresh agent given 19 plain-word prompts about artefacts (create,
+      preview, update, search, roll back, remove): how it did, and what 019 fixed
+      in response.'
+  i21-feed-design:
+    title: '020 design: the Feed and notifications'
+    kind: html
+    unit: folder
+    feature: '020'
+    path: artefacts/feed-design
+    source: changes/020-i21-ARTEFACTS-FEED/artefacts/feed-design
+    issue: 21
+    tags:
+    - design
+    created: '2026-12-08T10:19:02+11:00'
+  test-022-sharing-live:
+    title: 'Test: sharing goes live (022, phases 0–1)'
+    source: artefacts/test-022-sharing-live
+    kind: md
+    created: '2026-12-08T04:24:22Z'
+    tags:
+    - test
+  test-023-banners-auto-refresh:
+    title: 'Test: macOS banners and auto-refresh (023)'
+    source: artefacts/test-023-banners-auto-refresh
+    kind: md
+    created: '2026-12-08T04:32:14Z'
+    tags:
+    - test
+  test-025-access-log:
+    title: 'Test: proof of access for shares (025, phase 2)'
+    source: artefacts/test-025-access-log
+    kind: md
+    created: '2026-12-08T09:54:08Z'
+    tags:
+    - test
+  test-025-shares-panel:
+    title: 'Test: the owner''s Shares panel (025, phase 3)'
+    source: artefacts/test-025-shares-panel
+    kind: md
+    created: '2026-12-08T10:07:59Z'
+    tags:
+    - test
+  test-025-people-shares:
+    title: 'Test: shares for named people (025, phase 4), locally'
+    source: artefacts/test-025-people-shares
+    kind: md
+    created: '2026-12-08T12:10:12Z'
+    tags:
+    - test
+  test-024-web-push:
+    title: 'Test: Web Push banners (024), built locally'
+    source: artefacts/test-024-web-push
+    kind: md
+    created: '2026-12-08T22:01:09Z'
+    tags:
+    - test
+  install-claude-code:
+    title: Install the SDLC pack for Claude Code
+    source: artefacts/install-claude-code
+    kind: md
+    created: '2026-12-09T04:32:47Z'
+    tags:
+    - docs
+    - install
+    description: 'A prompt to paste into Claude Code on another machine: it installs
+      the SDLC pack as the sdlc plugin.'
+  board:
+    title: SDLC skill pack
+    source: board/out/board.html
+    kind: html
+    created: '2026-12-05T05:11:50+11:00'
+    description: 'The work-tracks board for this repo: the pack, the artefacts site,
+      and sharing, each as a track of shipped and planned milestones.'
+    tags:
+    - board

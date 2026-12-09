@@ -130,7 +130,7 @@ def test_unpublish_removes_current_and_keeps_versions(env):
     node = json.loads((bucket / "acme/widget-app/_/index.json").read_text())
     assert node["children"]["gone"]["unpublished"] is True
     assert art.status(r)[0]["published"] == "unpublished"
-    assert art.publish(r, "gone")["action"] == "published"  # publishing again brings it back
+    assert art.publish(r, "gone")["action"] == "republished"  # back, as the version it was (019: no copy)
 
 
 def test_feature_artefacts_are_prefixed_and_symlinked_from_the_feature_dir(env):
@@ -178,7 +178,9 @@ def test_the_viewer_is_an_installable_web_app_without_cache_busting():
     assert {"192x192", "512x512"} <= {i["sizes"] for i in m["icons"]}
     assert any(i.get("purpose") == "maskable" for i in m["icons"])
     assert art.ctype("_viewer/manifest.webmanifest").startswith("application/manifest+json")
-    assert not list(art.VIEWER_SRC.glob("*sw*.js"))  # no service worker: updates show on the next load
+    # the only service worker is Web Push's (024), with no fetch handler: nothing cached, updates show on the next load
+    assert [p.name for p in art.VIEWER_SRC.glob("*sw*.js")] == ["sw.js"]
+    assert "\"fetch\"" not in (art.VIEWER_SRC / "sw.js").read_text() and "caches." not in (art.VIEWER_SRC / "sw.js").read_text()
 
 
 def test_pdf_and_single_html_sources(env):
@@ -286,16 +288,16 @@ def test_key_is_kept_outside_the_config(tmp_path, monkeypatch):
 @pytest.mark.skipif(not __import__("shutil").which("node"), reason="node not installed")
 def test_worker_serves_only_signed_requests(tmp_path):
     worker = SCRIPT.parent / "artefacts_worker" / "index.js"
-    mod = tmp_path / "w.mjs"
-    mod.write_text(worker.read_text())
+    mod = worker  # an ES module (artefacts_worker/package.json), imported in place with its siblings
     out = subprocess.run(["node", str(Path(__file__).parent / "worker_check.mjs"), str(mod), "K",
                           art.mint("K", "", 3600), art.mint("K", "g/p/x", 3600)],
                          capture_output=True, text=True, check=True).stdout
     r = json.loads(out)
     assert r["anon_root"] == 401 and r["anon_probe"] == 200 and r["nokey"] == 401
     assert r["auth_all"] == [302, "/"] and r["all_root"] == 200 and r["all_y"] == 200 and r["bad"] == 401
-    assert r["scoped_loc"] == "/g/p/x/" and r["scoped_x"] == 200 and r["scoped_version"] == 200
-    assert r["scoped_viewer"] == 200 and r["scoped_y"] == 401 and r["scoped_root"] == 401
+    # a scoped link (pre-022: unrecorded, unrevocable) is refused; shares replace it (tests/test_artefacts_shares.py)
+    assert r["scoped_loc"] is None and r["scoped_x"] == 401 and r["scoped_version"] == 401
+    assert r["scoped_viewer"] == 401 and r["scoped_y"] == 401 and r["scoped_root"] == 401
     assert r["redirect"] == 301 and r["missing"] == 404
 
 
@@ -327,10 +329,29 @@ def test_thumbnails_types_and_backfill(env, monkeypatch):
 
 
 @pytest.mark.skipif(not __import__("shutil").which("node"), reason="node not installed")
+def test_worker_keeps_stars_per_signed_in_person(tmp_path):
+    worker = SCRIPT.parent / "artefacts_worker" / "index.js"
+    mod = worker  # an ES module (artefacts_worker/package.json), imported in place with its siblings
+    out = subprocess.run(["node", str(Path(__file__).parent / "worker_prefs_check.mjs"), str(mod), "K",
+                          art.mint("K", "", 3600), art.mint("K", "g/p/x", 3600)],
+                         capture_output=True, text=True, check=True).stdout
+    r = json.loads(out)
+    assert r["anon"] == 401 and r["anon_put"] == 401
+    assert r["alice_empty"] == {"status": 200, "body": {"v": 1, "stars": {}}}
+    assert r["alice_put"]["body"]["stars"] == {"g/p/x": {"on": True, "at": 100}, "g/p/y": {"on": True, "at": 100}}
+    # the later change wins per star: an older star is ignored, a later unstar sticks
+    assert r["alice_get"]["body"]["stars"] == {"g/p/x": {"on": True, "at": 100}, "g/p/y": {"on": False, "at": 200}}
+    assert r["bob_get"]["body"]["stars"] == {}  # each person their own
+    assert r["owner_link"]["status"] == 200 and r["scoped_link"] == 401 and r["share"] in (401, 404)
+    assert r["cross_origin"] == 403 and r["not_json"] == 400 and r["too_big"] == 413 and r["delete"] == 405
+    assert len(r["keys"]) == 1 and r["raw_file"] == 404 and r["post_elsewhere"] == 405
+    assert not r["file_has_email"]
+
+
+@pytest.mark.skipif(not __import__("shutil").which("node"), reason="node not installed")
 def test_worker_accepts_cloudflare_access_and_share_links(tmp_path):
     worker = SCRIPT.parent / "artefacts_worker" / "index.js"
-    mod = tmp_path / "w.mjs"
-    mod.write_text(worker.read_text())
+    mod = worker  # an ES module (artefacts_worker/package.json), imported in place with its siblings
     out = subprocess.run(["node", str(Path(__file__).parent / "worker_access_check.mjs"), str(mod), "K",
                           art.mint("K", "g/p/x", 3600)], capture_output=True, text=True, check=True).stdout
     r = json.loads(out)
@@ -338,17 +359,16 @@ def test_worker_accepts_cloudflare_access_and_share_links(tmp_path):
     assert r["access_root"] == 200 and r["access_y"] == 200 and r["access_cookie"] == 200
     assert r["wrong_aud"] == 401 and r["expired"] == 401 and r["forged"] == 401 and r["wrong_iss"] == 401
     assert r["certs_fetched"] == 1  # cached
-    assert r["share_set"] == [302, "/_share/g/p/x/", True]
-    assert r["share_x"] == 200 and r["share_x_body"] == "x" and r["share_viewer"] == 200
+    # a v1 share link is refused since 022 (shares are records: tests/test_artefacts_shares.py)
+    assert r["share_set"][0] == 401
+    assert r["share_x"] == 401 and r["share_viewer"] == 401
     assert r["share_y"] == 401 and r["share_main"] == 401 and r["share_anon"] == 401 and r["share_bad"] == 401
 
 
-def test_share_links_go_through_share_path_behind_access(tmp_path, monkeypatch):
+def test_the_owners_link_goes_through_auth(tmp_path, monkeypatch):
     monkeypatch.setattr(art, "load_key", lambda name: "K")
     t = {"backend": "cloudflare-r2", "base_url": "https://a.example.com"}
-    assert "/_auth?t=" in art.signed_link("x", t, "g/p/x", "7d")["url"]
-    t["sso"] = {"team": "acme.cloudflareaccess.com", "aud": "a" * 64}
-    assert art.signed_link("x", t, "g/p/x", "7d")["url"].startswith("https://a.example.com/_share/g/p/x/?t=")
+    assert art.signed_link("x", t, "", "7d", "/")["url"].startswith("https://a.example.com/_auth?t=")
 
 
 def test_setup_sso_explains_then_validates(tmp_path, monkeypatch):
@@ -408,3 +428,20 @@ def test_api_token_is_taken_from_the_clipboard_and_kept(tmp_path, monkeypatch):
     assert copied and art.load_key("x-cfapi") == "A" * 40  # kept, and the clipboard cleared
     assert art.obtain_api_token("x", "acct") == "A" * 40  # next time: the stored one, no page
     assert len(opened) == 1
+
+
+def test_worker_command_says_what_it_would_deploy_and_needs_yes(tmp_path, monkeypatch):
+    cfg = tmp_path / "artefacts.yaml"
+    cfg.write_text("targets:\n  live:\n    backend: cloudflare-r2\n    bucket: arts\n    host: arts.example.com\n"
+                   "    sso: {team: t.cloudflareaccess.com, aud: abc}\n  local:\n    backend: dir\n    path: /tmp/x\n"
+                   "default: live\n")
+    monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(cfg))
+    calls = []
+    monkeypatch.setattr(art, "deploy_index_worker", lambda *a: calls.append(a))
+    out = art.worker()
+    assert out["action"] == "would-deploy" and out["route"] == "arts.example.com/*" and out["access"] and not calls
+    with pytest.raises(art.Fail, match="only a Cloudflare R2 target"):
+        art.worker("local")
+    monkeypatch.setattr(art, "wrangler_ok", lambda: (True, "ok"))
+    assert art.worker(yes=True)["action"] == "deployed"
+    assert calls == [("arts", "arts.example.com", "example.com", {"team": "t.cloudflareaccess.com", "aud": "abc"}, False)]  # no push (024)

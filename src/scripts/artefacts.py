@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["pyyaml>=6", "markdown-it-py>=3"]
+# dependencies = ["pyyaml>=6", "markdown-it-py>=3", "pypdf>=4"]
 # ///
 """artefacts — publish files under source control to storage you own, with every version kept.
 
@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import glob
 import hashlib
 import json
 import mimetypes
@@ -60,10 +61,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
+from html.parser import HTMLParser
 
 HERE = Path(__file__).resolve().parent
 VIEWER_SRC = HERE / "artefacts_viewer"
@@ -130,9 +133,24 @@ def git_root(start: Path) -> Path:
     return Path(out.stdout.strip())
 
 
+def own_ledger(top: Path) -> bool:
+    """A repo inside a workspace that keeps its own artefacts ledger: its sdlc.yaml says
+    `artefacts: {ledger: here}`. Its registry and publish log then live in its own artefacts/, and "committed"
+    means committed in its own git. Its feature ledger (changes/) is still the workspace's."""
+    try:
+        cfg = load_yaml(top / "sdlc.yaml")
+    except (Fail, OSError, yaml.YAMLError):
+        return False
+    a = cfg.get("artefacts")
+    return isinstance(a, dict) and a.get("ledger") == "here"
+
+
 def ledger_root(start: Path) -> Path:
-    """The workspace root when there is one above (it holds the ledger), else the git repo."""
+    """The workspace root when there is one above (it holds the ledger), else the git repo; a repo that keeps its
+    own artefacts ledger (`own_ledger`) is its own root, workspace or not."""
     top = git_root(start)
+    if own_ledger(top):
+        return top
     for d in [top, *top.parents]:
         if (d / "workspace.yaml").is_file():
             return d
@@ -223,6 +241,7 @@ class DirBackend:
     """A plain folder: for tests, and for previewing a publish locally."""
 
     def __init__(self, cfg: dict):
+        self.cfg = cfg
         self.root = Path(os.path.expanduser(cfg["path"]))
 
     def put(self, key: str, data: bytes, ctype: str) -> None:
@@ -239,11 +258,16 @@ class DirBackend:
         if p.is_file():
             p.unlink()
 
+    def list(self, prefix: str) -> list[str]:
+        base = self.root / prefix
+        return sorted(str(f.relative_to(self.root)) for f in base.rglob("*") if f.is_file()) if base.is_dir() else []
+
 
 class R2Backend:
     """Cloudflare R2 through the wrangler CLI and the user's own wrangler login."""
 
     def __init__(self, cfg: dict):
+        self.cfg = cfg
         self.bucket = cfg["bucket"]
 
     def _obj(self, key: str) -> str:
@@ -457,35 +481,202 @@ def update_parents(b, addr: str, summary: dict) -> None:
         write_node(b, path, node)
 
 
-def ensure_viewer(b) -> None:
-    files = {p.name: p.read_bytes() for p in sorted(VIEWER_SRC.glob("*")) if p.is_file()}
+# ----------------------------------------------------------------- the feed (020)
+# Every action that changes what the site shows adds one event to `feed.json` beside the index of the node that
+# holds the artefact (its project, in the default layout): newest first, the newest FEED_MAX kept. The viewer's
+# Feed view and its notifications read these files. Each repo writes only its own projects' files.
+FEED_MAX = 500
+PUBLISH_EVENTS = ("published", "republished", "rolled-back")
+
+
+def feed_key(addr: str) -> str:
+    return key(addr.rsplit("/", 1)[0] if "/" in addr else "", "_", "feed.json")
+
+
+_AUTHORS: dict[str, str] = {}
+
+
+def author_of(repo: "Repo | None", commit: str | None = None) -> str:
+    """Who made it: the commit's git author, else this repo's `git config user.name`."""
+    if repo is None:
+        return ""
+    k = commit or ""
+    if k not in _AUTHORS:
+        out = run("git", "-C", str(repo.root), "log", "-1", "--format=%an", commit, check=False).stdout.strip() if commit else ""
+        _AUTHORS[k] = out or run("git", "-C", str(repo.root), "config", "user.name", check=False).stdout.strip()
+    return _AUTHORS[k]
+
+
+def _event(meta: dict, addr: str, action: str, at: str, commit: str | None, by: str, author: str, **extra) -> dict:
+    vs = meta.get("versions") or []
+    n = next((i + 1 for i, v in enumerate(vs) if commit and v["commit"] == commit), None)
+    v = vs[n - 1] if n else {}
+    ev = {"at": at, "action": action, "address": addr, "id": addr.rsplit("/", 1)[-1], "title": meta.get("title"),
+          "kind": meta.get("artefact_kind"), "location": meta.get("location") or meta.get("source"), "commit": commit,
+          "version": n, "subject": v.get("subject"), "author": author, "by": by, "tags": meta.get("tags") or [],
+          "thumb": v.get("thumb") or meta.get("thumb"), **extra}
+    return {k: v for k, v in ev.items() if v not in (None, "", [])} | {"action": action, "at": at}
+
+
+def feed_history(b, parent: str, repo: "Repo | None" = None) -> list[dict]:
+    """A feed made from what the records below `parent` already hold: each version as published, each move,
+    a deletion or unpublishing. For a node with no feed yet, so the Feed starts with the history."""
+    node = read_json(b, node_key(parent)) or {}
+    out = []
+    for name, ch in (node.get("children") or {}).items():
+        if ch.get("kind") != "artefact":
+            continue
+        addr = key(parent, name) if parent else name
+        meta = read_json(b, node_key(addr))
+        if not meta:
+            continue
+        for v in meta.get("versions") or []:
+            out.append(_event(meta, addr, "published", v["at"], v["commit"], v.get("by") or "cli", author_of(repo, v["commit"])))
+        for m in meta.get("moves") or []:
+            out.append(_event(meta, addr, "moved", m["at"], m.get("commit"), "cli", author_of(repo, m.get("commit")),
+                              to=m.get("to"), **{"from": m.get("from")}))
+        last = (meta.get("versions") or [{}])[-1].get("commit")
+        if meta.get("deleted"):
+            out.append(_event(meta, addr, "deleted", meta["deleted"], last, "cli", author_of(repo)))
+        elif meta.get("unpublished") and meta.get("updated"):
+            out.append(_event(meta, addr, "unpublished", meta["updated"], last, "cli", author_of(repo)))
+    # the same second (a batch, or a test): the later version first, and a move or removal after its publish
+    rank = {"moved": 1, "unpublished": 2, "deleted": 2}
+    out.sort(key=lambda e: (e["at"], rank.get(e["action"], 0), e.get("version") or 0), reverse=True)
+    return out[:FEED_MAX]
+
+
+def feed_add(b, addr: str, ev: dict, repo: "Repo | None" = None) -> None:
+    k = feed_key(addr)
+    feed = read_json(b, k)
+    if not feed:  # the first event: start from the history the records hold (without this event, if it's there)
+        parent = addr.rsplit("/", 1)[0] if "/" in addr else ""
+        same = lambda e: (e["address"], e["action"], e.get("commit")) == (ev["address"], ev["action"], ev.get("commit"))  # noqa: E731
+        feed = {"v": 1, "events": [e for e in feed_history(b, parent, repo) if not same(e)]}
+    feed["events"] = sorted([ev, *feed["events"]], key=lambda e: e["at"], reverse=True)[:FEED_MAX]
+    feed["updated"] = ev["at"]
+    b.put(k, (json.dumps(feed, indent=1, sort_keys=True) + "\n").encode(), "application/json; charset=utf-8")
+
+
+def record_event(repo: "Repo", b, addr: str, action: str, commit: str | None = None, at: str | None = None,
+                 by: str = "", **extra) -> dict:
+    meta = read_json(b, node_key(addr)) or {}
+    ev = _event(meta, addr, action, at or now(), commit or meta.get("current"), by or os.environ.get("SDLC_AGENT", "cli"),
+                author_of(repo, commit if action in PUBLISH_EVENTS else None), **extra)
+    feed_add(b, addr, ev, repo)
+    push_queue(b, ev)
+    return ev
+
+
+# ----------------------------------------------------------------- Web Push (024)
+# The CLI never talks to a push service. Events a command records on a target with `push: true` are queued here, and
+# after the command one file per target goes to the bucket's outbox (_push/outbox/); the Worker's minute cron sends
+# them to the owner's devices. A failed write never fails the command: it's a note in the output.
+PUSH_OUTBOX, PUSH_MAX = "_push/outbox/", 200
+_PUSH: dict[str, tuple] = {}
+
+
+def push_queue(b, ev: dict) -> None:
+    cfg = getattr(b, "cfg", None) or {}
+    if cfg.get("push"):
+        _PUSH.setdefault(str(cfg.get("bucket") or cfg.get("path")), (b, []))[1].append(ev)
+
+
+def push_flush() -> str | None:
+    """Write what this command queued, one outbox file per target. Returns a note for the output, or None."""
+    notes = []
+    while _PUSH:
+        _, (b, evs) = _PUSH.popitem()
+        key = f"{PUSH_OUTBOX}{dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S%f')}-{secrets.token_hex(3)}.json"
+        try:
+            b.put(key, json.dumps({"v": 1, "at": now(), "events": evs[:PUSH_MAX]}).encode(), "application/json")
+            notes.append(f"{len(evs)} event{'s' if len(evs) != 1 else ''} queued for banners (sent within a minute)")
+        except Exception as exc:  # noqa: BLE001  (a push is never worth failing a publish)
+            notes.append(f"not queued for banners: {str(exc).strip().splitlines()[-1:] or exc}")
+    return "; ".join(notes) or None
+
+
+def viewer_files() -> dict[str, bytes]:
+    """The viewer's pages, as uploaded: its folder's files, without the build stamp (dotfiles)."""
+    return {p.name: p.read_bytes() for p in sorted(VIEWER_SRC.glob("*")) if p.is_file() and not p.name.startswith(".")}
+
+
+def viewer_stamp() -> str:
+    """When this copy of the viewer was last changed (ISO time), so a publish never puts an older viewer over a
+    newer one. An installed pack carries it in `.built.json` (written by the build); a source checkout asks git,
+    and a viewer with uncommitted changes counts as changed now. Empty when neither knows."""
+    built = VIEWER_SRC / ".built.json"
+    if built.is_file():
+        try:
+            return json.loads(built.read_text()).get("at") or ""
+        except ValueError:
+            return ""
+    dirty = run("git", "status", "--porcelain", "--", ".", cwd=VIEWER_SRC, check=False)
+    if dirty.returncode != 0:
+        return ""
+    if dirty.stdout.strip():
+        return now()
+    last = run("git", "log", "-1", "--format=%cI", "--", ".", cwd=VIEWER_SRC, check=False)
+    return iso_utc(last.stdout.strip()) if last.returncode == 0 and last.stdout.strip() else ""
+
+
+def iso_utc(t: str) -> str:
+    """An ISO time in UTC with a Z, so two stamps compare as strings."""
+    try:
+        return dt.datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return ""
+
+
+def viewer_newer_live(current: dict | None, stamp: str) -> bool:
+    """True when the target already has a viewer built later than this one: leave it alone."""
+    live = (current or {}).get("built") or ""
+    return bool(live) and (not stamp or live > stamp)
+
+
+def ensure_viewer(b, force: bool = False) -> str:
+    """Bring the target's viewer up to this pack's, unless the target's is newer. Says what it did."""
+    files = viewer_files()
     if not files:
-        return
-    version = tree_hash(files)
+        return "none"
+    version, stamp = tree_hash(files), viewer_stamp()
     current = read_json(b, "_viewer/version.json")
     if current and current.get("sha256") == version:
-        return
+        return "unchanged"
+    if not force and viewer_newer_live(current, stamp):
+        return "kept-newer"
     for name, data in files.items():
         b.put(key("_viewer", name), data, ctype(name))
-    b.put("_viewer/version.json", json.dumps({"sha256": version, "at": now()}).encode(), "application/json")
+    b.put("_viewer/version.json", json.dumps({"sha256": version, "built": stamp, "at": now()}).encode(), "application/json")
+    return "updated"
 
 
-def viewer(target: str | None = None, dry_run: bool = False) -> dict:
+def viewer(target: str | None = None, dry_run: bool = False, force: bool = False) -> dict:
     """Bring a target's viewer (the shared `_viewer/` pages every index uses) up to this pack's version,
-    without publishing anything else. Publishing does this too; this is for a viewer-only change."""
+    without publishing anything else. Publishing does this too; this is for a viewer-only change. A target
+    whose viewer was built later than this one is left alone (an older install must not undo a newer viewer)
+    unless `force`."""
     tname, tcfg = target_for(None, target)
-    files = {p.name: p.read_bytes() for p in sorted(VIEWER_SRC.glob("*")) if p.is_file()}
-    version = tree_hash(files)
+    files = viewer_files()
+    version, stamp = tree_hash(files), viewer_stamp()
     b = backend(tcfg)
-    current = (read_json(b, "_viewer/version.json") or {}).get("sha256")
-    out = {"target": tname, "files": sorted(files), "sha256": version, "was": current,
+    cur = read_json(b, "_viewer/version.json") or {}
+    current = cur.get("sha256")
+    out = {"target": tname, "files": sorted(files), "sha256": version, "built": stamp, "was": current,
+           "was_built": cur.get("built"),
            "url": (tcfg.get("base_url") or "").rstrip("/") + "/" if tcfg.get("base_url") else None}
     if current == version:
         return {**out, "action": "unchanged"}
+    if not force and viewer_newer_live(cur, stamp):
+        return {**out, "action": "kept-newer",
+                "note": "the target's viewer was built later than this one; --force replaces it anyway"}
     if dry_run:
         return {**out, "action": "would-update"}
-    ensure_viewer(b)
-    return {**out, "action": "updated"}
+    action = ensure_viewer(b, force)
+    after = (read_json(b, "_viewer/version.json") or {}).get("sha256")  # read it back: an upload can be lost
+    if after != version:
+        raise Fail(f"the viewer upload didn't stick: the target reports {after}, not {version}")
+    return {**out, "action": action}
 
 
 def put_tree(b, prefix: str, files: dict[str, bytes]) -> None:
@@ -754,7 +945,7 @@ def folder_index(title: str, files: dict[str, bytes]) -> bytes:
 def follow_renames(repo: "Repo", old: str) -> str | None:
     """Where git's history says `old` (a file or a folder) went, following every rename in order."""
     log = run("git", "-C", str(repo.root), "log", "-M", "--diff-filter=R", "--name-status", "--format=",
-              "--reverse", "--", "changes", check=False).stdout
+              "--reverse", "--", "changes" if old.startswith("changes/") else ".", check=False).stdout
     cur, moved = old, False
     for line in log.splitlines():
         parts = line.split("\t")
@@ -771,7 +962,12 @@ def follow_renames(repo: "Repo", old: str) -> str | None:
 def locate(repo: "Repo", aid: str, art: dict) -> str:
     """Where an artefact's files are now, as a repo path."""
     if "path" not in art:
-        return art.get("source", f"artefacts/{aid}")
+        src = art.get("source", f"artefacts/{aid}")
+        if not repo.committed(src):  # moved with git mv (and committed): follow it, so no one edits source: by hand
+            moved = follow_renames(repo, src)
+            if moved and repo.committed(moved):
+                return moved
+        return src
     src = art.get("source")
     if src and repo.committed(src):
         return src
@@ -846,6 +1042,7 @@ def adopt(repo: Repo, paths: list[str], from_index: str | None, all_features: bo
             by_page[loc] = loc
     wanted: list[str] = []
     unknown: list[str] = []
+    plain: list[str] = []
     asked = list(paths)
     if from_index:
         text = (repo.root / from_index).read_text(encoding="utf-8")
@@ -869,6 +1066,8 @@ def adopt(repo: Repo, paths: list[str], from_index: str | None, all_features: bo
             found[folder] = {"location": folder, "unit": "folder", "feature": f["token"], "issue": f["issue"],
                              "path": f["inner"]}
             wanted.append(folder)
+        elif p and (repo.committed(p) or p in repo.tracked_dirs()):
+            plain.append(p)  # anywhere else in the repo: a page, a Markdown file, a PDF, or a folder of them
         else:
             unknown.append(p)
     if all_features:
@@ -916,10 +1115,56 @@ def adopt(repo: Repo, paths: list[str], from_index: str | None, all_features: bo
         arts[aid] = entry
         known[loc] = aid
         added.append({"id": aid, "source": loc, "unit": u["unit"], "title": title})
+    sources = {a.get("source") for a in arts.values()}
+    for loc in dict.fromkeys(plain):
+        if loc in known or loc in sources or any(loc.startswith(fd + "/") for fd in folders):
+            continue
+        entry = plain_entry(repo, loc)
+        if not entry:
+            unknown.append(f"{loc} (not a page, Markdown or PDF, or a folder of them)")
+            continue
+        base = slug(Path(loc).stem if Path(loc).stem.lower() != "index" else Path(loc).parent.name)[:90].strip("-")
+        aid, n = base, 2
+        while aid in arts:
+            aid, n = f"{base}-{n}", n + 1
+        if tags:
+            entry["tags"] = norm_tags(tags)
+        arts[aid] = entry
+        sources.add(loc)
+        added.append({"id": aid, "source": loc, "kind": entry["kind"], "title": entry["title"]})
     if not dry_run and (added or moved):
         save_yaml(repo.config_path, cfg)
     return {"added": added, "moved": moved, "known": len(known) - len(added), "not_found": unknown,
             **({"dry_run": True} if dry_run else {})}
+
+
+def plain_entry(repo: "Repo", loc: str) -> dict | None:
+    """The registry entry for a committed file or folder outside the feature folders, registered where it is:
+    {title, source, kind, created}; None when it isn't a page, Markdown or PDF (or a folder holding them)."""
+    kinds = {".html": "html", ".htm": "html", ".md": "md", ".pdf": "pdf"}
+    if loc in repo.tracked_dirs():
+        inside = sorted(q for q in repo.tracked() if q.startswith(loc + "/"))
+        main = next((q for q in (f"{loc}/index.html", f"{loc}/index.md") if q in inside), None) or \
+            next((q for q in inside if Path(q).suffix.lower() in kinds), None)
+    else:
+        main = loc
+    kind = kinds.get(Path(main).suffix.lower()) if main else None
+    if not kind:
+        return None
+    data = (repo.root / main).read_bytes()
+    name = Path(loc).stem if Path(loc).stem.lower() != "index" else Path(loc).parent.name
+    if kind == "md":
+        m = re.search(r"^#\s+(.+)$", data.decode("utf-8", "replace"), re.M)
+        title = m.group(1).strip() if m else name
+    elif kind == "html":
+        title = page_title(data, name)
+    else:
+        title = re.sub(r"[-_]+", " ", name).strip().capitalize() or name
+    entry = {"title": title, "source": loc, "kind": kind}
+    when = first_commit_date(repo.root, loc)
+    if when:
+        entry["created"] = when
+    return entry
 
 
 # ----------------------------------------------------------------- tags
@@ -1908,9 +2153,31 @@ CHROME_PATHS = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
                 "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge")
 
 
+# Chrome's own headless build: no windows at all, so it never touches the window server the way the full app can,
+# even headless. Preferred wherever one is found; the newest wins.
+HEADLESS_SHELL_GLOBS = ("~/.cache/*/chrome-headless-shell/*/chrome-headless-shell-*/chrome-headless-shell",
+                        "~/.cache/puppeteer/chrome-headless-shell/*/chrome-headless-shell-*/chrome-headless-shell",
+                        "~/Library/Caches/ms-playwright/chromium_headless_shell-*/chrome-*/chrome-headless-shell",
+                        "~/.cache/ms-playwright/chromium_headless_shell-*/chrome-*/chrome-headless-shell")
+
+
+def _version_key(path: str) -> list:
+    return [int(n) for n in re.findall(r"\d+", path)]
+
+
+def find_headless_shell() -> str | None:
+    if shutil.which("chrome-headless-shell"):
+        return shutil.which("chrome-headless-shell")
+    found = [p for g in HEADLESS_SHELL_GLOBS for p in glob.glob(os.path.expanduser(g)) if os.access(p, os.X_OK)]
+    return max(found, key=_version_key) if found else None
+
+
 def find_chrome() -> str | None:
+    """The browser for page checks and thumbnails: SDLC_CHROME, else a chrome-headless-shell, else a Chrome app."""
     if os.environ.get("SDLC_CHROME"):
         return os.environ["SDLC_CHROME"]
+    if shell := find_headless_shell():
+        return shell
     for path in CHROME_PATHS:
         if Path(path).exists():
             return path
@@ -1989,6 +2256,113 @@ def thumb_key(addr: str, commit: str) -> str:
     return key(addr, "_", "thumbs", f"{commit}.png")
 
 
+# ----------------------------------------------------------------- what an artefact says (014: content search)
+
+TEXT_MAX = 512 * 1024  # characters of text kept per artefact
+
+
+def text_key(addr: str) -> str:
+    return key(addr, "_", "text.txt")
+
+
+class _Text(HTMLParser):
+    """An HTML page's visible text, and its images' alt text: not scripts, styles or templates."""
+    SKIP = {"script", "style", "noscript", "template", "head"}
+    BLOCK = {"p", "div", "li", "tr", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6", "br", "section", "article",
+             "header", "footer", "pre", "blockquote", "figcaption", "dt", "dd", "title"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out, self.skip, self.title = [], 0, []
+        self._in_title = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "title":
+            self._in_title = True
+        elif tag in self.SKIP:
+            self.skip += 1
+        elif tag == "img":
+            alt = dict(attrs).get("alt")
+            if alt and not self.skip:
+                self.out.append(f" {alt} ")
+        if tag in self.BLOCK:
+            self.out.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self._in_title = False
+        elif tag in self.SKIP and self.skip:
+            self.skip -= 1
+        if tag in self.BLOCK:
+            self.out.append("\n")
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title.append(data)
+        elif not self.skip:
+            self.out.append(data)
+
+
+def html_text(data: bytes) -> str:
+    p = _Text()
+    try:
+        p.feed(data.decode("utf-8", "replace"))
+        p.close()
+    except Exception:  # noqa: BLE001 — a page we can't parse simply has no text
+        return ""
+    return "".join(p.title).strip() + "\n" + "".join(p.out)
+
+
+def md_text(data: bytes) -> str:
+    t = data.decode("utf-8", "replace")
+    t = re.sub(r"```.*?\n", "\n", t)                      # fences (the code inside is kept)
+    t = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", t)        # images: their alt text
+    t = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", t)         # links: their words
+    t = re.sub(r"^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+", "", t, flags=re.M)
+    return re.sub(r"[*_`~]{1,3}", "", t)
+
+
+def pdf_text(data: bytes) -> str:
+    try:
+        from pypdf import PdfReader
+    except ImportError:  # not installed here: a PDF is found by its details only
+        return ""
+    try:
+        import io
+        return "\n".join((page.extract_text() or "") for page in PdfReader(io.BytesIO(data)).pages)
+    except Exception:  # noqa: BLE001 — a damaged or encrypted PDF has no text for us
+        return ""
+
+
+def text_of(files: dict[str, bytes]) -> str:
+    """What an artefact says, for search: its pages' visible text, its Markdown as written, its PDFs' text. A
+    page rendered from Markdown beside it (x.md and x.html) counts once."""
+    parts = []
+    names = sorted(files)
+    mds = {n.rsplit(".", 1)[0] for n in names if n.lower().endswith(".md")}
+    for n in names:
+        low = n.lower()
+        if low.endswith(".md"):
+            parts.append(md_text(files[n]))
+        elif low.endswith((".html", ".htm")) and n.rsplit(".", 1)[0] not in mds:
+            parts.append(html_text(files[n]))
+        elif low.endswith(".pdf"):
+            parts.append(pdf_text(files[n]))
+    text = re.sub(r"[ \t\r\f\v]+", " ", "\n".join(parts))
+    text = re.sub(r"\s*\n\s*", "\n", text).strip()
+    return text[:TEXT_MAX]
+
+
+def put_text(b, addr: str, files: dict[str, bytes]) -> str | None:
+    """Write an artefact's text beside it; its key, or None (and nothing kept) when it says nothing."""
+    text = text_of(files)
+    if not text:
+        b.delete(text_key(addr))
+        return None
+    b.put(text_key(addr), text.encode("utf-8"), "text/plain; charset=utf-8")
+    return text_key(addr)
+
+
 def address_of(repo: Repo, cfg: dict, art: dict, aid: str, tcfg: dict) -> str:
     """An artefact's address on a target: from fixed things only, never from where its files are now."""
     first = next((e for e in repo.log() if e.get("id") == aid and e.get("action") == "publish"), None)
@@ -2060,6 +2434,23 @@ def version_files(repo: Repo, aid: str, art: dict, src: Path, cfg: dict | None =
 
 
 def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = False, by: str = "") -> dict:
+    """Publish one artefact (see _publish), and add what happened to its project's feed."""
+    res = _publish(repo, aid, target, dry_run, by)
+    was_tags = res.pop("_was_tags", None)
+    if not dry_run and res.get("action") in ("published", "republished", "moved", "retagged", "described"):
+        _tn, tcfg = target_for(repo.config(), res.get("target"))
+        extra = {}
+        if res["action"] == "moved":
+            extra = {"from": res.get("from"), "to": res.get("source")}
+        if res["action"] == "retagged" and was_tags is not None:
+            meta = read_json(backend(tcfg), node_key(res["address"])) or {}
+            now_tags = meta.get("tags") or []
+            extra = {"added": [t for t in now_tags if t not in was_tags], "removed": [t for t in was_tags if t not in now_tags]}
+        record_event(repo, backend(tcfg), res["address"], res["action"], res.get("commit"), by=by, **extra)
+    return res
+
+
+def _publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = False, by: str = "") -> dict:
     cfg, art, tname, tcfg, src, addr = resolve(repo, aid, target)
     location = src.relative_to(repo.root).as_posix()
     files, commit, kind, source, warn = version_files(repo, aid, art, src, cfg, tcfg)
@@ -2074,26 +2465,29 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
     moved = bool(meta.get("current") and was and was != location)
     feat = (feature_of(location) or {}).get("token") or art.get("feature")
     tags = tags_of(art)
-    retag = sorted(meta.get("tags") or []) != tags
+    was_tags = list(meta.get("tags") or [])
+    retag = sorted(was_tags) != tags
     desc = describe_of(art)  # its commentary, shown with it in the viewer
     redesc = (meta.get("description") or "") != desc
     made = commit_date(repo.root, commit)  # when the current version was made
     born = created_of(repo, art, location)  # when the artefact was created: the timeline's date
-    if born and not art.get("created") and not dry_run and not repo.readonly:
-        art["created"] = born  # kept from now on, so later moves and history rewrites don't change it
-        save_yaml(repo.config_path, cfg)
+    # `created:` is written when an artefact is registered (new, adopt); publish only reads it (or works it out from
+    # git), so a first publish leaves the registry as it was
     summary = lambda at, cur, thumb: {  # noqa: E731 — the parent folders' line for this artefact
         "kind": "artefact", "title": title, "updated": at, "current": cur, "unpublished": False, "feature": feat,
         "type": kind, "source": source, "location": location, "unit": art.get("unit"), "thumb": thumb, "tags": tags,
-        "made": made, "created": born, **({"description": desc} if desc else {})}
+        "made": made, "created": born, "text": meta.get("text"), "deleted": None, **({"description": desc} if desc else {})}
     if not dry_run and relocated(art, location) and not repo.readonly:
         save_yaml(repo.config_path, cfg)
     if meta.get("current") and meta.get("sha256") == digest and not meta.get("unpublished"):
+        notext = "text" not in meta  # published before content search (014): fill it in, no new version
         if dry_run:
             redate = meta.get("made") != made or meta.get("created") != born
             return {**result, "action": "would-move" if moved else ("would-retag" if retag else (
-                "would-describe" if redesc else ("would-redate" if redate else "unchanged")))}
-        if moved or retag or redesc or not meta.get("location") or meta.get("made") != made or meta.get("created") != born:
+                "would-describe" if redesc else ("would-redate" if redate else ("would-index" if notext else "unchanged"))))}
+        if notext:
+            meta["text"] = put_text(b, addr, files)
+        if moved or retag or redesc or notext or not meta.get("location") or meta.get("made") != made or meta.get("created") != born:
             # the same content, somewhere new: no new version; the record and the folder pages follow it
             at = now()
             if moved:
@@ -2114,10 +2508,11 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
                                  **({"from": was} if moved else {}), "source": location, "commit": commit,
                                  "content_sha256": digest, "at": at, "tags": tags,
                                  "by": by or os.environ.get("SDLC_AGENT", "cli")})
-                return {**result, "action": "moved" if moved else "retagged", **({"from": was} if moved else {})}
+                return {**result, "action": "moved" if moved else "retagged", **({"from": was} if moved else {}),
+                        **({"_was_tags": was_tags} if not moved else {})}
             if redesc:
                 return {**result, "action": "described"}
-            return {**result, "action": "unchanged", "added": "record"}
+            return {**result, "action": "unchanged", "added": "text" if notext else "record"}
         if meta.get("thumb") and meta.get("source"):
             ensure_viewer(b)
             return {**result, "action": "unchanged"}
@@ -2138,6 +2533,12 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
     sc = check_files(files, addr, all_addresses(repo, cfg, tcfg))
     if sc["warnings"]:
         result["warnings"] = result.get("warnings", []) + sc["warnings"]
+    # back online (after unpublish, or delete and restore) with content an earlier version already has: that
+    # version becomes current again, as a rollback would, rather than a copy of it under a new commit
+    reuse = next((v for v in reversed(meta.get("versions") or []) if v.get("sha256") == digest), None) \
+        if not meta.get("current") else None
+    if dry_run and reuse and not sc["errors"]:
+        return {**result, "action": "would-republish", "same_as": reuse["commit"], **({"from": was} if was and was != location else {})}
     if dry_run:
         return {**result, "action": "blocked" if sc["errors"] else "would-publish", "files": sorted(files),
                 "size": sum(len(v) for v in files.values()), **({"errors": sc["errors"]} if sc["errors"] else {}),
@@ -2147,6 +2548,9 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
                    + "\nmake it self-contained first (artefacts.py vendor <page>), commit, and publish again")
 
     known = {v["commit"]: v for v in meta["versions"]}
+    if reuse:
+        commit = reuse["commit"]  # the version that already holds this content
+        made = reuse.get("made") or made
     if commit not in known:
         put_tree(b, key("_v", addr, commit), files)  # versions are written once (the bucket lock keeps them)
     for stale in set(meta.get("files", [])) - set(files):
@@ -2167,30 +2571,214 @@ def publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fal
         meta["versions"].append(version)
     if moved:
         meta.setdefault("moves", []).append({"from": was, "to": location, "at": at, "commit": commit})
+    meta["text"] = put_text(b, addr, files)
     meta.update({"title": title, "artefact_kind": kind, "feature": feat, "project": cfg.get("project"),
                  "current": commit, "sha256": digest, "files": sorted(files), "updated": at, "unpublished": False,
                  "source": source, "location": location, "unit": art.get("unit"), "thumb": thumb, "tags": tags,
-                 "made": made, "created": born})
+                 "made": made, "created": born, "deleted": None})
     set_description(meta, desc)
     write_node(b, addr, meta)
     update_parents(b, addr, summary(at, commit, thumb))
     ensure_viewer(b)
     entry = {"id": aid, "action": "publish", "target": tname, "address": addr, "commit": commit,
              "content_sha256": digest, "at": at, "by": version["by"], "url": result["url"], "source": location,
-             "tags": tags}
+             "tags": tags, **({"republished": True} if reuse else {})}
     repo.append_log(entry)
+    if reuse:
+        return {**result, "commit": commit, "action": "republished", "same_as": commit,
+                **({"from": was} if was and was != location else {})}
     return {**result, "action": "published", **({"from": was} if moved else {})}
 
 
+def _snippet(text: str, words: list[str], width: int = 180) -> str:
+    """A line of the text around the first word found in it, for showing where it matched."""
+    low = text.lower()
+    hits = [i for i in (low.find(w) for w in words) if i >= 0]
+    if not hits:
+        return ""
+    i = min(hits)
+    a, z = max(0, i - width // 3), min(len(text), i + width)
+    return ("…" if a else "") + " ".join(text[a:z].split()) + ("…" if z < len(text) else "")
+
+
+# The search syntax, the viewer's (Gmail's): a word is searched for anywhere (details and what it says); "field:value"
+# one field; "two words" a phrase; -word leaves out what matches; #name is tag:name. An unknown "x:" is just a word.
+SEARCH_OPS = {"name": "name", "title": "name", "tag": "tag", "folder": "folder", "in": "folder", "kind": "kind",
+              "type": "kind", "text": "text", "content": "text", "desc": "desc", "description": "desc", "file": "file",
+              "feature": "feature", "commit": "commit", "is": "is", "after": "after", "before": "before"}
+KIND_LABELS = {"md": "markdown", "html": "html page", "pdf": "pdf"}
+
+
+def search_terms(query: str) -> list[dict]:
+    out = []
+    for m in re.finditer(r'(-)?(?:([a-z]+):)?(?:"([^"]*)"?|(\S+))', query, re.I):
+        op = m.group(2).lower() if m.group(2) else None
+        val = (m.group(3) if m.group(3) is not None else m.group(4) or "").lower()
+        if op and op not in SEARCH_OPS:
+            val, op = f"{op}:{val}", None
+        elif op:
+            op = SEARCH_OPS[op]
+        if not op and re.fullmatch(r"[a-z]+:", val) and val[:-1] in SEARCH_OPS:
+            continue  # "name:" with nothing after it
+        if not op and len(val) > 1 and val.startswith("#"):
+            op, val = "tag", val[1:]
+        if val:
+            out.append({"neg": bool(m.group(1)), "op": op, "val": val})
+    return out
+
+
+def _term_hits(t: dict, r: dict) -> bool:
+    op, v = t["op"], t["val"]
+    low = lambda *xs: " ".join(str(x) for x in xs if x).lower()  # noqa: E731
+    if op == "tag":
+        return v in [x.lower() for x in r["tags"]]
+    if op == "text":
+        return v in r["low_text"]
+    if op == "name":
+        return v in low(r["title"], r["name"])
+    if op == "folder":
+        return v in low(r["folder"], r["location"])
+    if op == "kind":
+        return v in low(KIND_LABELS.get(r["kind"] or "", ""), r["kind"])
+    if op == "desc":
+        return v in low(r["description"])
+    if op == "file":
+        return v in low(r["location"])
+    if op == "feature":
+        f = str(r["feature"] or "")
+        if v.isdigit() and re.match(r"\d+", f):
+            return int(re.match(r"\d+", f).group()) == int(v)
+        return bool(f) and v in f.lower()
+    if op == "commit":
+        return low(r["commit"]).startswith(v)
+    if op == "is":
+        return {"unpublished": bool(r["unpublished"]), "published": not r["unpublished"],
+                "deleted": bool(r.get("deleted"))}.get(v, False)
+    if op in ("after", "before"):
+        day, want = (r["created"] or "")[:10], v.replace("/", "-")
+        return bool(day) and (day >= want if op == "after" else day < want)
+    return v in r["low_details"] or v in r["low_text"]
+
+
+def _rank(terms: list[dict], r: dict) -> int | None:
+    """None unless every term holds (a -term must not); else a score: title matches first, then the details, then
+    how often the words occur in the text."""
+    score = 0
+    for t in terms:
+        hit = _term_hits(t, r)
+        if hit == t["neg"]:
+            return None
+        if not t["neg"] and t["op"] in (None, "name", "text"):
+            v = t["val"]
+            score += (100 if v in r["title"].lower() else 0) + (10 if v in r["low_details"] else 0) + min(r["low_text"].count(v), 50)
+        elif not t["neg"]:
+            score += 10
+    return score
+
+
+def _record(name, title, location, kind, description, tags, feature, commit, unpublished, created, text) -> dict:
+    folder = location.rsplit("/", 1)[0] if location and "/" in location else ""
+    details = " ".join(str(x) for x in [title, name, location, folder, feature and f"feature {feature}", commit, kind,
+                                         description, *tags] if x)
+    return {"name": name, "title": title, "location": location, "folder": folder, "kind": kind, "description": description,
+            "tags": tags, "feature": feature, "commit": commit, "unpublished": unpublished, "created": created,
+            "text": text, "low_text": text.lower(), "low_details": details.lower()}
+
+
+def search(repo: Repo, query: str, published: bool = False, target: str | None = None, limit: int = 20) -> dict:
+    """Find artefacts by what they say and their details, for an agent, with the viewer's syntax (name:, tag:,
+    folder:, kind:, text:, desc:, file:, feature:, commit:, is:, after:, before:, "phrases", -exclude). By default
+    this repo's registered artefacts as committed (the text a publish indexes), with no network; `published`:
+    everything published to the target, every project, from the texts kept in the bucket."""
+    terms = search_terms(query)
+    if not terms:
+        raise Fail('search for what? give some words, or fields such as name:plan, tag:x, kind:pdf, after:2026-01-31')
+    warnings = []
+    if any(t["op"] == "is" and t["val"] == "starred" for t in terms):
+        warnings.append("is:starred is ignored here: stars belong to the person signed in to the viewer")
+        terms = [t for t in terms if not (t["op"] == "is" and t["val"] == "starred")]
+    bad = [t["val"] for t in terms if t["op"] in ("after", "before") and not re.fullmatch(r"\d{4}[-/]\d{2}[-/]\d{2}", t["val"])]
+    if bad:
+        raise Fail(f"after: and before: take a date, YYYY-MM-DD (got {', '.join(bad)})")
+    want_unpub = any(t["op"] == "is" and t["val"] in ("unpublished", "deleted") and not t["neg"] for t in terms)
+    words = [t["val"] for t in terms if not t["neg"] and t["op"] in (None, "text")]
+    cfg = repo.config() if not published else None
+    try:
+        tname, tcfg = target_for(cfg, target)
+    except Fail:
+        if published:
+            raise
+        tname, tcfg = None, None
+    hits = []
+    if not published:
+        for aid, art in cfg["artefacts"].items():
+            try:
+                src = repo.root / locate(repo, aid, art)
+                files, commit, kind, _m, _w = version_files(repo, aid, art, src, cfg, tcfg)
+            except Fail:
+                continue  # not committed (or gone): nothing a publish would index
+            location = src.relative_to(repo.root).as_posix()
+            feat = (feature_of(location) or {}).get("token") or art.get("feature")
+            created = art.get("created") or (created_of(repo, art, location) if any(t["op"] in ("after", "before") for t in terms) else None)
+            text = text_of(files)
+            r = _record(aid, art.get("title") or aid, location, kind, describe_of(art), tags_of(art), feat, commit,
+                        bool(art.get("unpublished")), created, text)
+            score = _rank(terms, r)
+            if score is not None:
+                addr = address_of(repo, cfg, art, aid, tcfg) if tcfg else None
+                hits.append({"id": aid, "title": r["title"], "address": addr, "score": score, "source": location,
+                             "url": url_for(tcfg, addr) if addr else None, "snippet": _snippet(text, words)})
+    else:
+        b = backend(tcfg)
+        found: list[tuple[str, dict]] = []
+        todo = [""]
+        while todo:  # walk the folder indexes down from the root
+            path = todo.pop()
+            node = read_json(b, node_key(path)) or {}
+            for name, ch in (node.get("children") or {}).items():
+                sub = key(path, name)
+                if ch.get("kind") == "node":
+                    todo.append(sub)
+                elif want_unpub or not ch.get("unpublished"):
+                    found.append((sub, ch))
+        from concurrent.futures import ThreadPoolExecutor
+
+        def one(item):
+            addr, ch = item
+            raw = b.get(ch["text"]) if ch.get("text") and not ch.get("unpublished") else None
+            return addr, ch, (raw or b"").decode("utf-8", "replace")
+        with ThreadPoolExecutor(8) as pool:
+            for addr, ch, text in pool.map(one, found):
+                name = addr.rsplit("/", 1)[-1]
+                r = _record(name, ch.get("title") or name, ch.get("location") or ch.get("source") or "", ch.get("type"),
+                            ch.get("description") or "", ch.get("tags") or [], ch.get("feature"), ch.get("current"),
+                            bool(ch.get("unpublished")), ch.get("created") or ch.get("made") or ch.get("updated"), text)
+                r["low_details"] = (r["low_details"] + " " + addr.lower())
+                r["deleted"] = ch.get("deleted")
+                score = _rank(terms, r)
+                if score is not None:
+                    hits.append({"address": addr, "title": r["title"], "score": score, "url": url_for(tcfg, addr),
+                                 **({"unpublished": True} if r["unpublished"] else {}),
+                                 **({"deleted": ch["deleted"]} if ch.get("deleted") else {}), "snippet": _snippet(text, words)})
+    hits.sort(key=lambda h: (-h["score"], h["title"].lower()))
+    return {"query": query, "where": f"published to {tname}" if published else "this repo, as committed",
+            "found": len(hits), "results": hits[:limit], **({"warnings": warnings} if warnings else {})}
+
+
+NEVER_PUBLISHED = "skipped (never published: `publish <id>`, or --changed --include-new)"
+
+
 def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_run: bool = False,
-                 tag_filter: list[str] | None = None) -> dict:
+                 tag_filter: list[str] | None = None, include_new: bool = False) -> dict:
     """Publish every artefact (or only those whose content or place changed since their last publish),
-    one at a time. A failure is reported and the rest carry on; unpublished artefacts are left alone."""
+    one at a time. A failure is reported and the rest carry on; unpublished artefacts are left alone. With
+    `changed_only`, artefacts never published are left alone too (registered for a preview, say), unless
+    `include_new`: publishing something for the first time is asked for by name, or with --all."""
     cfg = repo.config()
     _tname, tcfg = target_for(cfg, target)
     last: dict[str, dict] = {}
     for e in repo.log():
-        if e.get("action") in ("publish", "move", "retag", "rollback", "unpublish"):
+        if e.get("action") in ("publish", "move", "retag", "rollback", "unpublish", "restore"):
             last[e["id"]] = e
     rows, failed = [], 0
     known: dict[str, str] | None = None
@@ -2198,8 +2786,11 @@ def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_
         if not has_tags(art, tag_filter):
             continue
         e = last.get(aid)
-        if e and e.get("action") == "unpublish":
+        if e and e.get("action") in ("unpublish", "restore"):  # restored: back in the registry, still off the site
             rows.append({"id": aid, "action": "skipped (unpublished)"})
+            continue
+        if changed_only and not e and not include_new:
+            rows.append({"id": aid, "action": NEVER_PUBLISHED})
             continue
         try:
             src = repo.root / locate(repo, aid, art)
@@ -2216,13 +2807,14 @@ def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_
                 b = backend(tcfg)
                 meta = read_json(b, node_key(address_of(repo, cfg, art, aid, tcfg))) or {}
                 redesc = (meta.get("description") or "") != describe_of(art)
-                stale = redesc or meta.get("made") != commit_date(repo.root, _commit) or meta.get("created") != created_of(repo, art, location)
-                if not stale:
+                notext = bool(meta) and "text" not in meta  # published before content search: index it
+                redate = meta.get("made") != commit_date(repo.root, _commit) or meta.get("created") != created_of(repo, art, location)
+                if not (redesc or notext or redate):
                     rows.append({"id": aid, "action": "unchanged", "source": location})
                     continue
                 if dry_run:
-                    rows.append({"id": aid, "action": "would-describe" if redesc else "would-redate", "source": location,
-                                 "files": 0, "size": 0})
+                    rows.append({"id": aid, "action": "would-describe" if redesc else ("would-redate" if redate else "would-index"),
+                                 "source": location, "files": 0, "size": 0})
                     continue
             if dry_run:
                 errs = []
@@ -2238,11 +2830,11 @@ def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_
                              **({"errors": errs} if errs else {}), **({"warnings": warn} if warn else {})})
                 continue
             r = publish(repo, aid, target, by=os.environ.get("SDLC_AGENT", ""))
-            rows.append({k: r[k] for k in ("id", "action", "source", "url", "warnings", "from") if k in r})
+            rows.append({k: r[k] for k in ("id", "action", "added", "source", "url", "warnings", "from") if k in r})
         except Fail as exc:
             failed += 1
             rows.append({"id": aid, "action": "failed", "error": str(exc).splitlines()[0]})
-    todo = [r for r in rows if r["action"] in ("would-publish", "would-move", "would-retag", "would-describe", "would-redate")]
+    todo = [r for r in rows if r["action"] in ("would-publish", "would-move", "would-retag", "would-describe", "would-redate", "would-index", "would-republish")]
     out = {"artefacts": rows, "failed": failed,
            "counts": {a: sum(1 for r in rows if r["action"] == a) for a in dict.fromkeys(r["action"] for r in rows)}}
     if dry_run and any(r["action"] == "blocked" for r in rows):
@@ -2255,10 +2847,28 @@ def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_
     return out
 
 
-def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, serve_it: bool = True) -> dict:
+def link_viewer(folder: Path) -> list[str]:
+    """Point a local copy's `_viewer/` files at the viewer's source, so an edit shows on the next reload with
+    nothing republished (a dev preview). Returns the files linked."""
+    d = folder / "_viewer"
+    d.mkdir(parents=True, exist_ok=True)
+    done = []
+    for name in viewer_files():
+        dest = d / name
+        if dest.exists() or dest.is_symlink():
+            dest.unlink()
+        dest.symlink_to((VIEWER_SRC / name).resolve())
+        done.append(name)
+    return done
+
+
+def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, serve_it: bool = True,
+            into: str | None = None, dev: bool = False) -> dict:
     """Publish into a fresh temporary folder and serve it on localhost, so the owner sees the pages and
     the nested index before anything goes to the real target. The registry, the log and the target are
-    not touched; links between artefacts use the real target's layout, so they resolve as they will."""
+    not touched; links between artefacts use the real target's layout, so they resolve as they will.
+    `into` keeps the copy in that folder (emptied first, kept afterwards); `dev` also links its viewer to the
+    viewer's source, so viewer changes show on a reload (`make dev`)."""
     global PREVIEW
     cfg = repo.config()
     try:
@@ -2266,7 +2876,19 @@ def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, s
     except Fail:
         real = {}
     port = port or free_port()
-    folder = Path(tempfile.mkdtemp(prefix="artefacts-preview-"))
+    srv = None
+    if serve_it:  # take the port first: a taken one fails here, before anything is built
+        srv = http_server(port, Path(tempfile.gettempdir()))
+    if into:
+        folder = Path(into).expanduser().resolve()
+        if folder.exists() and any(folder.iterdir()):
+            if not (folder / ".artefacts-preview").is_file():  # only ever empty a folder a preview made
+                raise Fail(f"{folder} isn't empty and isn't a preview's folder: give a new or empty one")
+            shutil.rmtree(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / ".artefacts-preview").write_text("a local preview copy (publish --preview --into); emptied on each run\n")
+    else:
+        folder = Path(tempfile.mkdtemp(prefix="artefacts-preview-"))
     PREVIEW = {"backend": "dir", "path": str(folder), "layout": real.get("layout") or DEFAULT_LAYOUT,
                "base_url": f"http://localhost:{port}"}
     repo.readonly = True
@@ -2280,25 +2902,88 @@ def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, s
         top = address((PREVIEW["layout"]).split("{id}")[0].rstrip("/") or "",
                       {"project": cfg.get("project"), "group": cfg.get("group")})
         url = url_for(PREVIEW, top, viewer=True)
+    except BaseException:
+        if srv:
+            srv.server_close()
+        raise
     finally:
         PREVIEW, repo.readonly = None, False
     for row in rows:  # in a preview nothing is published: say what the real publish would do
         if row.get("action") == "published":
             row["action"] = "previewed"
         row.pop("url", None)
+    if dev:
+        link_viewer(folder)
     result = {"preview": url, "artefacts": rows, "failed": failed, **({"ok": False} if failed else {})}
     if not serve_it:
         return {**result, "folder": str(folder)}
-    print(f"preview at {url}  (nothing published; Ctrl-C or kill to stop; the copy is deleted then)",
-          file=sys.stderr, flush=True)
+    print(f"preview at {url}  (nothing published; Ctrl-C or kill to stop; "
+          + (f"the copy stays in {folder}" if into else "the copy is deleted then") + ")"
+          + ("; the viewer is linked to its source: edit, then reload" if dev else ""), file=sys.stderr, flush=True)
+    import functools
+    srv.RequestHandlerClass = functools.partial(srv.RequestHandlerClass.func, directory=str(folder))
     try:
-        subprocess.run([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1",
-                        "-d", str(folder)], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        serve_until_stopped(srv)
+    finally:
+        if not into:
+            shutil.rmtree(folder, ignore_errors=True)
+    return result
+
+
+def port_in_use(port: int) -> bool:
+    """Whether something already answers on localhost:port, on IPv4 or IPv6 (a browser's "localhost" may be
+    either, so a server on ::1 alone still takes the port from us)."""
+    import socket
+    for fam, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        try:
+            with socket.socket(fam) as c:
+                c.settimeout(0.3)
+                if c.connect_ex((host, port)) == 0:
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def http_server(port: int, folder: Path):
+    """A quiet static server for `folder` on localhost:port, bound now, so a taken port fails before any work."""
+    import functools
+    import http.server
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *_a):
+            pass
+
+    if port_in_use(port):
+        raise Fail(f"port {port} is already in use (another server answers on localhost:{port}): "
+                   f"pick another with --port, or stop that one")
+    class Server(http.server.ThreadingHTTPServer):
+        request_queue_size = 128  # a viewer asks for dozens of thumbnails at once; the default 5 drops some
+        daemon_threads = True
+
+    try:
+        return Server(("127.0.0.1", port), functools.partial(Quiet, directory=str(folder)))
+    except OSError as e:
+        raise Fail(f"port {port} can't be used ({e.strerror}): pick another with --port") from e
+
+
+def serve_until_stopped(srv) -> None:
+    """Serve until Ctrl-C or a kill (SIGTERM, SIGHUP); the server is in this process, so it stops with it."""
+    import signal
+
+    def stop(*_a):
+        raise KeyboardInterrupt
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        try:
+            signal.signal(sig, stop)
+        except (ValueError, OSError):  # not the main thread
+            pass
+    try:
+        srv.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        shutil.rmtree(folder, ignore_errors=True)
-    return result
+        srv.server_close()
 
 
 def free_port() -> int:
@@ -2362,6 +3047,7 @@ def rollback(repo: Repo, aid: str, commit: str, target: str | None = None) -> di
         b.delete(key(addr, stale))
     put_tree(b, addr, files)
     at = now()
+    meta["text"] = put_text(b, addr, files)
     meta.update({"current": v["commit"], "sha256": v["sha256"], "files": v["files"], "updated": at, "unpublished": False,
                  "thumb": v.get("thumb")})
     write_node(b, addr, meta)
@@ -2369,9 +3055,11 @@ def rollback(repo: Repo, aid: str, commit: str, target: str | None = None) -> di
                              "current": v["commit"], "unpublished": False, "thumb": v.get("thumb"),
                              "type": meta.get("artefact_kind"), "source": meta.get("source"),
                              "location": meta.get("location"), "unit": meta.get("unit"), "feature": meta.get("feature"),
-                             "tags": meta.get("tags") or [], "made": v.get("made"), "created": meta.get("created")})
+                             "tags": meta.get("tags") or [], "made": v.get("made"), "created": meta.get("created"),
+                             "text": meta.get("text")})
     repo.append_log({"id": aid, "action": "rollback", "target": tname, "address": addr, "commit": v["commit"],
                      "content_sha256": v["sha256"], "at": at, "tags": meta.get("tags") or [], "by": os.environ.get("SDLC_AGENT", "cli")})
+    record_event(repo, b, addr, "rolled-back", v["commit"], at)
     return {"id": aid, "action": "rolled-back", "commit": v["commit"], "url": url_for(tcfg, addr)}
 
 
@@ -2383,14 +3071,157 @@ def unpublish(repo: Repo, aid: str, target: str | None = None) -> dict:
         raise Fail(f"{aid} is not published on this target")
     for name in meta.get("files", []):
         b.delete(key(addr, name))
+    b.delete(text_key(addr))  # what it says goes too: an unpublished artefact isn't found by its content
     at = now()
-    meta.update({"current": None, "files": [], "updated": at, "unpublished": True})
+    meta.update({"current": None, "files": [], "updated": at, "unpublished": True, "text": None})
     write_node(b, addr, meta)
     update_parents(b, addr, {"kind": "artefact", "title": meta.get("title", aid), "updated": at,
-                             "current": None, "unpublished": True})
+                             "current": None, "unpublished": True, "text": None})
     repo.append_log({"id": aid, "action": "unpublish", "target": tname, "address": addr, "at": at,
                      "by": os.environ.get("SDLC_AGENT", "cli")})
+    record_event(repo, b, addr, "unpublished", meta["versions"][-1]["commit"] if meta.get("versions") else None, at)
     return {"id": aid, "action": "unpublished", "kept_versions": len(meta["versions"])}
+
+
+def delete(repo: Repo, aid: str, target: str | None = None, dry_run: bool = False) -> dict:
+    """Delete an artefact: take it off the site (as unpublish), mark its record deleted so the viewer shows it in
+    its Deleted area (its versions kept, and its registry entry, for `restore`), and take it out of the registry.
+    Its files in git are left as they are."""
+    cfg, art, tname, tcfg, _src, addr = resolve(repo, aid, target)
+    b = backend(tcfg)
+    meta = read_json(b, node_key(addr))
+    plan = {"id": aid, "address": addr, "registry": "entry removed", "site": "unpublished" if meta and not
+            meta.get("unpublished") else ("already unpublished" if meta else "never published"),
+            "files_in_git": f"left as they are ({art.get('source', f'artefacts/{aid}')}); `git rm` them if wanted"}
+    if dry_run:
+        return {**plan, "action": "would-delete"}
+    at = now()
+    if meta:
+        for name in meta.get("files", []):
+            b.delete(key(addr, name))
+        b.delete(text_key(addr))
+        meta.update({"current": None, "files": [], "updated": at, "unpublished": True, "text": None,
+                     "deleted": at, "entry": art})
+        write_node(b, addr, meta)
+        update_parents(b, addr, {"kind": "artefact", "title": meta.get("title", aid), "updated": at, "current": None,
+                                 "unpublished": True, "text": None, "deleted": at})
+    if meta:
+        record_event(repo, b, addr, "deleted", meta["versions"][-1]["commit"] if meta.get("versions") else None, at)
+    del cfg["artefacts"][aid]
+    save_yaml(repo.config_path, cfg)
+    repo.append_log({"id": aid, "action": "delete", "target": tname, "address": addr, "at": at,
+                     "by": os.environ.get("SDLC_AGENT", "cli")})
+    return {**plan, "action": "deleted", "kept_versions": len((meta or {}).get("versions", [])),
+            "next": "commit artefacts.yaml and the publish log; `restore <id>` brings it back"}
+
+
+def restore(repo: Repo, ref: str, target: str | None = None) -> dict:
+    """Bring back a deleted artefact: its registry entry, as it was, and its record off the Deleted list. It comes
+    back unpublished: `publish <id>` puts it online again. `ref` is its id (as the log knows it) or its address."""
+    cfg = repo.config()
+    tname, tcfg = target_for(cfg, target)
+    addr = ref if "/" in ref else next((e["address"] for e in reversed(repo.log())
+                                         if e.get("id") == ref and e.get("action") == "delete"), None)
+    if not addr:
+        raise Fail(f"no deleted artefact {ref!r} in this repo's log — give its address (group/project/…/id)")
+    b = backend(tcfg)
+    meta = read_json(b, node_key(addr))
+    if not meta or not meta.get("deleted"):
+        raise Fail(f"{addr} is not deleted on {tname}")
+    entry = meta.get("entry") or {"title": meta.get("title"), "source": meta.get("location"), "kind": meta.get("artefact_kind")}
+    aid = addr.rsplit("/", 1)[-1] if "/" in ref else ref
+    if aid in cfg["artefacts"]:
+        raise Fail(f"{aid} is registered again already; give the deleted one another id by hand, or leave it")
+    if not repo.committed(entry.get("source") or ""):
+        moved = follow_renames(repo, entry.get("source") or "")
+        if not moved or not repo.committed(moved):
+            raise Fail(f"{aid}: its files ({entry.get('source')}) are no longer in git — restore them first "
+                       f"(git checkout <commit> -- {entry.get('source')}), commit, then restore")
+        entry["source"] = moved
+    cfg["artefacts"][aid] = entry
+    save_yaml(repo.config_path, cfg)
+    at = now()
+    meta.pop("entry", None)
+    meta.update({"deleted": None, "updated": at})
+    write_node(b, addr, meta)
+    update_parents(b, addr, {"kind": "artefact", "title": meta.get("title", aid), "updated": at, "deleted": None})
+    repo.append_log({"id": aid, "action": "restore", "target": tname, "address": addr, "at": at,
+                     "by": os.environ.get("SDLC_AGENT", "cli")})
+    record_event(repo, b, addr, "restored", meta["versions"][-1]["commit"] if meta.get("versions") else None, at)
+    return {"id": aid, "action": "restored", "address": addr, "state": "unpublished",
+            "next": "commit artefacts.yaml and the publish log; `publish <id>` puts it online again"}
+
+
+def _feed_ident(e: dict) -> tuple:
+    return (e.get("action"), e.get("address"), (e.get("commit") or "")[:12])
+
+
+def feed_loss(have: list[dict], made: list[dict]) -> dict:
+    """What replacing `have` with `made` would lose: the events the records can't make again (tag and description
+    changes, rollbacks, earlier removals and republishes), counted by action."""
+    left = Counter(_feed_ident(e) for e in made)
+    lost: list[dict] = []
+    for e in reversed(have):  # oldest first: the records make a version's first publish, so a later repeat is the loss
+        if left[_feed_ident(e)]:
+            left[_feed_ident(e)] -= 1
+        else:
+            lost.append(e)
+    lost.reverse()
+    return {"drops": len(lost), "dropped": dict(Counter(e.get("action") for e in lost)), "lost": lost}
+
+
+def _local(e: dict) -> dict:
+    """An event as shown: with its time also in this machine's zone (the feed stores UTC), so nobody misreads it."""
+    try:
+        t = dt.datetime.fromisoformat(e["at"].replace("Z", "+00:00")).astimezone()
+        return {**e, "local": t.strftime("%Y-%m-%d %H:%M:%S %Z")}
+    except (KeyError, ValueError):
+        return e
+
+
+def feed(repo: Repo, target: str | None = None, rebuild: bool = False, dry_run: bool = False, limit: int = 20,
+         yes: bool = False, undo: bool = False) -> dict:
+    """This project's feed: its newest events. With `rebuild`, made again from what its records hold, for a feed
+    that's missing or wrong. A rebuild keeps the feed it replaces (feed.prev.json) and `undo` puts that back; one
+    that would drop events the records don't keep refuses without `yes`, so dry-run it and ask first."""
+    cfg = repo.config()
+    tname, tcfg = target_for(cfg, target)
+    parent = "/".join(p for p in (cfg.get("group"), cfg.get("project")) if p)
+    b = backend(tcfg)
+    k = key(parent, "_", "feed.json")
+    prev = key(parent, "_", "feed.prev.json")
+    mime = "application/json; charset=utf-8"
+    have = read_json(b, k) or {"events": []}
+    if undo:
+        old = b.get(prev)
+        if old is None:
+            raise Fail("there's no earlier feed to put back: only a rebuild keeps one")
+        if not dry_run:
+            cur = b.get(k)
+            b.put(k, old, mime)
+            if cur is not None:
+                b.put(prev, cur, mime)  # a swap, so the undo can itself be undone
+        back = json.loads(old)["events"]
+        return {"target": tname, "feed": k, "action": "would-undo" if dry_run else "undone", "events": len(back),
+                "newest": [_local(e) for e in back[:limit]]}
+    if rebuild:
+        events = feed_history(b, parent, repo)
+        loss = feed_loss(have["events"], events)
+        out = {"target": tname, "feed": k, "events": len(events), "keeps": len(have["events"]) - loss["drops"],
+               "drops": loss["drops"], "dropped": loss["dropped"], "newest": [_local(e) for e in events[:limit]]}
+        if dry_run:
+            return {**out, "action": "would-rebuild", "would_drop": [_local(e) for e in loss["lost"][:limit]]}
+        if loss["drops"] and not yes:
+            what = ", ".join(f"{n} {a}" for a, n in sorted(loss["dropped"].items()))
+            raise Fail(f"a rebuild would drop {loss['drops']} event(s) the records can't make again ({what}). "
+                       f"Run `feed --rebuild --dry-run` to see them; rebuild only on the user's yes, with --yes "
+                       f"(the current feed is kept, and `feed --undo` puts it back)")
+        old = b.get(k)
+        if old is not None:
+            b.put(prev, old, mime)
+        b.put(k, (json.dumps({"v": 1, "events": events, "updated": now()}, indent=1, sort_keys=True) + "\n").encode(), mime)
+        return {**out, "action": "rebuilt", "kept_previous": prev if old is not None else None}
+    return {"target": tname, "feed": k, "events": len(have["events"]), "newest": [_local(e) for e in have["events"][:limit]]}
 
 
 def url_for(tcfg: dict, addr: str, viewer: bool = False) -> str:
@@ -2674,7 +3505,7 @@ def status(repo: Repo, tag_filter: list[str] | None = None) -> list[dict]:
             row["state"], commit, digest = "uncommitted", None, None
             row["problem"] = str(exc).splitlines()[0]
         e = last.get(aid)
-        if not e or e.get("action") == "unpublish":
+        if not e or e.get("action") in ("unpublish", "restore"):
             row["published"] = "never" if not e else "unpublished"
         elif digest and e.get("content_sha256") == digest:
             row["published"] = f"current ({e['commit']})"
@@ -2895,10 +3726,7 @@ def signed_link(tname: str, tcfg: dict, scope: str, ttl: str, nxt: str | None = 
     seconds = parse_ttl(ttl)
     expires = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=seconds)).strftime("%Y-%m-%d %H:%M UTC")
     base = tcfg["base_url"].rstrip("/")
-    if tcfg.get("sso") and nxt is None:
-        # behind Cloudflare Access: a share link goes through /_share (Access lets it through; the Worker checks it)
-        q = urllib.parse.urlencode({"t": mint(key, scope, seconds)})
-        return {"url": f"{base}/_share/{scope + '/' if scope else ''}?{q}", "scope": scope or "(everything)", "expires": expires}
+    # the owner's own sign-in link (scope ""): links for anyone else are shares (022), recorded and revocable
     q = urllib.parse.urlencode({"t": mint(key, scope, seconds), **({"next": nxt} if nxt else {})})
     return {"url": f"{base}/_auth?{q}", "scope": scope or "(everything)", "expires": expires}
 
@@ -2917,9 +3745,324 @@ def signin(target: str | None, ttl: str, show: bool) -> dict:
     return link
 
 
-def share(repo: "Repo", aid: str, ttl: str, target: str | None) -> dict:
-    _cfg, _art, tname, tcfg, _src, addr = resolve(repo, aid, target)
-    return signed_link(tname, tcfg, addr, ttl)
+# ----------------------------------------------------------------- shares (022)
+# A share is a record in the target's _shares/shares.json, which the Worker reads on every shared request
+# (artefacts_worker/shares.js): one artefact, or a folder (a node, optionally narrowed to a repo location), less
+# what's hidden; who it's for; whether it shows earlier versions; when it ends. Links are /_share/<id>/<root>/?t=…
+# with a v2 token (the share's id and generation, signed with the target's key). A revoke, a hide or a new link
+# takes effect on the recipient's next request. `visible_set` here mirrors the Worker's, for dry runs and listings.
+
+SHARES_KEY = "_shares/shares.json"
+SHARE_TTL_MAX = 90 * 86400
+
+
+def _share_target(repo: Repo, target: str | None):
+    cfg = repo.config()
+    tname, tcfg = target_for(cfg, target)
+    if tcfg.get("backend") != "cloudflare-r2" and tcfg.get("serve") != "worker":
+        raise Fail(f"{tname} is a {tcfg.get('backend')} target, which nothing makes private: shares need the Worker "
+                   f"(a cloudflare-r2 target; for a local test, a dir target with `serve: worker`, run by "
+                   f"`make dev-share`)")
+    if not tcfg.get("base_url"):
+        raise Fail(f"{tname} has no base_url to make links with")
+    k = load_key(tname)
+    if not k:
+        raise Fail(f"no signing key for {tname} on this machine — run `setup access` (it makes one)")
+    return cfg, tname, tcfg, backend(tcfg), k
+
+
+def read_registry(b) -> dict:
+    reg = read_json(b, SHARES_KEY)
+    return reg if isinstance(reg, dict) and isinstance(reg.get("shares"), dict) else {"v": 1, "rev": 0, "shares": {}}
+
+
+def write_registry(b, reg: dict, expect_rev: int) -> dict:
+    """Write the registry if nobody changed it since it was read (the panel may write it too), and read it back."""
+    if read_registry(b).get("rev", 0) != expect_rev:
+        raise Fail("the shares changed meanwhile (the panel?): run the command again")
+    reg = {**reg, "v": 1, "rev": expect_rev + 1, "updated": now()}
+    b.put(SHARES_KEY, (json.dumps(reg, indent=1, sort_keys=True) + "\n").encode(), "application/json; charset=utf-8")
+    if read_registry(b).get("rev") != reg["rev"]:
+        raise Fail("the shares registry didn't read back as written: run `shares` to see where it stands")
+    return reg
+
+
+def mint_v2(key_: str, sid: str, gen: int, exp: int) -> str:
+    import hmac
+    payload = f"v2|{sid}|{gen}|{exp}".encode()
+    return _b64u(payload) + "." + _b64u(hmac.new(key_.encode(), payload, hashlib.sha256).digest())
+
+
+def share_root(rec: dict) -> str:
+    sc = rec["scope"]
+    if sc["type"] == "artefact":
+        return sc["address"] + "/"
+    return key(sc.get("node") or "", "_") + "/"
+
+
+def people_ready(tcfg: dict) -> bool:
+    """People shares need their own Access application (/_for), made by `setup people`; a local Worker target
+    (`serve: worker`, as `make dev-share` makes) may turn them on with `people: true` and a stand-in sign-in."""
+    return bool(((tcfg.get("sso") or {}).get("share_aud")) or (tcfg.get("serve") == "worker" and tcfg.get("people")))
+
+
+EMAIL_RE = re.compile(r"^[^\s@<>\"]+@[^\s@<>\"]+\.[^\s@<>\"]+$")
+
+
+def _emails(items: list[str] | None) -> list[str]:
+    out = []
+    for e in items or []:
+        for one in re.split(r"[,\s]+", e.strip()):
+            if not one:
+                continue
+            if not EMAIL_RE.match(one):
+                raise Fail(f"{one!r} isn't an email address")
+            if one.lower() not in out:
+                out.append(one.lower())
+    return out
+
+
+def _end(ttl: str, people: bool) -> str | None:
+    if str(ttl).strip() == "never":
+        if people:
+            return None
+        raise Fail("a link share lasts at most 90 days (90d); a people share (--to) may last until you revoke it")
+    try:
+        return _expires(ttl)
+    except Fail:
+        if people:
+            raise Fail(f"--ttl {ttl}: at most 90 days, or never (a people share may last until you revoke it)") from None
+        raise
+
+
+def share_link(tcfg: dict, rec: dict, key_: str) -> str:
+    if rec.get("kind") == "people":  # no token: Access asks who they are, and the record says what they may see
+        return f"{tcfg['base_url'].rstrip('/')}/_for/{share_root(rec)}"
+    # the token runs for the longest a share may; the record says when the share itself ends (and can move it)
+    exp = int(time.time()) + SHARE_TTL_MAX
+    q = urllib.parse.urlencode({"t": mint_v2(key_, rec["id"], int(rec.get("gen", 1)), exp)})
+    return f"{tcfg['base_url'].rstrip('/')}/_share/{rec['id']}/{share_root(rec)}?{q}"
+
+
+def _in_folder(loc: str | None, folder: str | None) -> bool:
+    return not folder or loc == folder or (loc or "").startswith(folder.rstrip("/") + "/")
+
+
+def _hidden(rec: dict, addr: str, loc: str | None) -> bool:
+    return any(_in_folder(loc, h[9:]) if h.startswith("location:") else h == addr for h in rec.get("hide") or [])
+
+
+def visible_set(b, rec: dict, ignore_hide: bool = False) -> dict[str, dict]:
+    """The artefacts a share shows: address → its entry in its node's index (mirrors the Worker's visibleSet)."""
+    sc, out = rec.get("scope") or {}, {}
+
+    def ok(c):
+        return c and c.get("kind") != "node" and not c.get("deleted") and not c.get("unpublished")
+    if sc.get("type") == "artefact":
+        parent, _, name = sc["address"].rpartition("/")
+        c = ((read_json(b, node_key(parent)) or {}).get("children") or {}).get(name)
+        if ok(c):
+            out[sc["address"]] = c
+    elif sc.get("type") == "path":
+        queue, seen = [sc.get("node") or ""], 0
+        while queue and seen < 400:
+            n = queue.pop(0)
+            seen += 1
+            for name, c in ((read_json(b, node_key(n)) or {}).get("children") or {}).items():
+                a = key(n, name)
+                if c.get("kind") == "node":
+                    queue.append(a)
+                elif ok(c) and _in_folder(c.get("location"), sc.get("location")) \
+                        and (ignore_hide or not _hidden(rec, a, c.get("location"))) \
+                        and (not isinstance(sc.get("only"), list) or a in sc["only"]):
+                    out[a] = c
+    return out
+
+
+def _status(rec: dict) -> str:
+    if rec.get("revoked"):
+        return "revoked"
+    if rec.get("expires") and rec["expires"] <= now():
+        return "expired"
+    return "active"
+
+
+def _expires(ttl: str) -> str:
+    seconds = parse_ttl(ttl)
+    if seconds > SHARE_TTL_MAX:
+        raise Fail(f"--ttl {ttl}: a share lasts at most 90 days (90d); extend it later with `shares extend`")
+    return (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=seconds)).replace(microsecond=0) \
+        .isoformat().replace("+00:00", "Z")
+
+
+def _shown(rec: dict, vis: dict | None = None) -> dict:
+    sc = rec["scope"]
+    what = sc["address"] if sc["type"] == "artefact" else \
+        (sc.get("node") or "(everything)") + (f" · folder {sc['location']}" if sc.get("location") else "") + \
+        (" · snapshot" if isinstance(sc.get("only"), list) else "")
+    out = {"share": rec["id"], "label": rec.get("label", ""), "kind": rec.get("kind", "link"), "what": what,
+           "people": rec.get("people") or [],
+           "hidden": len(rec.get("hide") or []), "versions": bool((rec.get("allow") or {}).get("versions")),
+           "expires": rec.get("expires"), "status": _status(rec), "created": rec.get("created")}
+    if vis is not None:
+        out["visible"] = sorted(vis)
+    return out
+
+
+def _hide_ref(repo: Repo, cfg: dict, tcfg: dict, ref: str) -> str:
+    """What to hide: an artefact id of this repo, an address, or a folder (location: prefix, or a bare path)."""
+    if ref.startswith("location:"):
+        return ref
+    if ref in cfg["artefacts"]:
+        return resolve(repo, ref)[5]
+    if ref.count("/") >= 2 and "." not in ref.rsplit("/", 1)[-1]:
+        return ref  # an address (group/project/id)
+    return "location:" + ref.strip("/")
+
+
+def share(repo: Repo, aid: str | None = None, ttl: str | None = None, target: str | None = None, path: str | None = None,
+          everything: bool = False, versions: bool = False, label: str | None = None, hide: list[str] | None = None,
+          snapshot: bool = False, dry_run: bool = False, to: list[str] | None = None) -> dict:
+    """Share one artefact (`aid`), a folder (`path`: a repo folder of this project, or a group/project address), or
+    `everything`: a recorded link that can be revoked, with what it shows listed. With `to` (emails), a people share
+    instead: only those people, each signing in with a code emailed to them; it may last `never` (until revoked)."""
+    cfg, tname, tcfg, b, k = _share_target(repo, target)
+    people = _emails(to)
+    if to and not people:
+        raise Fail("--to: at least one email address")
+    if people and not people_ready(tcfg):
+        raise Fail(f"people shares aren't set up on {tname} yet: `setup people` makes their sign-in (a Cloudflare "
+                   "Access application for /_for), then try again")
+    ttl = ttl or ("30d" if people else "7d")
+    if sum(bool(x) for x in (aid, path, everything)) != 1:
+        raise Fail("share one thing: an artefact id, --path <folder>, or --everything")
+    if aid:
+        _c, art, _t, _tc, _src, addr = resolve(repo, aid, target)
+        scope = {"type": "artefact", "address": addr}
+        label = label or art.get("title") or aid
+    else:
+        parent = "/".join(p for p in (cfg.get("group"), cfg.get("project")) if p)
+        p = "" if everything else path.strip().strip("/")
+        if everything or read_json(b, node_key(p)) is not None:
+            scope = {"type": "path", "node": p, "location": None, "live": not snapshot}
+        else:
+            scope = {"type": "path", "node": parent, "location": p, "live": not snapshot}
+        label = label or (p or "everything")
+    rec = {"id": "s_" + secrets.token_urlsafe(6).replace("-", "x").replace("_", "y"), "label": label,
+           "kind": "people" if people else "link", "scope": scope, "hide": [], "allow": {"versions": bool(versions)},
+           "people": people, "gen": 1, "created": now(), "by": "cli", "expires": _end(ttl, bool(people)), "revoked": None}
+    rec["hide"] = [_hide_ref(repo, cfg, tcfg, h) for h in hide or []]
+    vis = visible_set(b, rec)
+    if snapshot:
+        rec["scope"]["only"] = sorted(vis)
+    if not vis:
+        raise Fail("nothing to share: no published artefact matches (unpublished and deleted ones are never shared)")
+    out = {"target": tname, **_shown(rec, vis), "count": len(vis)}
+    if dry_run:
+        return {**out, "action": "would-share", "next": "show the list; share it on the user's yes (without --dry-run)"}
+    reg = read_registry(b)
+    reg["shares"][rec["id"]] = rec
+    write_registry(b, reg, reg.get("rev", 0))
+    if people:
+        return {**out, "action": "shared", "url": share_link(tcfg, rec, k),
+                "note": f"send them this address: {', '.join(people)} sign in with a code emailed to them and see only "
+                        f"what's listed ({'until you revoke it' if not rec['expires'] else 'until it expires'}); anyone "
+                        f"else who signs in sees nothing. `shares revoke {rec['id']}` ends it at once"}
+    return {**out, "action": "shared", "url": share_link(tcfg, rec, k),
+            "note": "anyone with this link can open what's listed until it expires; `shares revoke "
+                    f"{rec['id']}` ends it at once"}
+
+
+def read_share_log(b, sid: str) -> dict:
+    """A share's access log (025), written by the Worker: {count, first, last, events (oldest first)}."""
+    log = read_json(b, f"_shares/log/{sid}.json")
+    return log if isinstance(log, dict) and isinstance(log.get("events"), list) else \
+        {"v": 1, "count": 0, "first": None, "last": None, "events": []}
+
+
+def _opened(log: dict) -> dict:
+    last = log.get("last")
+    out = {"opened": int(log.get("count") or 0), "last_opened": last}
+    if last:
+        out["last_opened_local"] = _local({"at": last}).get("local")
+    return out
+
+
+def shares(repo: Repo, action: str = "list", sid: str | None = None, refs: list[str] | None = None,
+           ttl: str | None = None, target: str | None = None, purge_log: bool = False, limit: int = 50) -> dict:
+    """List and manage shares: list, show, hide, unhide, extend, link (a new copy of the link), relink (a new link
+    that ends the old ones), revoke, delete (a revoked one), log (who opened what, newest first)."""
+    cfg, tname, tcfg, b, k = _share_target(repo, target)
+    reg = read_registry(b)
+    if action == "list":
+        rows = [{**_shown(r), **_opened(read_share_log(b, r["id"]))}
+                for r in sorted(reg["shares"].values(), key=lambda r: r.get("created") or "", reverse=True)]
+        return {"target": tname, "shares": rows, "count": len(rows)}
+    if not sid or sid not in reg["shares"]:
+        raise Fail(f"no share {sid!r} (known: {', '.join(reg['shares']) or 'none'})")
+    rec, rev = reg["shares"][sid], reg.get("rev", 0)
+    if action == "show":
+        return {"target": tname, **_shown(rec, visible_set(b, rec)), **_opened(read_share_log(b, sid)),
+                "hide": rec.get("hide") or [], "scope": rec["scope"]}
+    if action == "log":
+        log = read_share_log(b, sid)
+        events = [_local(e) for e in reversed(log["events"])][:max(1, limit)]
+        return {"target": tname, "share": sid, "label": rec.get("label", ""), **_opened(log), "first_opened": log.get("first"),
+                "kept": len(log["events"]), "shown": len(events), "events": events,
+                "note": "a record kept by the site, not tamper-proof evidence; repeats by the same viewer within 15 "
+                        "minutes count once, and thumbnails and data files aren't counted"}
+    if action == "link":
+        if _status(rec) != "active":
+            raise Fail(f"share {sid} is {_status(rec)}")
+        return {"target": tname, "share": sid, "url": share_link(tcfg, rec, k), "expires": rec.get("expires")}
+    if action in ("hide", "unhide"):
+        if rec["scope"]["type"] != "path":
+            raise Fail("hide and unhide are for a folder share; revoke a single-artefact share instead")
+        if not refs:
+            raise Fail(f"{action} what? artefact ids, addresses or folders")
+        items = [_hide_ref(repo, cfg, tcfg, r) for r in refs]
+        have = list(rec.get("hide") or [])
+        rec["hide"] = have + [i for i in items if i not in have] if action == "hide" else [h for h in have if h not in items]
+    elif action == "extend":
+        rec["expires"] = _end(ttl or "7d", rec.get("kind") == "people")
+    elif action in ("invite", "uninvite"):
+        if rec.get("kind") != "people":
+            raise Fail(f"{action} is for a people share (made with --to); this one is a link")
+        emails = _emails(refs)
+        if not emails:
+            raise Fail(f"{action} whom? email addresses")
+        have = list(rec.get("people") or [])
+        rec["people"] = have + [e for e in emails if e not in have] if action == "invite" else [e for e in have if e not in emails]
+        if not rec["people"]:
+            raise Fail("a people share needs someone: revoke it instead")
+    elif action == "relink":
+        if rec.get("kind") == "people":
+            raise Fail("a people share has no secret link to replace: uninvite someone instead")
+        rec["gen"] = int(rec.get("gen", 1)) + 1
+    elif action == "revoke":
+        if rec.get("revoked"):
+            return {"target": tname, "share": sid, "action": "already-revoked", "revoked": rec["revoked"]}
+        rec["revoked"] = {"at": now(), "by": "cli"}
+    elif action == "delete":
+        if not rec.get("revoked"):
+            raise Fail(f"revoke share {sid} first (`shares revoke {sid}`); delete only forgets a revoked one")
+        del reg["shares"][sid]
+        write_registry(b, reg, rev)
+        if purge_log:
+            b.delete(f"_shares/log/{sid}.json")
+        return {"target": tname, "share": sid, "action": "deleted"}
+    else:
+        raise Fail(f"unknown shares action {action!r}")
+    reg["shares"][sid] = rec
+    write_registry(b, reg, rev)
+    out = {"target": tname, **_shown(rec, visible_set(b, rec)), "action": action + ("d" if action.endswith("e") else "ed")}
+    if action == "invite":
+        out["url"] = share_link(tcfg, rec, k)
+        out["note"] = "send them this address; they sign in with a code emailed to them"
+    if action == "relink":
+        out["url"] = share_link(tcfg, rec, k)
+        out["note"] = "the earlier links to this share no longer work"
+    return out
 
 
 WORKER_SRC = HERE / "artefacts_worker" / "index.js"
@@ -2929,20 +4072,57 @@ def worker_name(bucket: str) -> str:
     return "sdlc-artefacts-" + re.sub(r"[^a-z0-9-]", "-", bucket.lower())
 
 
-def deploy_index_worker(bucket: str, host: str, zone_name: str, sso: dict | None = None) -> str:
+def worker_vars(sso: dict) -> dict:
+    """The Worker's settings from a target's `sso`: the owner's Access application, and (025) the people shares'."""
+    v = {"ACCESS_TEAM": sso["team"], "ACCESS_AUD": sso["aud"]}
+    if sso.get("share_aud"):
+        v["ACCESS_SHARE_AUD"] = sso["share_aud"]
+    if sso.get("owner_emails"):
+        v["OWNER_EMAILS"] = ",".join(sso["owner_emails"])
+    return v
+
+
+def deploy_index_worker(bucket: str, host: str, zone_name: str, sso: dict | None = None, push: bool = False) -> str:
     """Deploy the Worker that serves the bucket on its hostname (folder URLs → index.html). With `sso`
-    (Cloudflare Access's team domain and the application's AUD), it also accepts Access's sign-in."""
+    (Cloudflare Access's team domain and the application's AUD), it also accepts Access's sign-in. With `push`
+    (024) it runs every minute to send the banners the CLI queued; without, any schedule is removed."""
+    vars_ = {**(worker_vars(sso) if sso else {}), **({"HOST": host} if push else {})}
     with tempfile.TemporaryDirectory() as tmp:
-        shutil.copy(WORKER_SRC, Path(tmp) / "index.js")
+        for f in WORKER_SRC.parent.iterdir():  # index.js and the modules it imports, and package.json
+            if f.is_file() and (f.suffix == ".js" or f.name == "package.json"):
+                shutil.copy(f, Path(tmp) / f.name)
         (Path(tmp) / "wrangler.json").write_text(json.dumps({
             "name": worker_name(bucket), "main": "index.js", "compatibility_date": "2026-11-01",
             "workers_dev": False, "preview_urls": False,
             "routes": [{"pattern": f"{host}/*", "zone_name": zone_name}],
             "r2_buckets": [{"binding": "BUCKET", "bucket_name": bucket}],
-            **({"vars": {"ACCESS_TEAM": sso["team"], "ACCESS_AUD": sso["aud"]}} if sso else {}),
+            **({"vars": vars_} if vars_ else {}),
+            "triggers": {"crons": ["* * * * *"] if push else []},
         }, indent=1))
         run("wrangler", "deploy", "--config", str(Path(tmp) / "wrangler.json"), cwd=Path(tmp))
     return worker_name(bucket)
+
+
+def worker(target: str | None = None, yes: bool = False, zone: str | None = None) -> dict:
+    """Redeploy the Worker that serves a target with this pack's code (after a Worker change, such as 015's
+    /_prefs), keeping the target's settings: its route, its bucket and its Cloudflare Access team and AUD. The
+    signing key is a Worker secret, which a deploy keeps. Without `yes` it says what it would do."""
+    name, t, _ucfg = _target_cfg(target)
+    if t["backend"] != "cloudflare-r2":
+        raise Fail(f"{name} is a {t['backend']} target: only a Cloudflare R2 target has a Worker")
+    bucket, host = t["bucket"], t["host"]
+    zone_name = zone or ".".join(host.split(".")[-2:])
+    sso = t.get("sso") if isinstance(t.get("sso"), dict) and t["sso"].get("team") and t["sso"].get("aud") else None
+    out = {"target": name, "worker": worker_name(bucket), "route": f"{host}/*", "bucket": bucket,
+           "access": bool(sso), "would_run": f"wrangler deploy Worker {worker_name(bucket)} on route {host}/* "
+           f"(bucket {bucket}{', Cloudflare Access ' + sso['team'] if sso else ''}; the signing key is kept)"}
+    if not yes:
+        return {**out, "action": "would-deploy", "next": "confirm, then re-run with --yes"}
+    ok, detail = wrangler_ok()
+    if not ok:
+        raise Fail(f"wrangler isn't signed in: {detail}")
+    deploy_index_worker(bucket, host, zone_name, sso, bool(t.get("push")))
+    return {**out, "action": "deployed"}
 
 
 INDEX_PROBE = "_sdlc/index-check/index.html"
@@ -2963,7 +4143,7 @@ def index_check(base_url: str) -> tuple[bool | None, str]:
 
 def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None,
                confirmed: bool = False, team: str | None = None, aud: str | None = None, email: str | None = None,
-               account: str | None = None, how: bool = False) -> dict:
+               account: str | None = None, how: bool = False, off: bool = False) -> dict:
     if step == "status":
         return setup_status(target)
     name, t, ucfg = _target_cfg(target)
@@ -3024,7 +4204,7 @@ def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None
         b = backend(t)
         if b.get(INDEX_PROBE) is None:
             b.put(INDEX_PROBE, b"<!doctype html><p>" + INDEX_MARK + b"</p>\n", "text/html; charset=utf-8")
-        deploy_index_worker(bucket, host, zone_name, t.get("sso"))
+        deploy_index_worker(bucket, host, zone_name, t.get("sso"), bool(t.get("push")))
         for _ in range(10):  # a new route takes a few seconds to reach the edge
             ok, detail = index_check(t["base_url"])
             if ok is not False:
@@ -3054,7 +4234,7 @@ def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None
         if not key:
             key = secrets.token_urlsafe(32)
             where = store_key(name, key)
-        deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), t.get("sso"))
+        deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), t.get("sso"), bool(t.get("push")))
         proc = subprocess.run(["wrangler", "secret", "put", "SIGNING_KEY", "--name", worker_name(bucket)],
                               input=key, text=True, capture_output=True, cwd=user_config_path().parent)
         if proc.returncode != 0:
@@ -3069,6 +4249,10 @@ def setup_step(step: str, target: str | None, yes: bool, zone: str | None = None
         _mark(ucfg, name, step, ok)
         return {"step": step, "ok": ok, "detail": detail + (f"; signing key kept in {where}" if where else ""),
                 "next": "sign in with `signin` (opens a link in your browser)" if ok else None}
+    if step == "people":
+        return setup_people(name, t, ucfg, yes, zone, email, account)
+    if step == "push":
+        return setup_push(name, t, ucfg, yes, zone, off)
     if step == "sso":
         if how:
             return {"step": "sso", "how": SSO_STEPS.format(host=t["host"])}
@@ -3282,14 +4466,121 @@ def setup_sso(name: str, t: dict, ucfg: dict, team: str | None, aud: str | None,
         return {"step": "sso", "ok": False, "would_run": f"wrangler deploy Worker {worker_name(bucket)} with "
                 f"ACCESS_TEAM={team} and ACCESS_AUD set (it then accepts Access's sign-in; share links move to /_share/)",
                 "next": "confirm, then re-run with --yes"}
-    sso = {"team": team, "aud": aud}
-    deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), sso)
+    sso = {**(t.get("sso") or {}), "team": team, "aud": aud}  # keeps people shares' settings (025)
+    deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), sso, bool(t.get("push")))
     t["sso"] = sso
     save_yaml(user_config_path(), ucfg)
     ok, detail = sso_check(t["base_url"], team)
     _mark(ucfg, name, "sso", ok)
     return {"step": "sso", "ok": ok, "detail": detail,
             "next": "open the site and sign in (`signin` opens it)" if ok else "check the dashboard steps (`setup sso`)"}
+
+
+def provision_people(token: str, account_id: str, host: str) -> str:
+    """The people shares' Access application (025): /_for on the host, admitting anyone who proves an email with a
+    one-time code; the Worker decides what each may see. Made or brought up to date; returns its AUD."""
+    idps = cf_api(token, "GET", f"/accounts/{account_id}/access/identity_providers") or []
+    if not any(i.get("type") == "onetimepin" for i in idps):
+        cf_api(token, "POST", f"/accounts/{account_id}/access/identity_providers",
+               {"name": "One-time PIN", "type": "onetimepin", "config": {}})
+    pols = {p.get("name"): p for p in cf_api(token, "GET", f"/accounts/{account_id}/access/policies") or []}
+    pname, pbody = "artefacts people shares", {"decision": "allow", "include": [{"everyone": {}}]}
+    pid = (cf_api(token, "PUT", f"/accounts/{account_id}/access/policies/{pols[pname]['id']}", {"name": pname, **pbody})
+           if pname in pols else cf_api(token, "POST", f"/accounts/{account_id}/access/policies", {"name": pname, **pbody}))["id"]
+    apps = {a.get("domain"): a for a in cf_api(token, "GET", f"/accounts/{account_id}/access/apps") or []}
+    domain = f"{host}/_for"
+    body = {"name": "artefacts people shares", "domain": domain, "type": "self_hosted", "session_duration": "168h",
+            "app_launcher_visible": False, "allowed_idps": [i["id"] for i in cf_api(token, "GET",
+            f"/accounts/{account_id}/access/identity_providers") or [] if i.get("type") == "onetimepin"],
+            "auto_redirect_to_identity": True, "policies": [{"id": pid, "precedence": 1}]}
+    made = (cf_api(token, "PUT", f"/accounts/{account_id}/access/apps/{apps[domain]['id']}", body) if domain in apps
+            else cf_api(token, "POST", f"/accounts/{account_id}/access/apps", body))
+    return made["aud"]
+
+
+def setup_people(name: str, t: dict, ucfg: dict, yes: bool, zone: str | None, email: str | None = None,
+                 account: str | None = None) -> dict:
+    """People shares (025): their own Access application on /_for (a code emailed to whoever signs in), the owner's
+    email recorded, and the Worker redeployed to know both. Outward-facing: says what it would do without `yes`."""
+    if t.get("backend") != "cloudflare-r2":
+        raise Fail(f"{name} is a {t.get('backend')} target: people shares need Cloudflare Access (a local Worker "
+                   "target turns them on with `people: true` instead)")
+    sso = t.get("sso") or {}
+    if not (sso.get("team") and sso.get("aud")):
+        raise Fail("set up the owner's sign-in first: `setup sso`")
+    host, bucket = t["host"], t["bucket"]
+    if not yes:
+        return {"step": "people", "ok": bool(sso.get("share_aud")),
+                "detail": "set up" if sso.get("share_aud") else "not set up",
+                "would_run": (f"with the Access API token in the keychain (from `setup sso`): make sure Zero Trust's "
+                              f"One-time PIN sign-in is on; create or update the Access policy \"artefacts people shares\" "
+                              f"(allow anyone who proves an email) and the application {host}/_for (one-week sign-in, "
+                              f"One-time PIN only); record your email as the owner; redeploy Worker {worker_name(bucket)} "
+                              f"with ACCESS_SHARE_AUD and OWNER_EMAILS; check that {host}/_for/ asks for a sign-in"),
+                "note": "each person who signs in to a people share uses one of Zero Trust's free seats (50)",
+                "next": "confirm, then re-run with --yes"}
+    account_id, who_ = cf_whoami(account)
+    token = obtain_api_token(name, account_id)
+    share_aud = provision_people(token, account_id, host)
+    owner = (email or who_ or "").strip().lower()
+    t["sso"] = {**sso, "share_aud": share_aud, **({"owner_emails": [owner]} if owner else {})}
+    deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), t["sso"], bool(t.get("push")))
+    save_yaml(user_config_path(), ucfg)
+    ok, detail = people_check(t["base_url"], sso["team"])
+    return {"step": "people", "ok": ok, "detail": detail,
+            "next": "share with someone: `share <id> --to their@email`" if ok else "check the /_for application in Zero Trust"}
+
+
+def setup_push(name: str, t: dict, ucfg: dict, yes: bool, zone: str | None, off: bool = False) -> dict:
+    """Web Push (024): the Worker redeployed with a one-minute schedule that sends the banners the CLI queues; the
+    target marked `push: true` so commands queue them. `off` takes both away. Outward-facing: says what first."""
+    if t.get("backend") != "cloudflare-r2":
+        raise Fail(f"{name} is a {t.get('backend')} target: a local Worker target turns banners on with `push: true`")
+    sso = t.get("sso") or {}
+    if not (sso.get("team") and sso.get("aud")):
+        raise Fail("set up the owner's sign-in first: `setup sso` (only the owner may add a device)")
+    host, bucket = t["host"], t["bucket"]
+    if not yes:
+        return {"step": "push", "ok": bool(t.get("push")) != off, "detail": "on" if t.get("push") else "off",
+                "would_run": (f"redeploy Worker {worker_name(bucket)} " + (
+                    "without its schedule; stop queueing banners" if off else
+                    f"with a schedule every minute (it sends the banners queued in {bucket}/_push/outbox/ to your "
+                    f"devices; it makes its own push key there on first use) and HOST={host}; then queue a banner "
+                    f"after each publish, move or delete")),
+                "note": None if off else "turn banners on in each device's Settings; on iPhone or iPad, in the Home Screen app",
+                "next": "confirm, then re-run with --yes"}
+    t["push"] = not off
+    deploy_index_worker(bucket, host, zone or ".".join(host.split(".")[-2:]), sso, not off)
+    save_yaml(user_config_path(), ucfg)
+    return {"step": "push", "ok": True, "detail": "off: no schedule, nothing queued" if off else
+            "on: the Worker sends queued banners every minute",
+            "next": None if off else "open the site, Settings, turn on Notification banners on each device"}
+
+
+def push_status(target: str | None = None) -> dict:
+    """The devices banners go to (labels, never their push addresses), what's waiting, and the last send."""
+    name, t, _ucfg = _target_cfg(target)
+    b = backend(t)
+    subs = read_json(b, "_push/subs.json") or {}
+    state = read_json(b, "_push/state.json") or {}
+    waiting = len(b.list(PUSH_OUTBOX)) if hasattr(b, "list") else None
+    devs = [{"id": i, "label": d.get("label"), "only": d.get("only", "all"), "added": d.get("created"),
+             "last_status": d.get("last_status"), "last_at": d.get("last_at")} for i, d in (subs.get("devices") or {}).items()]
+    return {"target": name, "push": bool(t.get("push")), "devices": devs, "waiting": waiting,
+            "last_sent": state.get("last_sent"),
+            "next": None if t.get("push") else "turn banners on: `setup push` (it says what it will do first)"}
+
+
+def people_check(base_url: str, team: str) -> tuple[bool, str]:
+    """/_for asks for Access's sign-in (a redirect to the team), so only a proven email reaches the Worker there."""
+    base = base_url.rstrip("/")
+    for _ in range(10):
+        status, headers, _body = http_probe(base + "/_for/")
+        loc = {k.lower(): v for k, v in headers.items()}.get("location", "")
+        if status in (301, 302, 303, 307, 308) and team in loc:
+            return True, f"{base}/_for/ asks for a sign-in (a code emailed to the person)"
+        time.sleep(3)
+    return False, f"{base}/_for/ answered {status} without sending you to {team}: is the /_for application saved?"
 
 
 def sso_check(base_url: str, team: str) -> tuple[bool, str]:
@@ -3327,12 +4618,9 @@ def serve(target: str | None, port: int | None) -> dict:
     port = port or (int(m.group(1)) if m else 8799)
     root = Path(os.path.expanduser(t["path"]))
     root.mkdir(parents=True, exist_ok=True)
-    print(f"serving {root} at http://localhost:{port}/_/  (Ctrl-C to stop)", file=sys.stderr)
-    try:
-        subprocess.run([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1", "-d", str(root)],
-                       check=False)
-    except KeyboardInterrupt:
-        pass
+    srv = http_server(port, root)
+    print(f"serving {root} at http://localhost:{port}/_/  (Ctrl-C to stop)", file=sys.stderr, flush=True)
+    serve_until_stopped(srv)
     return {"served": str(root), "port": port}
 
 
@@ -3349,6 +4637,7 @@ def setup_status(target: str | None) -> dict:
     todo = [s for s in steps if s not in verified]
     return {"config": str(user_config_path()), "target": name, "backend": t["backend"],
             "layout": t.get("layout"), "verified": verified, "complete": not todo,
+            "people": bool((t.get("sso") or {}).get("share_aud")), "push": bool(t.get("push")),
             "next": f"setup {todo[0]}" if todo else None}
 
 
@@ -3362,7 +4651,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("setup")
-    s.add_argument("step", choices=["status", "target", *SETUP_ORDER, "sso"])
+    s.add_argument("step", choices=["status", "target", *SETUP_ORDER, "sso", "people", "push"])
+    s.add_argument("--off", action="store_true", help="push: turn banners off (the Worker's schedule removed)")
     s.add_argument("--target")
     s.add_argument("--yes", action="store_true", help="carry out the outward-facing action the step proposed")
     s.add_argument("--confirmed", action="store_true", help="index: the user saw the probe page in a browser")
@@ -3379,6 +4669,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--email", help="sso: who may sign in (default: your Cloudflare login's email)")
     s.add_argument("--account", help="sso: the Cloudflare account (id or name), if you have several")
     s.add_argument("--how", action="store_true", help="sso: the dashboard steps, to do it by hand")
+
+    s = sub.add_parser("push", help="Web Push banners (024): the devices they go to")
+    s.add_argument("what", choices=["status"])
+    s.add_argument("--target")
 
     s = sub.add_parser("init")
     s.add_argument("--project")
@@ -3415,13 +4709,54 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--target")
     s.add_argument("--ttl", default="30d")
     s.add_argument("--print", dest="show", action="store_true", help="print the link instead of opening it")
-    s = sub.add_parser("share", help="a time-limited link to one artefact, for someone else")
-    s.add_argument("id")
-    s.add_argument("--ttl", default="7d")
+    s = sub.add_parser("share", help="share one artefact, a folder, or everything: a recorded link that can be revoked",
+                       description="Share an artefact (its id), a folder (--path: a repo folder of this project, or a "
+                       "group/project address) or --everything, as a link anyone holding it can open until it expires. "
+                       "Dry-run a folder share first and show the user what it lists. `shares` manages them.")
+    s.add_argument("id", nargs="?", help="the artefact to share")
+    s.add_argument("--path", help="a folder to share instead: what's published under it now, and later (unless --snapshot)")
+    s.add_argument("--everything", action="store_true", help="everything on the target")
+    s.add_argument("--hide", action="append", default=[], help="leave out an artefact or a folder (repeatable)")
+    s.add_argument("--snapshot", action="store_true", help="only what's there now; later publishes stay out")
+    s.add_argument("--versions", action="store_true", help="also show earlier versions (default: the current one)")
+    s.add_argument("--label", help="a name for it in `shares` and the panel")
+    s.add_argument("--ttl", help="how long it lasts: 12h, 7d, 4w (at most 90d); a people share (--to) defaults to 30d and "
+                   "may say never")
+    s.add_argument("--to", action="append", help="only these people (emails; repeat, or comma-separated): each signs in "
+                   "with a code emailed to them")
+    s.add_argument("--dry-run", action="store_true", help="list what it would show; share nothing")
+    s.add_argument("--target")
+    s = sub.add_parser("shares", help="list and manage shares: show, hide, unhide, extend, link, relink, revoke, delete, log")
+    s.add_argument("action", nargs="?", default="list",
+                   choices=["list", "show", "hide", "unhide", "extend", "link", "relink", "revoke", "delete", "log",
+                            "invite", "uninvite"])
+    s.add_argument("sid", nargs="?", help="the share's id (s_…)")
+    s.add_argument("refs", nargs="*", help="for hide/unhide: artefact ids, addresses or folders; for invite/uninvite: emails")
+    s.add_argument("--ttl", help="for extend: how long from now (at most 90d; a people share may say never)")
+    s.add_argument("--purge-log", action="store_true", help="for delete: also remove its access log")
+    s.add_argument("--limit", type=int, default=50, help="for log: how many entries, newest first (default 50)")
     s.add_argument("--target")
     s = sub.add_parser("serve", help="serve a dir target over http so its viewer works (local trials)")
     s.add_argument("--target")
     s.add_argument("--port", type=int)
+    s = sub.add_parser("delete", help="take an artefact off the site and out of the registry; it shows in the "
+                       "viewer's Deleted area, versions kept, until `restore` (files in git are left alone)")
+    s.add_argument("id")
+    s.add_argument("--target")
+    s.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("feed", help="this project's feed: its newest events (what the viewer's Feed shows)",
+                       description="Show this project's newest events. --rebuild makes the feed again from the records, "
+                       "which don't keep tag and description changes, rollbacks, or earlier removals and republishes: "
+                       "always run it with --dry-run first and ask the user. The replaced feed is kept; --undo puts it back.")
+    s.add_argument("--target", help="the target to read (default: the repo's)")
+    s.add_argument("--rebuild", action="store_true", help="make the feed again from the records (lossy: dry-run it first)")
+    s.add_argument("--dry-run", action="store_true", help="say what a rebuild or undo would do: what it keeps and drops")
+    s.add_argument("--yes", action="store_true", help="let a rebuild drop events the records can't make again (the user's yes)")
+    s.add_argument("--undo", action="store_true", help="put back the feed the last rebuild replaced")
+    s.add_argument("-n", "--limit", type=int, default=20, help="how many events to show (default 20)")
+    s = sub.add_parser("restore", help="bring a deleted artefact back into the registry (unpublished)")
+    s.add_argument("ref", help="its id, or its address")
+    s.add_argument("--target")
     for name in ("publish", "versions", "unpublish", "open"):
         s = sub.add_parser(name)
         s.add_argument("id", nargs="?" if name in ("open", "publish") else None)
@@ -3431,9 +4766,14 @@ def main(argv: list[str] | None = None) -> int:
             s.add_argument("--all", action="store_true", help="every artefact, one at a time")
             s.add_argument("--changed", action="store_true", help="only those changed or moved since their last publish")
             s.add_argument("--tag", action="append", help="with --all/--changed: only artefacts with this tag")
+            s.add_argument("--include-new", action="store_true",
+                           help="with --changed: also those never published (left out otherwise)")
             s.add_argument("--preview", action="store_true",
                            help="with --dry-run: build into a temp folder and serve it on localhost (nothing published)")
             s.add_argument("--port", type=int, help="the preview's port (default: a free one)")
+            s.add_argument("--into", help="with --preview: keep the copy in this folder (emptied first)")
+            s.add_argument("--dev", action="store_true",
+                           help="with --preview: link the copy's viewer to its source, so viewer edits show on a reload")
     s = sub.add_parser("adopt", help="register pages where they live in feature folders (no copy); safe to repeat")
     s.add_argument("paths", nargs="*", help="pages or folders (repo paths, or paths under changes/)")
     s.add_argument("--from-index", help="a file listing page paths, e.g. changes/000-INDEX/ARTEFACTS.md")
@@ -3461,6 +4801,17 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("viewer", help="update a target's viewer pages only (after a viewer-only change)")
     s.add_argument("--target")
     s.add_argument("--dry-run", action="store_true")
+    s.add_argument("--force", action="store_true", help="replace the target's viewer even if it was built later")
+    s = sub.add_parser("search", help="find artefacts by what they say (and their details): this repo, or --published")
+    s.add_argument("query", help='the words, every one must match; as in the viewer, name:, tag: (#x), folder:, kind:, '
+                   'text:, desc:, file:, feature:, commit:, is:unpublished, after:/before: YYYY-MM-DD, "a phrase", -leave-out')
+    s.add_argument("--published", action="store_true", help="search everything published to the target, every project")
+    s.add_argument("--target")
+    s.add_argument("--limit", type=int, default=20)
+    s = sub.add_parser("worker", help="redeploy the Worker that serves a target with this pack's code (after a Worker change)")
+    s.add_argument("--target")
+    s.add_argument("--zone", help="the Cloudflare zone (default: the host's last two labels)")
+    s.add_argument("--yes", action="store_true", help="deploy (without it: say what it would do)")
     s = sub.add_parser("urls", help="every artefact's URL, by id and by repo path")
     s.add_argument("--target")
     s.add_argument("--tag", action="append", help="only artefacts with this tag")
@@ -3473,11 +4824,15 @@ def main(argv: list[str] | None = None) -> int:
     try:
         out = dispatch(a)
     except Fail as exc:
+        push_flush()  # what was recorded before the failure still gets its banner
         if a.json:
             print(json.dumps({"ok": False, "error": str(exc)}))
         else:
             print(f"✗ {exc}", file=sys.stderr)
         return 1
+    note = push_flush()
+    if note and isinstance(out, dict):
+        out["push"] = note
     if a.json:
         print(json.dumps(out, indent=1, default=str))
     else:
@@ -3493,14 +4848,23 @@ def dispatch(a):
             if not (a.name and a.backend):
                 raise Fail("setup target needs --name and --backend")
             return setup_target(a.name, a.backend, a.bucket, a.host, a.path, a.layout, a.default)
-        return setup_step(a.step, a.target, a.yes, a.zone_id, a.confirmed, a.team, a.aud, a.email, a.account, a.how)
+        return setup_step(a.step, a.target, a.yes, a.zone_id, a.confirmed, a.team, a.aud, a.email, a.account, a.how, a.off)
     if a.cmd == "signin":
         return signin(a.target, a.ttl, a.show)
     if a.cmd == "viewer":
-        return viewer(a.target, a.dry_run)
+        return viewer(a.target, a.dry_run, a.force)
+    if a.cmd == "worker":
+        return worker(a.target, a.yes, a.zone)
+    if a.cmd == "push":
+        return push_status(a.target)
+    if a.cmd == "search" and a.published:
+        return search(Repo(a.repo), a.query, True, a.target, a.limit)
     repo = Repo(ledger_root(a.repo))
     if a.cmd == "share":
-        return share(repo, a.id, a.ttl, a.target)
+        return share(repo, a.id, a.ttl, a.target, a.path, a.everything, a.versions, a.label, a.hide, a.snapshot, a.dry_run,
+                     a.to)
+    if a.cmd == "shares":
+        return shares(repo, a.action, a.sid, a.refs, a.ttl, a.target, a.purge_log, a.limit)
     if a.cmd == "init":
         return init(repo, a.project, a.group, a.target)
     if a.cmd == "new":
@@ -3520,6 +4884,8 @@ def dispatch(a):
         return describe(repo, a.id, a.text, a.clear)
     if a.cmd == "created":
         return created(repo, a.id, a.date, a.auto)
+    if a.cmd == "search":
+        return search(repo, a.query, False, a.target, a.limit)
     if a.cmd == "link":
         return link(repo)
     if a.cmd == "publish":
@@ -3528,11 +4894,11 @@ def dispatch(a):
                 raise Fail("--preview goes with --dry-run: publish --all --dry-run --preview")
             if a.changed:
                 raise Fail("--preview shows every artefact: use --all or an id, not --changed")
-            return preview(repo, a.id, a.target, a.port)
+            return preview(repo, a.id, a.target, a.port, into=a.into, dev=a.dev)
         if a.all or a.changed:
             if a.id:
                 raise Fail("give an id, or --all / --changed, not both")
-            return publish_many(repo, a.changed, a.target, a.dry_run, a.tag)
+            return publish_many(repo, a.changed, a.target, a.dry_run, a.tag, a.include_new)
         if not a.id:
             raise Fail("publish which? give an id, or --all / --changed")
         return publish(repo, a.id, a.target, a.dry_run)
@@ -3553,6 +4919,12 @@ def dispatch(a):
         return rollback(repo, a.id, a.commit, a.target)
     if a.cmd == "unpublish":
         return unpublish(repo, a.id, a.target)
+    if a.cmd == "delete":
+        return delete(repo, a.id, a.target, a.dry_run)
+    if a.cmd == "restore":
+        return restore(repo, a.ref, a.target)
+    if a.cmd == "feed":
+        return feed(repo, a.target, a.rebuild, a.dry_run, a.limit, a.yes, a.undo)
     if a.cmd == "serve":
         return serve(a.target, a.port)
     if a.cmd == "open":

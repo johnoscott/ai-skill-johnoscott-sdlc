@@ -2,6 +2,99 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 024 Web Push: banners with the viewer closed — 2026-12-09
+
+- The owner's devices get banners for new changes even with the viewer closed: each publish, move or delete queues them in the bucket, and the Worker sends them once a minute (several in one run make one summary). Clicking one opens that change in the Feed.
+- Settings: the Notification banners switch subscribes this device; the devices are listed, with remove, Only publishes and Send a test. Where Web Push isn't available it falls back to 023's page banners.
+- `setup push [--off]` turns it on for a site (says what first); `push status` lists the devices; every Worker redeploy keeps the schedule. `make dev-share` runs it locally.
+- iPhone and iPad get banners in the Home Screen app; checking that is backlog 024.B1.
+
+## 025 Sharing, part 2: who opened it, the owner's panel, shares for named people — 2026-12-09
+
+- An access log per share: each opening and page viewed (time, page, a cut-down IP, country, browser; by email for people shares), kept 180 days and 2,000 entries; `shares log <s_id>`.
+- The owner's Shares panel in the viewer (signed in through Cloudflare Access): make a share from an artefact or a folder, copy its link, hide or show what it covers, extend it, give it a new link, see who opened it, revoke or delete. A recipient sees a "Shared with you" banner, and "This share has ended" if it's revoked during the visit.
+- Shares for named people: `share <id> --to <email>` (or "Only these people" in the panel). Each person signs in at `/_for/…` with a code emailed to them and sees what's shared with their email; such a share may last until revoked. `shares invite|uninvite`; `setup people` makes the sign-in once per site.
+- `make dev-share` runs the real Worker locally, with a stand-in for Cloudflare's sign-in on `/_for`.
+
+## 022 Sharing, part 1: shares as records — 2026-12-08
+
+- `share <id>`, `share --path <folder>` (with `--hide`, `--snapshot`) and `share --everything`, each a recorded link with an expiry (at most 90 days) and `--versions` for earlier versions; `--dry-run` lists what it would show.
+- `shares` lists and manages them: show, hide/unhide, extend, link, relink (a new link that ends the old), revoke (on the recipient's next request), delete.
+- The Worker reads the share records on every shared request and cuts indexes, feed and metadata down to what a share shows; `_shares/` is never served. Share links made before 022 no longer work.
+- Testing: the real Worker runs against a folder bucket in the tests, and locally with `make dev-share` (`make share ARGS=…`).
+- Still to come (022.B1): the access log, the owner's Shares panel, shares for named people.
+
+## 023 macOS banners and auto-refresh — 2026-12-08
+
+- The viewer's **Settings** (⚙ beside the bell): **macOS banners** turn new feed events into system notifications (thumbnail, what happened, by whom) while the viewer isn't in front; clicking one shows the event in the Feed. Permission is asked once, on your click.
+- **Auto-refresh** (on by default): new artefacts and changes appear without a reload, where you were; a new viewer version reloads the page when idle. Off, the status bar offers it.
+- Closed-app notifications (Web Push) are still to come.
+
+## 021 A safe feed rebuild — 2026-12-08
+
+- `feed --rebuild` says what it keeps and drops (its dry run names the events the records can't make again); one that would drop events refuses without `--yes`. The replaced feed is kept and `feed --undo` puts it back. `feed --help` describes every flag; events also show their local time.
+- The skill tells an agent to dry-run a rebuild and ask, never to copy a feed file by hand, and that the Feed shows new events live as cards.
+- Page checks and thumbnails prefer a `chrome-headless-shell` (on `PATH` or in the usual caches) over the Chrome app; `SDLC_CHROME` still wins.
+- From the agent trial's third run (24 of 25; prompt 25 lost 6 events to an unasked rebuild); the re-check passed 4 of 4.
+- The Feed's List (shipped alongside, #23): centred with a timeline, controls that stay in view, Quick Look on every thumbnail.
+
+## 020 The Feed and notifications — 2026-12-08
+
+- The viewer's second view, **Feed** (⌘2): what happened, newest first, by day, as a List (three lines: what happened, the commit, the path and who) or Posts (one column, the thumbnail full width), each with its size on the slider; filters, Starred only, "new since your last visit", folded runs of publishes; Quick Look opens the version an event made.
+- Notification cards with thumbnails arrive while the viewer is open (checked every minute); a bell counts what you haven't seen.
+- Every command that changes the site writes its event to the project's `feed.json` (the newest 500), seeded from the records' history; `artefacts.py feed [--rebuild]`.
+- Previews serve in-process: a taken port is a plain error, stopping a preview stops its server, and thumbnails no longer drop under load.
+
+## 019 Agents search and manage artefacts on their own — 2026-12-08
+
+- `artefacts.py search` takes the viewer's syntax (`name:`, `tag:`/`#`, `folder:`, `kind:`, `text:`, `desc:`, `file:`, `feature:`, `commit:`, `is:unpublished`/`is:deleted`, `after:`/`before:`, phrases, `-exclude`), locally and with `--published`.
+- `adopt` registers any committed page, Markdown file, PDF or folder in place; a `git mv` is followed on the next publish; a first publish no longer writes into `artefacts.yaml`.
+- `publish --changed` leaves never-published artefacts alone (`--include-new` adds them); publishing again content an earlier version holds makes that version current (`republished`), no copy.
+- `unpublish` also removes the indexed text. New `delete` and `restore`: the viewer strikes deleted artefacts through where they stand, lists them in a side-bar Deleted area, and can hide them.
+- The skill's description names the everyday questions; a "never by hand" table maps each request to its command; batches need a dry run and a yes.
+- Tested by a fresh agent in a peer session: 14 pass, 5 partial, then 8 of 8 after the fixes (the trial is published as an artefact).
+
+## 014 Search what artefacts say — 2026-12-07
+
+- Each publish keeps the current version's text beside it (a page's visible and alt text, Markdown, a PDF's text); `publish --all` fills it in for artefacts published before, without new versions.
+- The viewer's search matches inside the content too, with a snippet marking where.
+- The search moved to a title bar, centred on the content, with the view tabs on its left. Focusing it lists recent searches; its "Search by" form writes Gmail-style queries: `name:`, `tag:`/`#`, `folder:`, `kind:`, `text:`, `desc:`, `file:`, `feature:`, `commit:`, `is:starred`, `after:`/`before:`, `"phrases"`, `-exclude`.
+- The viewer's icons are Lucide's, inlined, replacing the text glyphs.
+- `artefacts.py search "<words>" [--published] [--json]` lets agents find artefacts by what they say.
+
+## 015 Stars that follow you — 2026-12-07
+
+- Signed in, your stars follow you to every browser and device: the Worker keeps each person's stars in the bucket (`/_prefs`), merged so the later star or unstar wins; the browser keeps a copy for offline and local previews. Share links can't read or save them.
+- `artefacts.py worker [--yes]` redeploys the site's Worker with this pack's code and the target's settings.
+
+## 018 A child repo's own artefacts ledger — 2026-12-07
+
+- In a workspace, a child repo whose `sdlc.yaml` says `artefacts: {ledger: here}` keeps its own artefacts: its registry and publish log live in the child, "committed" means committed in the child's git, and it publishes under its own project name (`<group>/<child>/<id>`), never colliding with the workspace's. The group page lists both.
+- `sdlc doctor` accepts the `artefacts` key in `sdlc.yaml`.
+
+## 017 Thumbnail controls: hover to enlarge, and Quick Look — 2026-12-07
+
+- Small thumbnails (List, Home, the Carousel strip, Timeline cards) show a larger copy with their title after a short hover.
+- Larger thumbnails (Cards; List and Home with the size turned up) have a Quick Look button: the artefact live over three quarters of the window, stepping with ← → / ↑ ↓ through the list as the view shows it, without flashing.
+- Space opens and closes Quick Look on the focused or picked item, as in Finder; it's in the address (`?look=`) and the browser history.
+- On touch screens, no hover copies, and the button is always shown.
+
+## 013 The artefact page in the VS Code look, and artefacts in the file tree — 2026-12-07
+
+- An artefact's own page: a top bar with Back (to the view you came from) and the breadcrumbs, the status bar, VS Code headings, table and buttons.
+- The folder tree can list artefacts as files with their type icons; a click selects one in the current view, hover gives ↗ and copy-link. Folder rows open and close like VS Code's explorer, with expand-all / collapse-all on hover.
+- The side bar's head (☰, name, search) is always shown; the side bar is resizable; the activity bar is gone; Thumbnails is renamed Cards.
+- Keys: ⌘1–⌘5 for the views, ⌘F to search, ⌘\ for the side bar; holding ⌘ shows them.
+- Home's hero steps through the last ten changes by itself, with a timer line, play / pause and hover-to-show.
+- All Starred narrows every view to the starred artefacts; a tag click chooses one tag, Shift-click adds, ✕ clears.
+- Cards: Details (Thumbnail / Name / Details), Group by (Folder / None / Tag / Day), Sort by (shared with the List). The List: Group by Folder / None / Tag / Day.
+- The Carousel's title, description and date sit above the live preview.
+
+### Fixed
+
+- A publish from an older installed pack no longer reverts a newer live viewer: viewer copies carry a build stamp, a later-built viewer is kept (`viewer --force` overrides), and `viewer` reads the upload back.
+- `ledger.py where` prints no YAML anchors.
+
 ## 012 A generic pack: any git repo, or a workspace of repos — 2026-12-06
 
 - `ledger.py`: shape, next number, sync, status, gate, archive, bump, configured commands and hooks.

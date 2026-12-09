@@ -190,9 +190,9 @@ def test_batch_carries_on_past_a_failure_and_exits_non_zero(deck):
     art.adopt(r, [], None, True, False)
     commit(r.root, "adopt")
     write(r.root, "changes/700-SHARING/700.90-SAMPLE.html", "<h1>edited, not committed</h1>")
-    out = art.publish_many(fresh(r), changed_only=True)
+    out = art.publish_many(fresh(r), changed_only=True, include_new=True)
     assert out["failed"] == 1 and out["ok"] is False and out["counts"]["published"] == 3
-    assert art.main(["-C", str(r.root), "--json", "publish", "--changed"]) == 1
+    assert art.main(["-C", str(r.root), "--json", "publish", "--changed", "--include-new"]) == 1
     assert art.main(["-C", str(r.root), "--json", "publish", "--changed", "x"]) == 1
 
 
@@ -254,6 +254,31 @@ def test_preview_builds_a_throwaway_copy_and_touches_nothing_real(deck):
     assert (r.log_path.read_text() if r.log_path.exists() else None) == log_before
     assert art.PREVIEW is None and art.target_for(r.config(), None)[0] != "preview"
 
+
+
+def test_a_dev_preview_keeps_its_folder_and_links_the_viewer_to_its_source(deck, tmp_path):
+    r, _bucket = deck
+    art.adopt(r, [], None, True, False)
+    commit(r.root, "adopt")
+    into = tmp_path / "dev" / "preview"
+    out = art.preview(fresh(r), None, None, 8124, serve_it=False, into=str(into), dev=True)
+    assert out["failed"] == 0 and art.Path(out["folder"]) == into.resolve()
+    js = into / "_viewer" / "app.js"
+    assert js.is_symlink() and js.resolve() == (art.VIEWER_SRC / "app.js").resolve()
+    # run again: the preview's own folder is emptied and rebuilt
+    (into / "stale.txt").write_text("old")
+    art.preview(fresh(r), None, None, 8124, serve_it=False, into=str(into), dev=True)
+    assert not (into / "stale.txt").exists() and js.is_symlink()
+
+
+def test_a_preview_never_empties_a_folder_it_did_not_make(deck, tmp_path):
+    r, _bucket = deck
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    (mine / "keep.txt").write_text("precious")
+    with pytest.raises(art.Fail):
+        art.preview(fresh(r), None, None, 8125, serve_it=False, into=str(mine))
+    assert (mine / "keep.txt").read_text() == "precious"
 
 # ----------------------------------------------------------------- self-contained pages
 
@@ -558,7 +583,7 @@ def test_tags_are_kept_shown_filtered_and_change_no_version(deck):
     assert [row["id"] for row in art.status(fresh(r), ["wizard"])] == ["i531-pages"]
     assert list(art.urls(fresh(r), None, ["wizard"])["by_id"]) == ["i531-pages"]
     commit(r.root, "tags")
-    first = art.publish_many(fresh(r), changed_only=True)
+    first = art.publish_many(fresh(r), changed_only=True, include_new=True)
     assert first["failed"] == 0
     addr = "acme/widget-app/i531-pages"
     meta = json.loads((bucket / addr / "_/index.json").read_text())
@@ -740,7 +765,7 @@ def test_records_carry_when_each_version_was_made(deck):
     r, bucket = deck
     art.adopt(r, [], None, True, False)
     commit(r.root, "adopt")
-    art.publish_many(fresh(r), changed_only=True)
+    art.publish_many(fresh(r), changed_only=True, include_new=True)
     addr = "acme/widget-app/i531-pages"
     meta = json.loads((bucket / addr / "_/index.json").read_text())
     want = git(r.root, "show", "-s", "--format=%aI", meta["current"])
@@ -769,7 +794,7 @@ def test_created_is_stored_for_each_artefact(deck):
     shown = art.created(fresh(r), "i531-pages")
     assert shown["created"] == "2025-03-01T09:30:00Z" and shown["stored"] and shown["from_git"] == first
     commit(r.root, "adopt")
-    art.publish_many(fresh(r), changed_only=True)
+    art.publish_many(fresh(r), changed_only=True, include_new=True)
     addr = "acme/widget-app/i531-pages"
     meta = json.loads((bucket / addr / "_/index.json").read_text())
     assert meta["created"] == "2025-03-01T09:30:00Z"
@@ -782,7 +807,7 @@ def test_created_is_stored_for_each_artefact(deck):
     assert len(json.loads((bucket / addr / "_/index.json").read_text())["versions"]) == 1
 
 
-def test_publish_fills_in_a_missing_created(deck):
+def test_publish_works_out_a_missing_created_without_touching_the_registry(deck):
     r, bucket = deck
     art.adopt(r, [], None, True, False)
     cfg = r.config()
@@ -791,8 +816,11 @@ def test_publish_fills_in_a_missing_created(deck):
     commit(r.root, "adopt")
     art.publish(fresh(r), "i531-pages", dry_run=True)
     assert "created" not in fresh(r).config()["artefacts"]["i531-pages"]  # a dry run writes nothing
+    before = r.config_path.read_text()
     art.publish(fresh(r), "i531-pages")
-    assert fresh(r).config()["artefacts"]["i531-pages"]["created"]
+    # 019: publish works the date out from git for the record, and leaves the registry as it was (no dirty tree)
+    assert r.config_path.read_text() == before
+    assert json.loads((bucket / "acme/widget-app/i531-pages/_/index.json").read_text())["created"]
 
 
 def test_viewer_updates_the_viewer_pages_only(deck):
@@ -812,7 +840,7 @@ def test_dry_run_reports_a_created_date_change(deck):
     commit(r.root, "adopt")
     art.publish(fresh(r), "i531-pages")
     assert art.publish(fresh(r), "i531-pages", dry_run=True)["action"] == "unchanged"
-    assert {x["action"] for x in art.publish_many(fresh(r), True, dry_run=True)["artefacts"]} <= {"unchanged", "would-publish"}
+    assert {x["action"] for x in art.publish_many(fresh(r), True, dry_run=True)["artefacts"]} <= {"unchanged", "would-publish", art.NEVER_PUBLISHED}
     cfg = r.config()
     cfg["artefacts"]["i531-pages"]["created"] = "2020-01-02T00:00:00Z"
     art.save_yaml(r.config_path, cfg)
@@ -982,3 +1010,37 @@ def test_check_needs_no_setup_and_takes_a_page_where_it_is(tmp_path, monkeypatch
     with pytest.raises(art.Fail, match="not a path"):
         art.check(r, "changes/nope.html", runtime=False)
     assert sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if ".git" not in p.parts) == before
+
+
+def test_an_older_viewer_never_replaces_a_newer_one(deck, monkeypatch):
+    """Every publish uploads its pack's viewer: an older install publishing must not undo a newer viewer."""
+    r, bucket = deck
+    monkeypatch.setattr(art, "viewer_stamp", lambda: "2026-12-07T10:00:00Z")
+    assert art.viewer()["action"] == "updated"
+    newer = json.loads((bucket / "_viewer/version.json").read_text())
+    assert newer["built"] == "2026-12-07T10:00:00Z"
+    (bucket / "_viewer/app.js").write_text("// a newer viewer")  # the target's copy differs from this one
+    (bucket / "_viewer/version.json").write_text(json.dumps({**newer, "sha256": "other"}))
+    monkeypatch.setattr(art, "viewer_stamp", lambda: "2026-12-06T10:00:00Z")  # this copy is older
+    res = art.viewer()
+    assert res["action"] == "kept-newer" and (bucket / "_viewer/app.js").read_text() == "// a newer viewer"
+    b = art.backend({"backend": "dir", "path": str(bucket)})
+    assert art.ensure_viewer(b) == "kept-newer"  # a publish leaves it too
+    assert art.viewer(force=True)["action"] == "updated"
+    assert (bucket / "_viewer/app.js").read_text() != "// a newer viewer"
+
+
+def test_an_unstamped_live_viewer_is_replaced(deck, monkeypatch):
+    r, bucket = deck
+    (bucket / "_viewer").mkdir(parents=True)
+    (bucket / "_viewer/version.json").write_text(json.dumps({"sha256": "old", "at": "2026-12-01T00:00:00Z"}))
+    monkeypatch.setattr(art, "viewer_stamp", lambda: "")
+    assert art.viewer()["action"] == "updated"
+
+
+def test_the_build_stamps_a_script_folder():
+    from sdlc import render
+    skill = next(s for s in render.load_skills() if s.name == "artefacts")
+    files = render.skill_scripts(skill, "artefacts")
+    stamp = json.loads(files["skills/artefacts/scripts/artefacts_viewer/.built.json"])
+    assert stamp["at"].endswith("Z") and len(stamp["at"]) == 20
