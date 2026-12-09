@@ -254,7 +254,8 @@ body.modal-open { overflow: hidden; }
 .modal-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
 .modal-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .modal-bar .btn { font-size: .85rem; }
-.modal-body { flex: 1; width: 100%; border: 0; background: #fff; }
+.modal-body { flex: 1; width: 100%; border: 0; background: var(--bg); }
+iframe.calm { visibility: hidden; }  /* until the page inside is themed: no white flash in dark mode */
 .modal-body.gone { display: grid; place-items: center; background: var(--bg); }
 .sheet-body { overflow: auto; padding: 20px; background: var(--bg); }
 .sheet-body .card { font: inherit; color: inherit; text-align: left; padding: 0; cursor: pointer; }

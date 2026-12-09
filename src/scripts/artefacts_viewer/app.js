@@ -942,10 +942,10 @@
               el("a", { href: href(r), class: "btn" }, "Its page"),
               c.unpublished ? null : el("a", { href: liveUrl(r), class: "btn", target: "_blank", rel: "noopener" }, "Open ", ico("external-link", 13)),
               closeBtn())),
-          ver ? el("iframe", { class: "modal-body", src: at("_v", bp, ver) + "/" + (c.type === "pdf" && c.source ? c.source.split("/").pop() : ""), title: `${c.title || r.name}, ${ver}` })
+          ver ? calmFrame(el("iframe", { class: "modal-body", src: at("_v", bp, ver) + "/" + (c.type === "pdf" && c.source ? c.source.split("/").pop() : ""), title: `${c.title || r.name}, ${ver}` }))
             : c.unpublished
               ? el("div", { class: "modal-body gone" }, picture(c), el("p", { class: "muted" }, "Unpublished: every version is still kept."))
-              : el("iframe", { class: "modal-body", src: liveUrl(r), title: c.title || r.name })));
+              : calmFrame(el("iframe", { class: "modal-body", src: liveUrl(r), title: c.title || r.name }))));
       wrap.step = many ? step : null;
       wrap.look = true;
       return wrap;
@@ -3106,6 +3106,25 @@
     } catch { /* not reachable: leave it to color-scheme */ }
   };
   document.addEventListener("load", (e) => { if (e.target.tagName === "IFRAME") themeFrame(e.target); }, true);
+  // No white flash: the load event waits for every image and font, and a page painted before it shows in
+  // its light default. So a frame stays hidden (over the viewer's own background) until its document
+  // exists, is themed at once, and has parsed; then it shows. A slow page shows after 2 s regardless.
+  function calmFrame(f) {
+    f.classList.add("calm");
+    const t0 = performance.now();
+    const tick = () => {
+      if (!f.isConnected && performance.now() - t0 > 100) return;
+      let doc = null;
+      try { doc = f.contentDocument; } catch { /* another origin: wait for load */ }
+      const real = doc && doc.documentElement && doc.URL !== "about:blank";
+      if (real) themeFrame(f);
+      if ((real && doc.readyState !== "loading") || performance.now() - t0 > 2000) { f.classList.remove("calm"); return; }
+      requestAnimationFrame(tick);
+    };
+    f.addEventListener("load", () => { themeFrame(f); f.classList.remove("calm"); }, { once: false });
+    requestAnimationFrame(tick);
+    return f;
+  }
   const paintTheme = () => {
     document.querySelectorAll("iframe").forEach(themeFrame);
     document.querySelectorAll("img.timg").forEach((i) => i._thumb && paintThumb(i));  // thumbnails follow the theme
