@@ -1165,3 +1165,23 @@ body.shared .star, body.shared .starsec, body.shared .delsec, body.shared .shbtn
 .crumb-off { color: var(--muted); }
 .shended { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 92%, transparent); }
 .shended > div { max-width: 26rem; text-align: center; padding: 24px; }
+
+/* the Inspector on an artefact's page: the record, and every thumbnail with when it was written */
+.inspector { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 8px; }
+.inspector > summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 8px; }
+.inspector > summary::-webkit-details-marker { display: none; }
+.inspector > summary h2 { display: inline; margin: 0; }
+.inspector > summary::before { content: "▸"; color: var(--muted); }
+.inspector[open] > summary::before { content: "▾"; }
+.insp-body h3 { margin: 22px 0 8px; }
+.insp-body pre { max-height: 420px; overflow: auto; font-size: .78rem; background: var(--code, rgb(127 127 127 / .08)); padding: 8px 10px; border-radius: 6px; }
+table.kv { border-collapse: collapse; width: 100%; font-size: .85rem; }
+table.kv th { text-align: left; font-weight: 600; white-space: nowrap; padding: 3px 14px 3px 0; vertical-align: top; color: var(--muted); }
+table.kv td { padding: 3px 0; word-break: break-all; }
+.insp-ver { margin: 14px 0 22px; }
+.insp-ver h4 { margin: 0 0 8px; font-weight: 600; }
+table.insp-thumbs { border-collapse: separate; border-spacing: 10px 6px; margin-left: -10px; }
+table.insp-thumbs th { text-align: left; font-size: .8rem; color: var(--muted); font-weight: 600; vertical-align: top; }
+table.insp-thumbs td { vertical-align: top; font-size: .75rem; }
+table.insp-thumbs img { display: block; width: 220px; aspect-ratio: 3 / 2; object-fit: cover; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.insp-meta { margin-top: 4px; line-height: 1.35; }

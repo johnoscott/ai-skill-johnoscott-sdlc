@@ -3130,7 +3130,86 @@
         el("thead", {}, el("tr", {}, el("th", {}, ""), el("th", {}, ""), el("th", {}, "Commit"), el("th", {}, "Subject"), el("th", {}, "Published"), el("th", {}, "By"), el("th", {}, "Size"), el("th", {}, ""))),
         el("tbody", {}, rows))),
       el("p", {}, cmp),
-      compare), statusBar);
+      compare,
+      inspector(a, versions)), statusBar);
+  }
+
+  // The Inspector: everything the record holds, and every version's thumbnails (light and dark, each size)
+  // with when each was written, for checking what the site has. Closed at first; its state is remembered.
+  const INSPECT_KEY = "sdlc-artefacts-inspector";
+  function inspector(a, versions) {
+    const box = el("details", { class: "inspector" });
+    try { box.open = localStorage.getItem(INSPECT_KEY) === "open"; } catch { /* private mode */ }
+    const body = el("div", { class: "insp-body" });
+    let built = false;
+    const build = () => {
+      if (built) return;
+      built = true;
+      const record = { ...a };
+      delete record.versions;
+      const big = (v) => Array.isArray(v) ? v.length > 6 : v && typeof v === "object";
+      const val = (k, v) => {
+        if (v === null || v === undefined) return el("span", { class: "muted" }, String(v));
+        if (typeof v === "boolean" || typeof v === "number") return el("code", {}, String(v));
+        if (typeof v === "string") {
+          if (/^\d{4}-\d\d-\d\dT/.test(v)) return el("span", { title: v }, `${when(v)} `, el("span", { class: "muted" }, `(${ago(v) || v})`));
+          if (/\/_\/(thumbs|text)/.test(v) || k === "text") return el("a", { href: at(v), target: "_blank" }, el("code", {}, v));
+          return el("code", {}, v);
+        }
+        const json = JSON.stringify(v, null, 1);
+        return big(v) ? el("details", {}, el("summary", {}, Array.isArray(v) ? `${v.length} items` : `${Object.keys(v).length} fields`), el("pre", {}, json))
+          : el("code", {}, JSON.stringify(v));
+      };
+      const kv = (o) => el("table", { class: "kv" }, el("tbody", {}, Object.keys(o).sort().map((k) =>
+        el("tr", {}, el("th", {}, k), el("td", {}, val(k, o[k]))))));
+
+      // one image: the picture, then its size, bytes and when it was written (the bucket's upload time)
+      const cell = (k, label) => {
+        if (!k) return el("td", { class: "muted" }, "—");
+        const url = at(k);
+        const meta = el("div", { class: "insp-meta muted" }, label);
+        const img = el("img", { src: url, alt: `${label} thumbnail`, loading: "lazy",
+          onload: () => meta.prepend(`${img.naturalWidth}×${img.naturalHeight} · `),
+          onerror: () => meta.prepend("missing · ") });
+        fetch(url, { method: "HEAD" }).then((r) => {
+          const n = +r.headers.get("content-length"), lm = r.headers.get("last-modified");
+          if (n) meta.append(` · ${size(n)}`);
+          if (lm) meta.append(el("br"), el("span", { title: new Date(lm).toISOString() }, `written ${when(new Date(lm).toISOString())}`));
+        }).catch(() => {});
+        return el("td", {}, el("a", { href: url, target: "_blank", title: k }, img), meta);
+      };
+      const darkNote = (v) => v.thumbs_dark === false ? "no dark look (one image for both themes)"
+        : v.thumbs_dark === undefined ? "dark copy not checked yet" : null;
+      const thumbs = versions.map((v, i) => {
+        const n = versions.length - i;
+        const light = v.thumbs || {}, dk = v.thumbs_dark && typeof v.thumbs_dark === "object" ? v.thumbs_dark : {};
+        return el("section", { class: "insp-ver" },
+          el("h4", {}, `v${n} `, el("code", {}, v.commit), v.commit === a.current ? el("span", { class: "tag on" }, "current") : null,
+            el("span", { class: "muted" }, ` · published ${when(v.at)}`,
+              v.thumbs_at ? ` · thumbnails made ${when(v.thumbs_at)}` : " · thumbnails made: not recorded (see each image's written time)")),
+          v.thumbs ? el("table", { class: "insp-thumbs" },
+            el("thead", {}, el("tr", {}, el("th", {}, ""), ...["s", "m", "l"].map((z) => el("th", {}, `${{ s: "small", m: "medium", l: "large" }[z]} · ${THUMB_W[z]}w`)))),
+            el("tbody", {},
+              el("tr", {}, el("th", {}, "Light"), ...["s", "m", "l"].map((z) => cell(light[z], `light ${z}`))),
+              el("tr", {}, el("th", {}, "Dark"), ...(darkNote(v) ? [el("td", { colspan: 3, class: "muted" }, darkNote(v))]
+                : ["s", "m", "l"].map((z) => cell(dk[z], `dark ${z}`))))))
+            : el("p", { class: "muted" }, v.thumb ? "Only the older single image: " : "No thumbnail. ", v.thumb ? el("a", { href: at(v.thumb), target: "_blank" }, el("code", {}, v.thumb)) : null),
+          el("details", {}, el("summary", {}, "This version's record"), kv(v)));
+      });
+      const raw = JSON.stringify(a, null, 1);
+      body.append(
+        el("h3", {}, "Record"), kv(record),
+        el("h3", {}, `Thumbnails · ${versions.length} version${versions.length === 1 ? "" : "s"}`), ...thumbs,
+        el("h3", {}, "Raw JSON ", copyButton(() => raw, "Copy the record as JSON")),
+        el("details", {}, el("summary", {}, `index.json · ${size(raw.length)}`), el("pre", {}, raw)));
+    };
+    box.append(el("summary", {}, el("h2", {}, "Inspector"), el("span", { class: "muted" }, " the record, and every thumbnail with when it was made")), body);
+    box.addEventListener("toggle", () => {
+      if (box.open) build();
+      try { localStorage.setItem(INSPECT_KEY, box.open ? "open" : "closed"); } catch { /* private mode */ }
+    });
+    if (box.open) build();
+    return box;
   }
 
   // A small line diff (longest common subsequence), enough for documents.

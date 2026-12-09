@@ -102,6 +102,7 @@ async function serve(env, request, url, key, shared = false) {
   const headers = new Headers();
   obj.writeHttpMetadata(headers);
   headers.set("etag", obj.httpEtag);
+  if (obj.uploaded) headers.set("last-modified", obj.uploaded.toUTCString());  // when it was written (the Inspector shows it)
   // private to the signed-in browser; versions under _v/ never change, everything else may
   headers.set("cache-control", shared ? "private, no-store" : key.startsWith("_v/") ? "private, max-age=31536000, immutable" : "private, no-cache");
   if (shared) headers.set("referrer-policy", "same-origin");

@@ -2361,7 +2361,7 @@ def thumbs_possible() -> bool:
     return thumbs_on() and bool(find_chrome())
 
 
-THUMB_FIELDS = ("thumb", "thumbs", "thumbs_dark")
+THUMB_FIELDS = ("thumb", "thumbs", "thumbs_dark", "thumbs_at")
 
 
 def thumb_fields(v: dict | None) -> dict:
@@ -2395,6 +2395,7 @@ def fill_thumbs(b, addr: str, commit: str, files: dict[str, bytes], kind: str, h
         b.put(thumb_key(addr, commit, size), data, "image/webp")
         fields["thumbs"][size] = thumb_key(addr, commit, size)
     fields["thumb"] = fields["thumbs"]["m"]
+    fields["thumbs_at"] = now()  # when they were made (a fill or a redo later than the version's publish)
     added = ["thumbnails"]
     if made["dark"]:
         fields["thumbs_dark"] = {}
@@ -2740,7 +2741,7 @@ def _publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fa
                  "current": commit, "sha256": digest, "files": sorted(files), "updated": at, "unpublished": False,
                  "source": source, "location": location, "unit": art.get("unit"), "thumb": th.get("thumb"), "tags": tags,
                  "made": made, "created": born, "deleted": None})
-    for k in ("thumbs", "thumbs_dark"):  # the current version's, not an earlier one's
+    for k in ("thumbs", "thumbs_dark", "thumbs_at"):  # the current version's, not an earlier one's
         if k in th:
             meta[k] = th[k]
         else:
@@ -3344,7 +3345,7 @@ def rollback(repo: Repo, aid: str, commit: str, target: str | None = None) -> di
     meta["text"] = put_text(b, addr, files)
     meta.update({"current": v["commit"], "sha256": v["sha256"], "files": v["files"], "updated": at, "unpublished": False,
                  "thumb": v.get("thumb")})
-    for k in ("thumbs", "thumbs_dark"):
+    for k in ("thumbs", "thumbs_dark", "thumbs_at"):
         if k in v:
             meta[k] = v[k]
         else:
