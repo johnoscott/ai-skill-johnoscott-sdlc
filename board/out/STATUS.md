@@ -1,6 +1,6 @@
 # SDLC skill pack: status
 
-Generated 9 Dec 2026 14:36 AEDT from the frontmatter of board/*.md. Do not edit.
+Generated 9 Dec 2026 16:35 AEDT from the frontmatter of board/*.md. Do not edit.
 
 ## In progress
 - nothing
@@ -19,6 +19,7 @@ _Johno Scott_
 | M4 | Generic pack (feature 12) | Done | finished 6 Dec 22:11 |  |
 | M5 | Child-repo artefacts ledger (feature 18) | Done | finished 7 Dec 15:26 |  |
 | M6 | Local preview easy to find (018.B1, #13) | Planned |  |  |
+| M7 | Install handles built-in name clashes (000.B4, #37) | Planned |  |  |
 
 ## Artefacts site (`artefacts`)
 _Johno Scott_

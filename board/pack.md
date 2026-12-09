@@ -37,6 +37,9 @@ milestones:
 - id: M6
   name: 'Local preview easy to find (018.B1, #13)'
   status: next
+- id: M7
+  name: 'Install handles built-in name clashes (000.B4, #37)'
+  status: next
 ---
 # Skill pack
 
