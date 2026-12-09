@@ -507,3 +507,10 @@ artefacts:
     created: '2026-12-09T06:46:47Z'
     tags:
     - test
+  test-016-dark-posters:
+    title: 'Test: dark posters for poster pages (016), by another session'
+    source: artefacts/test-016-dark-posters
+    kind: md
+    created: '2026-12-09T21:49:27Z'
+    tags:
+    - test
