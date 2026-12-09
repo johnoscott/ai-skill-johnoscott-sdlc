@@ -422,7 +422,32 @@ def test_thumb_fill_redo_remakes_what_is_there(env, monkeypatch):
     assert len(meta["versions"]) == 2
     proj = json.loads((bucket / "acme/widget-app/_/index.json").read_text())
     assert proj["children"]["doc"]["thumbs_dark"] is False  # the folder pages follow
-    assert json.loads((bucket / "acme/widget-app/_/feed.json").read_text())["events"] == feed_before
+    events = json.loads((bucket / "acme/widget-app/_/feed.json").read_text())["events"]
+    assert len(events) == len(feed_before) and all(e["thumbs_dark"] is False for e in events)  # no event; theirs follow
+
+
+def test_thumb_fill_updates_the_feed_and_covers_the_whole_target(env, monkeypatch):
+    r, bucket = env
+    art.new(r, "doc", None, "md", "Doc")
+    commit(r.root, "v1")
+    v1 = art.publish(r, "doc")["commit"]  # thumbnails off: the event has none
+    (r.dir / "doc" / "index.md").write_text("# Doc\n\nv2\n")
+    commit(r.root, "v2")
+    v2 = art.publish(r, "doc")["commit"]
+    feed = lambda: {e["commit"]: e for e in json.loads((bucket / "acme/widget-app/_/feed.json").read_text())["events"]}  # noqa: E731
+    assert "thumbs" not in feed()[v1] and "thumbs" not in feed()[v2]
+
+    fake_thumbs(monkeypatch)
+    res = art.thumb_fill(None, None, versions=True, published=True)  # no repo: the target's own indexes
+    assert sorted((x["id"], x["commit"], x["action"]) for x in res["artefacts"]) == sorted(
+        [("acme/widget-app/doc", v1, "thumbed"), ("acme/widget-app/doc", v2, "thumbed")])
+    assert res["feed_events_updated"] == 2
+    ev = feed()
+    assert ev[v1]["thumbs_dark"]["m"].endswith(f"{v1}.dark.m.webp") and ev[v2]["thumb"].endswith(f"{v2}.m.webp")
+    assert len(ev) == 2  # no event added
+
+    again = art.thumb_fill(None, None, versions=True, published=True)
+    assert [x["action"] for x in again["artefacts"]] == ["unchanged"] and again["feed_events_updated"] == 0
 
 
 def test_thumb_fill_carries_on_past_a_failure(env, monkeypatch):
@@ -432,11 +457,11 @@ def test_thumb_fill_carries_on_past_a_failure(env, monkeypatch):
     commit(r.root, "two")
     fake_thumbs(monkeypatch)
 
-    def one(repo, i, versions, target, dry_run, redo=False):
+    def one(b, addr, i, versions, dry_run, redo=False):
         if i == "a":
             raise art.Fail("reading x from R2 failed: boom")
-        return [{"id": i, "action": "thumbed"}]
-    monkeypatch.setattr(art, "_thumb_fill_one", one)
+        return [{"id": i, "action": "thumbed"}], None
+    monkeypatch.setattr(art, "_fill_addr", one)
     res = art.thumb_fill(r, None)
     assert [(x["id"], x["action"]) for x in res["artefacts"]] == [("a", "failed"), ("b", "thumbed")]
     assert res["failed"] == 1 and res["ok"] is False
