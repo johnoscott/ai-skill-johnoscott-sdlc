@@ -481,3 +481,22 @@ artefacts:
     created: '2026-12-08T22:01:09Z'
     tags:
     - test
+  install-claude-code:
+    title: Install the SDLC pack for Claude Code
+    source: artefacts/install-claude-code
+    kind: md
+    created: '2026-12-09T04:32:47Z'
+    tags:
+    - docs
+    - install
+    description: 'A prompt to paste into Claude Code on another machine: it installs
+      the SDLC pack as the sdlc plugin.'
+  board:
+    title: SDLC skill pack
+    source: board/out/board.html
+    kind: html
+    created: '2026-12-05T05:11:50+11:00'
+    description: 'The work-tracks board for this repo: the pack, the artefacts site,
+      and sharing, each as a track of shipped and planned milestones.'
+    tags:
+    - board
