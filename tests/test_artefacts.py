@@ -399,6 +399,23 @@ def test_older_thumbnails_are_filled_without_a_new_version(env, monkeypatch):
     assert art.thumb_fill(r, None, versions=True)["artefacts"] == [{"id": "doc", "action": "unchanged"}]
 
 
+def test_thumb_fill_carries_on_past_a_failure(env, monkeypatch):
+    r, _bucket = env
+    for i in ("a", "b"):
+        art.new(r, i, None, "md", i.upper())
+    commit(r.root, "two")
+    fake_thumbs(monkeypatch)
+
+    def one(repo, i, versions, target, dry_run):
+        if i == "a":
+            raise art.Fail("reading x from R2 failed: boom")
+        return [{"id": i, "action": "thumbed"}]
+    monkeypatch.setattr(art, "_thumb_fill_one", one)
+    res = art.thumb_fill(r, None)
+    assert [(x["id"], x["action"]) for x in res["artefacts"]] == [("a", "failed"), ("b", "thumbed")]
+    assert res["failed"] == 1 and res["ok"] is False
+
+
 def cli_json(r, *args):
     import contextlib
     import io as _io

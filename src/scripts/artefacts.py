@@ -285,16 +285,23 @@ class R2Backend:
             os.unlink(fh.name)
 
     def get(self, key: str) -> bytes | None:
-        with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / "obj"
-            proc = run("wrangler", "r2", "object", "get", self._obj(key), "--file", str(out), "--remote",
-                       check=False)
-            if proc.returncode != 0:
+        """The object's bytes, or None when there is none. A failed read is tried twice more (wrangler's reads
+        fail now and then and work at once when repeated)."""
+        for attempt in range(3):
+            with tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "obj"
+                proc = run("wrangler", "r2", "object", "get", self._obj(key), "--file", str(out), "--remote",
+                           check=False)
+                if proc.returncode == 0:
+                    return out.read_bytes() if out.exists() else None
                 text = (proc.stderr + proc.stdout).lower()
                 if "not found" in text or "does not exist" in text or "no such" in text:
                     return None
-                raise Fail(f"reading {key} from R2 failed: {text.strip().splitlines()[-1:]}")
-            return out.read_bytes() if out.exists() else None
+            if attempt < 2:
+                time.sleep(1 + attempt * 2)
+        lines = [ln.strip() for ln in text.splitlines() if ln.strip() and "newer version of wrangler" not in ln
+                 and "update available" not in ln and not set(ln.strip()) <= set("─-")]
+        raise Fail(f"reading {key} from R2 failed: {' / '.join(lines[-3:]) or 'no message'}")
 
     def delete(self, key: str) -> None:
         run("wrangler", "r2", "object", "delete", self._obj(key), "--remote", check=False)
@@ -3161,35 +3168,42 @@ def thumb_fill(repo: Repo, aid: str | None, versions: bool = False, target: str 
         raise Fail("no thumbnails can be made here: no headless Chrome (or SDLC_ARTEFACTS_THUMBS=0)")
     rows = []
     for i in ids:
-        _cfg, _art, _tname, tcfg, _src, addr = resolve(repo, i, target)
-        b = backend(tcfg)
-        meta = read_json(b, node_key(addr))
-        if not meta or not meta.get("current"):
-            rows.append({"id": i, "action": "skipped (not published)"})
+        try:
+            rows.extend(_thumb_fill_one(repo, i, versions, target, dry_run))
+        except Fail as e:  # one artefact's failure is its row; the rest carry on
+            rows.append({"id": i, "action": "failed", "error": str(e)})
+    failed = sum(r["action"] == "failed" for r in rows)
+    return {"artefacts": rows, "dry_run": dry_run, "failed": failed, **({"ok": False} if failed else {})}
+
+
+def _thumb_fill_one(repo: Repo, i: str, versions: bool, target: str | None, dry_run: bool) -> list[dict]:
+    rows: list[dict] = []
+    _cfg, _art, _tname, tcfg, _src, addr = resolve(repo, i, target)
+    b = backend(tcfg)
+    meta = read_json(b, node_key(addr))
+    if not meta or not meta.get("current"):
+        return [{"id": i, "action": "skipped (not published)"}]
+    todo = [v for v in meta["versions"] if (versions or v["commit"] == meta["current"]) and needs_thumbs(v)]
+    if not todo:
+        return [{"id": i, "action": "unchanged"}]
+    if dry_run:
+        return [{"id": i, "commit": v["commit"], "action": "would-thumb"} for v in todo]
+    for v in todo:
+        files = {n: b.get(key("_v", addr, v["commit"], n)) for n in v["files"]}
+        if any(d is None for d in files.values()):
+            rows.append({"id": i, "commit": v["commit"], "action": "failed", "error": "files missing under _v/"})
             continue
-        todo = [v for v in meta["versions"] if (versions or v["commit"] == meta["current"]) and needs_thumbs(v)]
-        if not todo:
-            rows.append({"id": i, "action": "unchanged"})
-            continue
-        if dry_run:
-            rows.extend({"id": i, "commit": v["commit"], "action": "would-thumb"} for v in todo)
-            continue
-        for v in todo:
-            files = {n: b.get(key("_v", addr, v["commit"], n)) for n in v["files"]}
-            if any(d is None for d in files.values()):
-                rows.append({"id": i, "commit": v["commit"], "action": "failed", "error": "files missing under _v/"})
-                continue
-            th, added = fill_thumbs(b, addr, v["commit"], files, meta.get("artefact_kind") or "html", v)
-            set_thumbs(meta, v["commit"], th)
-            rows.append({"id": i, "commit": v["commit"], "action": "thumbed" if added else "unchanged",
-                         **({"added": ", ".join(added)} if added else {})})
-        write_node(b, addr, meta)
-        node = read_json(b, node_key(addr.rsplit("/", 1)[0] if "/" in addr else "")) or {}
-        line = (node.get("children") or {}).get(addr.rsplit("/", 1)[-1])
-        if line:  # the folder pages' line, so every view shows the current version's new thumbnails
-            update_parents(b, addr, {**line, "updated": line.get("updated") or meta.get("updated"),
-                                     **thumb_fields(meta)})
-    return {"artefacts": rows, "dry_run": dry_run}
+        th, added = fill_thumbs(b, addr, v["commit"], files, meta.get("artefact_kind") or "html", v)
+        set_thumbs(meta, v["commit"], th)
+        rows.append({"id": i, "commit": v["commit"], "action": "thumbed" if added else "unchanged",
+                     **({"added": ", ".join(added)} if added else {})})
+    write_node(b, addr, meta)
+    node = read_json(b, node_key(addr.rsplit("/", 1)[0] if "/" in addr else "")) or {}
+    line = (node.get("children") or {}).get(addr.rsplit("/", 1)[-1])
+    if line:  # the folder pages' line, so every view shows the current version's new thumbnails
+        update_parents(b, addr, {**line, "updated": line.get("updated") or meta.get("updated"),
+                                 **thumb_fields(meta)})
+    return rows
 
 
 def rollback(repo: Repo, aid: str, commit: str, target: str | None = None) -> dict:
