@@ -2,6 +2,13 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 025 Sharing, part 2: who opened it, the owner's panel, shares for named people — 2026-12-09
+
+- An access log per share: each opening and page viewed (time, page, a cut-down IP, country, browser; by email for people shares), kept 180 days and 2,000 entries; `shares log <s_id>`.
+- The owner's Shares panel in the viewer (signed in through Cloudflare Access): make a share from an artefact or a folder, copy its link, hide or show what it covers, extend it, give it a new link, see who opened it, revoke or delete. A recipient sees a "Shared with you" banner, and "This share has ended" if it's revoked during the visit.
+- Shares for named people: `share <id> --to <email>` (or "Only these people" in the panel). Each person signs in at `/_for/…` with a code emailed to them and sees what's shared with their email; such a share may last until revoked. `shares invite|uninvite`; `setup people` makes the sign-in once per site.
+- `make dev-share` runs the real Worker locally, with a stand-in for Cloudflare's sign-in on `/_for`.
+
 ## 022 Sharing, part 1: shares as records — 2026-12-08
 
 - `share <id>`, `share --path <folder>` (with `--hide`, `--snapshot`) and `share --everything`, each a recorded link with an expiry (at most 90 days) and `--versions` for earlier versions; `--dry-run` lists what it would show.

@@ -14,14 +14,21 @@
 //   here the token is checked against the share's record on every request, kept in a cookie for that share
 //   only, and only the share's visible set is served, from the bucket path without the prefix. Viewer pages
 //   link relatively, so they work under it. The owner's own links (/_auth) must have scope "" (everything).
+// * Proof of access (025): opening a share link and each page or PDF viewed through it are logged per share in
+//   _shares/log/<id>.json (shares.js, logAccess), in the background; `artefacts.py shares log <id>` reads it.
+// * People shares (025): /_for/<path>, behind their own Access application (ACCESS_SHARE_AUD): each email sees the
+//   active people shares naming it. The owner's Access application isn't accepted there, nor that one as the owner.
+// * The owner's Shares panel (025, owner.js): /_owner/*, the owner only, writing the same records as the CLI.
 // * Without SIGNING_KEY or Access nothing is served (fail closed), except the setup checks under _sdlc/.
 // * Stars that follow you: GET /_prefs reads, PUT /_prefs merges, the signed-in person's preferences, kept in the
 //   bucket under _prefs/<sha256 of who>.json (never served as a file). Only an Access sign-in (by its email) or an
 //   owner's link (scope "") may; share links may not. Each star is {on, at}: a write keeps the later change.
 //
 // Deployed by `artefacts.py setup index|access --yes`; remove with `wrangler delete --name <name>`.
-import { COOKIE, enc, verify, grants, accessOk, who } from "./auth.js";
-import { SHARE_COOKIE, verifyShare, loadRegistry, shareProblem, visibleSet, shareAccess, filtered, shareTokenFrom } from "./shares.js";
+import { COOKIE, enc, verify, grants, accessOk, accessClaims, who } from "./auth.js";
+import { SHARE_COOKIE, verifyShare, loadRegistry, shareProblem, visibleSet, shareAccess, filtered, shareTokenFrom, owner, countsAsView,
+  logAccess, sharesFor, unionSet, unionAccess, unionFiltered } from "./shares.js";
+import { ownerRoute } from "./owner.js";
 
 // Preferences (stars): who is asking, and their file
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -77,7 +84,7 @@ const NOT_FOUND = () => new Response("not found\n", { status: 404, headers: { "c
 
 async function serve(env, request, url, key, shared = false) {
   // people's preferences are only ever read through /_prefs, and the shares registry and logs never as files
-  if (key === "_prefs" || key.startsWith("_prefs/") || key === "_shares" || key.startsWith("_shares/")) {
+  if (key === "_prefs" || key.startsWith("_prefs/") || key === "_shares" || key.startsWith("_shares/") || key.startsWith("_owner") || key === "_for" || key.startsWith("_for/")) {
     return new Response("not found\n", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
   }
   if (key === "" || key.endsWith("/")) key += "index.html";
@@ -102,7 +109,8 @@ const ENDED = (why) => PRIVATE.replace("<h1>Private</h1>", "<h1>This share has e
   "These artefacts are private. Ask their owner for a link, or sign in with\n<code>/sdlc:artefacts signin</code>.",
   why === "invalid" ? "This link isn't valid. Ask whoever sent it for a new one." : "Ask whoever sent it for a new link.");
 
-async function shared(env, request, url, rest) {
+async function shared(env, request, url, rest, ctx) {
+  const later = (p) => { if (ctx && ctx.waitUntil) ctx.waitUntil(p.catch(() => null)); };
   const fail = (why) => text(401, ENDED(why), { "x-sdlc-auth": "required", "referrer-policy": "no-referrer" });
   if (!env.SIGNING_KEY) return fail("invalid");
   const slash = rest.indexOf("/");
@@ -117,6 +125,7 @@ async function shared(env, request, url, rest) {
   if (problem) return fail(problem);
   if (t) {  // keep it in a cookie for this share only, and take it out of the address bar
     const clean = new URL(url); clean.searchParams.delete("t");
+    later(logAccess(env, request, rec, "open-link", inner, null));
     return new Response(null, { status: 302, headers: { location: clean.pathname + clean.search, "cache-control": "no-store",
       "referrer-policy": "no-referrer",
       "set-cookie": `${SHARE_COOKIE}=${t}; Path=/_share/${sid}/; Max-Age=${Math.max(0, Math.floor(tok.exp - Date.now() / 1000))}; HttpOnly; Secure; SameSite=Lax` } });
@@ -128,18 +137,65 @@ async function shared(env, request, url, rest) {
   const vis = await visibleSet(env, rec, reg.rev);
   const acc = shareAccess(vis, rec, inner);
   if (acc.how === "deny") return NOT_FOUND();
-  if (acc.how === "allow") return serve(env, request, url, acc.key, true);
+  if (acc.how === "allow") {
+    const res = await serve(env, request, url, acc.key, true);
+    const a = owner(vis, acc.key);
+    // an artefact's page in the viewer frames the artefact itself: only that counts, once
+    if (res.status === 200 && request.method === "GET" && countsAsView(acc.key) && !(a && acc.key === `${a}/_/index.html`)) {
+      later(logAccess(env, request, rec, "view", acc.key, a));
+    }
+    return res;
+  }
   const doc = await filtered(env, vis, rec, acc);
   if (!doc) return NOT_FOUND();
   return new Response(request.method === "HEAD" ? null : JSON.stringify(doc), { headers: { "content-type": "application/json",
     "cache-control": "private, no-store", "referrer-policy": "same-origin" } });
 }
 
+const NOT_SHARED = (email) => PRIVATE.replace("<h1>Private</h1>", "<h1>Not shared with you</h1>").replace(
+  "These artefacts are private. Ask their owner for a link, or sign in with\n<code>/sdlc:artefacts signin</code>.",
+  `Nothing here is shared with ${email.replace(/[<>&"]/g, "")}. If you expected something, ask whoever told you about it, or sign in with the address they used.`);
+
+// People shares (025): /_for/<path>. Cloudflare Access (its own application for /_for, ACCESS_SHARE_AUD) proves the
+// email; this serves every active people share naming it, together, and logs by email. The owner's application is
+// never accepted here, and this one never counts as the owner (owner checks use ACCESS_AUD only).
+async function forPeople(env, request, url, inner, ctx) {
+  if (!env.ACCESS_SHARE_AUD) return NOT_FOUND();
+  const claims = await accessClaims(env, request, env.ACCESS_SHARE_AUD);
+  const email = claims && String(claims.email || "").toLowerCase();
+  if (!email) return text(401, PRIVATE.replace("These artefacts are private.", "Sign in with the email address this was shared with."), { "x-sdlc-auth": "required" });
+  const reg = await loadRegistry(env);
+  const recs = sharesFor(reg, email);
+  if (!recs.length) return text(403, NOT_SHARED(email), { "referrer-policy": "no-referrer" });
+  if (inner === "_info") {
+    return json(200, { kind: "people", who: email, shares: recs.map((r) => ({ id: r.id, label: r.label || "", scope: r.scope,
+      expires: r.expires || null, allow: r.allow || {} })) });
+  }
+  if (request.method !== "GET" && request.method !== "HEAD") return new Response("method not allowed\n", { status: 405, headers: { allow: "GET, HEAD" } });
+  const vis = await unionSet(env, recs, reg.rev || 0);
+  const acc = unionAccess(vis, inner);
+  if (acc.how === "deny") return NOT_FOUND();
+  const later = (p) => { if (ctx && ctx.waitUntil) ctx.waitUntil(p.catch(() => null)); };
+  if (acc.how === "allow") {
+    const res = await serve(env, request, url, acc.key, true);
+    const a = owner(vis, acc.key);
+    if (res.status === 200 && request.method === "GET" && countsAsView(acc.key) && !(a && acc.key === `${a}/_/index.html`)) {
+      for (const r of a ? vis.byArt.get(a) || [] : recs) later(logAccess(env, request, r, "view", acc.key, a, email));
+    }
+    return res;
+  }
+  const doc = await unionFiltered(env, vis, acc);
+  if (!doc) return NOT_FOUND();
+  return new Response(request.method === "HEAD" ? null : JSON.stringify(doc), { headers: { "content-type": "application/json",
+    "cache-control": "private, no-store", "referrer-policy": "same-origin" } });
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     let key = decodeURIComponent(url.pathname).replace(/^\/+/, "");
     if (key === "_prefs") return prefs(env, request, url);
+    if (key === "_owner" || key.startsWith("_owner/")) return ownerRoute(env, request, url, key.slice("_owner".length), ctx);
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("method not allowed\n", { status: 405, headers: { allow: "GET, HEAD" } });
     }
@@ -164,8 +220,10 @@ export default {
       });
     }
 
+    // a people share: /_for/<path>, by the recipient's Access sign-in (025)
+    if (key === "_for" || key.startsWith("_for/")) return forPeople(env, request, url, key.slice("_for/".length), ctx);
     // a share: /_share/<id>/<path>, checked against its record on every request (022)
-    if (key === "_share" || key.startsWith("_share/")) return shared(env, request, url, key.slice("_share/".length));
+    if (key === "_share" || key.startsWith("_share/")) return shared(env, request, url, key.slice("_share/".length), ctx);
 
     if (!key.startsWith("_sdlc/")) {
       if (!env.SIGNING_KEY && !env.ACCESS_AUD) return text(401, PRIVATE, { "x-sdlc-auth": "required" });
