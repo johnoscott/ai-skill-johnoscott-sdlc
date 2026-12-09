@@ -85,7 +85,8 @@ async function shown(env, rec, withLog = true) {
     ...(log ? { opened: Number(log.count || 0), last_opened: log.last || null } : {}) };
 }
 const itemsOf = (vis) => [...vis.arts].map(([address, c]) => ({ address, title: c.title || address.split("/").pop(), location: c.location || "",
-  type: c.type || "", updated: c.updated || "", thumb: c.thumb || "" })).sort((a, b) => a.address.localeCompare(b.address));
+  type: c.type || "", updated: c.updated || "", thumb: c.thumb || "",
+  ...(c.thumbs ? { thumbs: c.thumbs } : {}), ...(c.thumbs_dark ? { thumbs_dark: c.thumbs_dark } : {}) })).sort((a, b) => a.address.localeCompare(b.address));
 
 const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 const cleanPeople = (p) => [...new Set((Array.isArray(p) ? p : []).map((e) => String(e).trim().toLowerCase()).filter((e) => EMAIL.test(e) && e.length < 200))];

@@ -149,13 +149,49 @@
     const t = typeOf(c);
     return el("span", { class: "ficon", style: `--fc:${t.color}`, "aria-hidden": "true", title: t.label }, t.glyph || "•");
   };
+  // Thumbnails (016) come in three sizes, light and (for pages with a dark look) dark: `thumbs` {s, m, l} and
+  // `thumbs_dark`; older versions have one medium `thumb`. The image shows the theme's set, the size picked by the
+  // browser from the width it is drawn at: it starts as if 300px wide, so the small one comes first, and a
+  // ResizeObserver then says the real width, so a big view swaps in the large one once it has loaded.
+  const THUMB_W = { s: 300, m: 600, l: 1200 };
+  const thumbSet = (c) => {
+    const L = c.thumbs && typeof c.thumbs === "object" ? c.thumbs : c.thumb ? { m: c.thumb } : null;
+    return L ? { L, D: c.thumbs_dark && typeof c.thumbs_dark === "object" ? c.thumbs_dark : null } : null;
+  };
+  const thumbFields = (c) => ({ thumb: c.thumb, thumbs: c.thumbs, thumbs_dark: c.thumbs_dark });
+  const themed = (set) => (set.D && dark()) ? set.D : set.L;
+  const thumbUrl = (c, size = "m") => {  // one image, for places that can't pick (a system notification's icon)
+    const set = thumbSet(c);
+    if (!set) return "";
+    const s = themed(set);
+    return at(s[size] || s.m || s.l || s.s);
+  };
+  function paintThumb(img) {
+    const s = themed(img._thumb);
+    const want = Object.keys(THUMB_W).filter((k) => s[k]).map((k) => `${at(s[k])} ${THUMB_W[k]}w`).join(", ");
+    if (img.getAttribute("srcset") !== want) { img.srcset = want; img.src = at(s.m || s.s || s.l); }
+  }
+  const thumbSizer = typeof ResizeObserver === "function" ? new ResizeObserver((es) => {
+    for (const e of es) {
+      const w = Math.ceil(e.contentRect.width);
+      if (w > 0 && e.target.sizes !== `${w}px`) e.target.sizes = `${w}px`;
+    }
+  }) : null;
   function picture(c, cls) {
     const t = typeOf(c);
     const box = el("div", { class: `thumb ${cls || ""}` });
     const mark = () => el("div", { class: "icon" }, icon(t));
-    if (c.thumb) {  // a failed image swaps only itself for the icon, so a button in the box survives
-      const img = el("img", { src: at(c.thumb), alt: "", loading: "lazy" });
-      img.addEventListener("error", () => img.replaceWith(mark()));
+    const set = thumbSet(c);
+    if (set) {  // a failed image swaps only itself for the icon, so a button in the box survives
+      const img = el("img", { alt: "", loading: "lazy", sizes: "300px", class: "timg" });
+      img._thumb = { L: { ...set.L }, D: set.D && { ...set.D } };
+      paintThumb(img);
+      img.addEventListener("error", () => {
+        if (img._thumb.D && dark()) { img._thumb.D = null; paintThumb(img); return; }  // no dark copy: the light one
+        thumbSizer && thumbSizer.unobserve(img);
+        img.replaceWith(mark());
+      });
+      if (thumbSizer) thumbSizer.observe(img);
       box.append(img);
     } else box.append(mark());
     return box;
@@ -1768,7 +1804,7 @@
     const feedPath = (e, r) => r ? [...r.dirs.map((d) => d.label), r.name].join(" / ") : e.location || e.address;
     const feedP = (e) => `${e.address}@${e.commit || ""}`;
     const feedPic = (e, r, cls) => {
-      const p = picture({ thumb: e.thumb, type: r ? r.c.type : e.kind, source: r ? r.c.source : e.location }, cls);
+      const p = picture({ ...thumbFields(e), type: r ? r.c.type : e.kind, source: r ? r.c.source : e.location }, cls);
       if (actOf(e)[0] === "gone") p.classList.add("dim");
       p.append(el("button", { type: "button", class: "qlbtn", title: "Quick Look (Space)", "aria-label": `Quick Look: ${e.title || e.id}`,
         onclick: (x) => { x.preventDefault(); x.stopPropagation(); openLook(feedP(e), x.currentTarget); } },
@@ -2235,7 +2271,12 @@
       const img = th.querySelector("img");
       if (!img || !th.isConnected) return;
       popFor = th;
-      thumbPop.replaceChildren(el("img", { src: img.currentSrc || img.src, alt: "" }),
+      const big = el("img", { src: img.currentSrc || img.src, alt: "" });
+      if (img._thumb) {  // the large size, swapped in once loaded (the one already on screen shows meanwhile)
+        const s = themed(img._thumb), want = s.l && at(s.l);
+        if (want && want !== big.src) { const pre = new Image(); pre.onload = () => { if (big.isConnected) big.src = want; }; pre.src = want; }
+      }
+      thumbPop.replaceChildren(big,
         el("div", { class: "tp-t" }, r.c.title || r.name),
         el("div", { class: "tp-s" }, [typeOf(r.c).label, when(bornOf(r.c))].filter(Boolean).join(" · ")));
       if (!thumbPop.isConnected) document.body.append(thumbPop);
@@ -2302,7 +2343,7 @@
       const r = feedRec(e), [cls, icon, label] = actOf(e), life = cls === "gone" ? 0 : 8000;
       const strip = life ? el("span", { class: "nlife" }) : null;
       const card = el("div", { class: `ncard ${cls}` },
-        picture({ thumb: e.thumb, type: r ? r.c.type : e.kind, source: e.location }, `nthumb${cls === "gone" ? " dim" : ""}`),
+        picture({ ...thumbFields(e), type: r ? r.c.type : e.kind, source: e.location }, `nthumb${cls === "gone" ? " dim" : ""}`),
         el("div", { class: "ninfo" },
           el("div", { class: "na" }, ico(icon, 12), ` ${label}${e.version ? ` · v${e.version}` : ""}`),
           el("div", { class: `nt${cls === "gone" ? " struck" : ""}` }, e.title || e.id),
@@ -2391,7 +2432,7 @@
       try {
         const n = new Notification(`${label}: ${e.title || e.id}`, {
           body: [e.version ? `v${e.version}` : "", e.subject || feedPath(e, r), e.author ? `by ${e.author}` : ""].filter(Boolean).join(" · "),
-          icon: new URL(e.thumb ? at(e.thumb) : `${ROOT}_viewer/icon-192.png`, location.href).href,
+          icon: new URL(thumbUrl(e) || `${ROOT}_viewer/icon-192.png`, location.href).href,
           tag: evKey(e) });
         n.onclick = () => { window.focus(); n.close(); showInFeed(e); };
       } catch { /* a browser that only notifies from a service worker */ }
@@ -2968,7 +3009,7 @@
       const src = (v.files || []).find((f) => /\.(md|pdf)$/.test(f));
       return el("tr", { class: v.commit === a.current ? "current" : "" },
         el("td", {}, box),
-        el("td", { class: "vthumb" }, picture({ thumb: v.thumb, type: a.artefact_kind, kind: "artefact" }, "small")),
+        el("td", { class: "vthumb" }, picture({ ...thumbFields(v), type: a.artefact_kind, kind: "artefact" }, "small")),
         el("td", {}, el("a", { href: verUrl(v), target: "_blank" }, el("code", {}, v.commit)), v.commit === a.current ? el("span", { class: "tag on" }, "current") : null),
         el("td", {}, v.subject || ""),
         el("td", {}, when(v.at)),
@@ -3067,6 +3108,7 @@
   document.addEventListener("load", (e) => { if (e.target.tagName === "IFRAME") themeFrame(e.target); }, true);
   const paintTheme = () => {
     document.querySelectorAll("iframe").forEach(themeFrame);
+    document.querySelectorAll("img.timg").forEach((i) => i._thumb && paintThumb(i));  // thumbnails follow the theme
     const d = dark();
     // the installed app's title bar follows the theme the button picked, not only the system's
     for (const m of document.querySelectorAll('meta[name="theme-color"]')) {

@@ -1,6 +1,7 @@
 """Pages adopted where they live in feature folders: discovery, identity across archive moves and
 renumbers, folder artefacts, symlinks, batch publishing and the URL map."""
 
+import io
 import json
 import os
 
@@ -940,6 +941,31 @@ def test_new_from_a_template_copies_the_house_style_in_and_restyle_updates_it(en
     assert art.restyle(r, "launch")["changed"] == []
     commit(r.root, "templates")
     assert art.check(fresh(r), None, runtime=False)["not_ok"] == 0
+
+
+def test_dark_look_is_found_in_the_files():
+    assert art.has_dark_look({"index.html": b"<style>@media (prefers-color-scheme: dark){}</style>"})
+    assert art.has_dark_look({"index.html": b"<p>x</p>", "house.css": b":root[data-theme=dark]{}"})
+    assert not art.has_dark_look({"index.html": b"<p>plain</p>", "a.png": b"data-theme"})
+
+
+@chrome
+def test_thumbnails_come_in_three_sizes_and_dark_only_for_a_dark_look(monkeypatch):
+    from PIL import Image
+    monkeypatch.setenv("SDLC_ARTEFACTS_THUMBS", "1")
+    themed = {"index.html": b"<!doctype html><style>body{background:#fff}"
+                            b"@media (prefers-color-scheme: dark){body{background:#111}}</style><h1>Hi</h1>"}
+    m = art.make_thumbnails(themed, "html")
+    sizes = {k: Image.open(io.BytesIO(v)).size for k, v in m["light"].items()}
+    assert sizes == {"s": (300, 200), "m": (600, 400), "l": (1200, 800)}
+    assert Image.open(io.BytesIO(m["light"]["s"])).format == "WEBP"
+    assert Image.open(io.BytesIO(m["dark"]["l"])).convert("RGB").getpixel((4, 4)) == (17, 17, 17)
+    assert Image.open(io.BytesIO(m["light"]["l"])).convert("RGB").getpixel((4, 4)) == (255, 255, 255)
+    plain = {"index.html": b"<!doctype html><h1>Plain</h1><p>no theme</p>"}
+    assert art.make_thumbnails(plain, "html")["dark"] is False
+    # a page that mentions a theme but draws the same either way keeps no dark copy either
+    same = {"index.html": b"<!doctype html><meta name=x content=color-scheme><h1>Same</h1>"}
+    assert art.make_thumbnails(same, "html")["dark"] is False
 
 
 def test_a_page_can_name_an_image_for_its_thumbnail():

@@ -113,7 +113,9 @@ page, a slideshow of images, lo-fi black-and-white wireframes and hi-fi mockups.
 type come from the project's own `artefacts/house.css`, written the first time and yours to change.
 Each artefact keeps a copy, so a published page keeps its look. They follow light and dark mode.
 
-Thumbnails are taken from `index.html?thumbnail`, in light mode with reduced motion. A page shows the
+Thumbnails are taken from `index.html?thumbnail`, with reduced motion, in three sizes: the viewer loads
+the small one first and the large one where it draws them big. A page with a dark look (as house-style pages
+have) gets a dark thumbnail too, which the viewer shows in dark mode. A page shows the
 state to remember it by there: an animation at its end, a slideshow on its first slide, controls
 hidden. A page can name an image instead with `<meta name="artefact:thumbnail" content="poster.png">`.
 

@@ -121,7 +121,7 @@ export function payloadFor(events, origin) {
       notification: { title: cut(`${LABELS[e.action] || e.action}: ${e.title || e.id || e.address}`, 120),
         body: cut([e.version ? `v${e.version}` : "", e.subject || e.location || "", e.author ? `by ${e.author}` : ""].filter(Boolean).join(" · "), 200),
         navigate: feedUrl(origin, nodeOf(e.address), evKey(e)), tag: cut(evKey(e), 200) },
-      sdlc: { ev: evKey(e), thumb: e.thumb || "" } };
+      sdlc: { ev: evKey(e), thumb: (e.thumbs && e.thumbs.s) || e.thumb || "" } };  // the small size: a banner icon
   }
   const counts = {};
   for (const e of events) counts[LABELS[e.action] || e.action] = (counts[LABELS[e.action] || e.action] || 0) + 1;

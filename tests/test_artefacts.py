@@ -301,6 +301,18 @@ def test_worker_serves_only_signed_requests(tmp_path):
     assert r["redirect"] == 301 and r["missing"] == 404
 
 
+def fake_thumbs(monkeypatch, dark=True, calls=None):
+    """Thumbnails without Chrome: light sizes always, dark ones when `dark` (False: no dark look)."""
+    monkeypatch.setattr(art, "thumbs_possible", lambda: True)
+
+    def make(files, kind):
+        if calls is not None:
+            calls.append(kind)
+        light = {s: f"L{s}-{kind}".encode() for s in "sml"}
+        return {"light": light, "dark": {s: f"D{s}-{kind}".encode() for s in "sml"} if dark else False}
+    monkeypatch.setattr(art, "make_thumbnails", make)
+
+
 def test_thumbnails_types_and_backfill(env, monkeypatch):
     r, bucket = env
     art.new(r, "doc", None, "md", "Doc")
@@ -309,23 +321,91 @@ def test_thumbnails_types_and_backfill(env, monkeypatch):
     proj = json.loads((bucket / "acme/widget-app/_/index.json").read_text())
     assert proj["children"]["doc"]["type"] == "md" and proj["children"]["doc"]["source"] == "artefacts/doc/index.md"
     assert proj["children"]["doc"]["thumb"] is None
+    assert art.publish(r, "doc")["action"] == "unchanged"  # and none is asked for while they can't be made
 
-    monkeypatch.setattr(art, "make_thumbnail", lambda files, kind: b"PNG-" + kind.encode())
+    fake_thumbs(monkeypatch)
     meta = json.loads((bucket / "acme/widget-app/doc/_/index.json").read_text())
     meta.pop("source")  # as if published by an older version of the script
     (bucket / "acme/widget-app/doc/_/index.json").write_text(json.dumps(meta))
     res = art.publish(r, "doc")
-    assert res["action"] == "unchanged" and res["added"] == "thumbnail"
-    assert (bucket / f"acme/widget-app/doc/_/thumbs/{v1}.png").read_bytes() == b"PNG-md"
+    assert res["action"] == "unchanged" and res["added"] == "thumbnails, dark thumbnails"
+    base = "acme/widget-app/doc/_/thumbs"
+    assert (bucket / f"{base}/{v1}.m.webp").read_bytes() == b"Lm-md"
+    assert (bucket / f"{base}/{v1}.dark.l.webp").read_bytes() == b"Dl-md"
 
     (r.dir / "doc" / "index.md").write_text("# Doc\n\nv2\n")
     commit(r.root, "v2")
     v2 = art.publish(r, "doc")["commit"]
     proj = json.loads((bucket / "acme/widget-app/_/index.json").read_text())
-    assert proj["children"]["doc"]["thumb"] == f"acme/widget-app/doc/_/thumbs/{v2}.png"
+    line = proj["children"]["doc"]
+    assert line["thumb"] == f"{base}/{v2}.m.webp"
+    assert line["thumbs"] == {s: f"{base}/{v2}.{s}.webp" for s in "sml"}
+    assert line["thumbs_dark"]["s"] == f"{base}/{v2}.dark.s.webp"
     art.rollback(r, "doc", v1)
     proj = json.loads((bucket / "acme/widget-app/_/index.json").read_text())
-    assert proj["children"]["doc"]["thumb"] == f"acme/widget-app/doc/_/thumbs/{v1}.png"
+    assert proj["children"]["doc"]["thumb"] == f"{base}/{v1}.m.webp"
+    assert proj["children"]["doc"]["thumbs_dark"]["m"] == f"{base}/{v1}.dark.m.webp"
+
+
+def test_no_dark_look_is_recorded_and_not_asked_again(env, monkeypatch):
+    r, bucket = env
+    calls = []
+    fake_thumbs(monkeypatch, dark=False, calls=calls)
+    art.new(r, "doc", None, "md", "Doc")
+    commit(r.root, "v1")
+    v1 = art.publish(r, "doc")["commit"]
+    meta = json.loads((bucket / "acme/widget-app/doc/_/index.json").read_text())
+    assert meta["thumbs_dark"] is False and meta["versions"][0]["thumbs_dark"] is False
+    assert not (bucket / f"acme/widget-app/doc/_/thumbs/{v1}.dark.m.webp").exists()
+    assert art.publish(r, "doc")["action"] == "unchanged" and len(calls) == 1  # checked once, not again
+    ev = json.loads((bucket / "acme/widget-app/_/feed.json").read_text())["events"][0]
+    assert ev["thumbs"]["m"].endswith(f"{v1}.m.webp") and ev["thumbs_dark"] is False
+
+
+def test_older_thumbnails_are_filled_without_a_new_version(env, monkeypatch):
+    r, bucket = env
+    art.new(r, "doc", None, "md", "Doc")
+    commit(r.root, "v1")
+    v1 = art.publish(r, "doc")["commit"]
+    (r.dir / "doc" / "index.md").write_text("# Doc\n\nv2\n")
+    commit(r.root, "v2")
+    v2 = art.publish(r, "doc")["commit"]
+    for v, m in ((v1, "old1"), (v2, "old2")):  # as published before 016: one medium PNG each
+        meta = json.loads((bucket / "acme/widget-app/doc/_/index.json").read_text())
+        for ver in meta["versions"]:
+            if ver["commit"] == v:
+                ver["thumb"] = f"acme/widget-app/doc/_/thumbs/{v}.png"
+        if meta["current"] == v:
+            meta["thumb"] = f"acme/widget-app/doc/_/thumbs/{v}.png"
+        (bucket / "acme/widget-app/doc/_/index.json").write_text(json.dumps(meta))
+    feed_before = json.loads((bucket / "acme/widget-app/_/feed.json").read_text())["events"]
+    fake_thumbs(monkeypatch)
+
+    rows = art.publish_many(r, True, dry_run=True)["artefacts"]
+    assert [x["action"] for x in rows] == ["would-thumb"]
+    rows = art.publish_many(r, True)["artefacts"]
+    assert rows[0]["action"] == "unchanged" and "dark thumbnails" in rows[0]["added"]
+    meta = json.loads((bucket / "acme/widget-app/doc/_/index.json").read_text())
+    assert len(meta["versions"]) == 2 and meta["thumb"].endswith(f"{v2}.m.webp")
+    assert "thumbs" not in meta["versions"][0]  # the older version waits for thumb fill --versions
+    assert json.loads((bucket / "acme/widget-app/_/feed.json").read_text())["events"] == feed_before  # no event
+
+    assert [x["action"] for x in cli_json(r, "thumb", "fill", "doc", "--versions", "--dry-run")["artefacts"]] == ["would-thumb"]
+    res = art.thumb_fill(r, "doc", versions=True)
+    assert [(x["commit"], x["action"]) for x in res["artefacts"]] == [(v1, "thumbed")]
+    meta = json.loads((bucket / "acme/widget-app/doc/_/index.json").read_text())
+    assert meta["versions"][0]["thumbs_dark"]["l"].endswith(f"{v1}.dark.l.webp")
+    assert (bucket / f"acme/widget-app/doc/_/thumbs/{v1}.dark.l.webp").read_bytes() == b"Dl-md"
+    assert art.thumb_fill(r, None, versions=True)["artefacts"] == [{"id": "doc", "action": "unchanged"}]
+
+
+def cli_json(r, *args):
+    import contextlib
+    import io as _io
+    buf = _io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        art.main(["-C", str(r.root), "--json", *args])
+    return json.loads(buf.getvalue())
 
 
 @pytest.mark.skipif(not __import__("shutil").which("node"), reason="node not installed")

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["pyyaml>=6", "markdown-it-py>=3", "pypdf>=4"]
+# dependencies = ["pyyaml>=6", "markdown-it-py>=3", "pypdf>=4", "pillow>=10"]
 # ///
 """artefacts — publish files under source control to storage you own, with every version kept.
 
@@ -31,6 +31,7 @@ a static viewer at ``<node>/_/`` on every level of the layout.
     artefacts.py vendor PAGE|FOLDER… [--commit SHA] [--map OLD=NEW] [--npm REF=PKG@X.Y.Z[/FILE]]
                  [--allow-large] [--refresh] [--no-load] [--dry-run]   copy what a page loads into _deps/, pinned
     artefacts.py versions ID                     the versions held in the bucket
+    artefacts.py thumb fill ID|--all [--versions] [--dry-run]
     artefacts.py rollback ID COMMIT
     artefacts.py unpublish ID
     artefacts.py open [ID]                       the viewer for this project (or one artefact)
@@ -47,6 +48,7 @@ import argparse
 import datetime as dt
 import glob
 import hashlib
+import io
 import json
 import mimetypes
 import os
@@ -514,8 +516,8 @@ def _event(meta: dict, addr: str, action: str, at: str, commit: str | None, by: 
     ev = {"at": at, "action": action, "address": addr, "id": addr.rsplit("/", 1)[-1], "title": meta.get("title"),
           "kind": meta.get("artefact_kind"), "location": meta.get("location") or meta.get("source"), "commit": commit,
           "version": n, "subject": v.get("subject"), "author": author, "by": by, "tags": meta.get("tags") or [],
-          "thumb": v.get("thumb") or meta.get("thumb"), **extra}
-    return {k: v for k, v in ev.items() if v not in (None, "", [])} | {"action": action, "at": at}
+          **(thumb_fields(v) if v.get("thumb") else thumb_fields(meta)), **extra}
+    return {k: v for k, v in ev.items() if v not in (None, "", [], {})} | {"action": action, "at": at}
 
 
 def feed_history(b, parent: str, repo: "Repo | None" = None) -> list[dict]:
@@ -2199,14 +2201,23 @@ def thumbnail_poster(files: dict[str, bytes]) -> str | None:
     return ref if ref and ref in files else None
 
 
-def make_thumbnail(files: dict[str, bytes], kind: str) -> bytes | None:
+THUMB_W = {"s": 300, "m": 600, "l": 1200}  # widths of the three sizes (3:2, from one 1200x800 shot)
+DARK_HINT = re.compile(rb"prefers-color-scheme|color-scheme|data-theme", re.I)
+DARK_FILES = (".html", ".htm", ".css", ".js", ".mjs", ".svg")
+
+
+def has_dark_look(files: dict[str, bytes]) -> bool:
+    """Whether a page can look different in dark mode: one of its files mentions the colour scheme or a theme.
+    Without that, Chrome draws it the same either way, so no dark thumbnail is taken."""
+    return any(DARK_HINT.search(data[:512 * 1024]) for name, data in files.items() if name.lower().endswith(DARK_FILES))
+
+
+def shoot(files: dict[str, bytes], kind: str, dark: bool = False) -> bytes | None:
     """The thumbnail protocol: the page is loaded as index.html?thumbnail with reduced motion, so it can
     show the state to remember it by (house.js sets data-thumbnail and window.ARTEFACT_THUMBNAIL); a
     page naming an image in <meta name="artefact:thumbnail" content="…"> is shown by that image.
-    A 600x400 PNG (headless Chrome), or of a PDF's first page (macOS Quick Look). None when neither
-    is available: the viewer shows a document-type icon instead."""
-    if os.environ.get("SDLC_ARTEFACTS_THUMBS") == "0":
-        return None
+    A 1200x800 PNG (headless Chrome, in light or dark mode), or a PDF's first page 1200 wide (macOS Quick
+    Look). None when neither is available: the viewer shows a document-type icon instead."""
     with tempfile.TemporaryDirectory() as tmp:
         site = Path(tmp) / "site"
         for name, data in files.items():
@@ -2216,7 +2227,7 @@ def make_thumbnail(files: dict[str, bytes], kind: str) -> bytes | None:
         try:
             pdf = next((n for n in files if n.endswith(".pdf")), None)
             if kind == "pdf" and pdf and shutil.which("qlmanage"):
-                subprocess.run(["qlmanage", "-t", "-s", "600", "-o", tmp, str(site / pdf)],
+                subprocess.run(["qlmanage", "-t", "-s", "1200", "-o", tmp, str(site / pdf)],
                                capture_output=True, timeout=60)
                 made = Path(tmp) / (Path(pdf).name + ".png")
                 return made.read_bytes() if made.is_file() else None
@@ -2230,15 +2241,130 @@ def make_thumbnail(files: dict[str, bytes], kind: str) -> bytes | None:
                     '<!doctype html><style>html,body{margin:0;height:100%}img{width:100%;height:100%;'
                     f'object-fit:cover;object-position:top}}</style><img src="{poster}">', encoding="utf-8")
                 page = (site / "_poster.html").as_uri()
+            # Blink's preferred colour scheme: 0 dark, 1 light, whatever the publishing machine's appearance
             subprocess.run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
                             f"--user-data-dir={tmp}/profile", "--window-size=1200,800",
-                            "--force-device-scale-factor=0.5", "--virtual-time-budget=3000",
-                            "--force-prefers-reduced-motion", "--blink-settings=preferredColorScheme=1",
-                            f"--screenshot={out}", page],  # light, whatever the publishing machine's appearance
+                            "--force-device-scale-factor=1", "--virtual-time-budget=3000",
+                            "--force-prefers-reduced-motion", f"--blink-settings=preferredColorScheme={0 if dark else 1}",
+                            f"--screenshot={out}", page],
                            capture_output=True, timeout=90)
         except (OSError, subprocess.TimeoutExpired):
             return None
         return out.read_bytes() if out.is_file() and out.stat().st_size else None
+
+
+def _image(png: bytes):
+    from PIL import Image  # noqa: PLC0415 — only publishing needs it
+    im = Image.open(io.BytesIO(png))
+    im.load()
+    return im.convert("RGB")
+
+
+def sizes_of(png: bytes) -> dict[str, bytes] | None:
+    """The three sizes of one shot, as WebP: small for first paint, medium (the old single size), large for
+    big views. A shot narrower than a size is kept at its own width, never enlarged."""
+    try:
+        im = _image(png)
+    except Exception:  # noqa: BLE001 — Pillow missing, or not an image: no thumbnail rather than a failed publish
+        return None
+    from PIL import Image  # noqa: PLC0415
+    out = {}
+    for size, w in THUMB_W.items():
+        w = min(w, im.width)
+        small = im.resize((w, max(1, round(im.height * w / im.width))), Image.LANCZOS)
+        buf = io.BytesIO()
+        small.save(buf, "WEBP", quality=82, method=4)
+        out[size] = buf.getvalue()
+    return out
+
+
+def same_picture(a: bytes, b: bytes) -> bool:
+    if a == b:
+        return True
+    try:
+        from PIL import ImageChops  # noqa: PLC0415
+        x, y = _image(a), _image(b)
+        return x.size == y.size and ImageChops.difference(x, y).getbbox() is None
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def make_thumbnails(files: dict[str, bytes], kind: str) -> dict | None:
+    """{"light": {s, m, l}, "dark": {s, m, l} | False | None}. Dark is False when the page has no dark look (or
+    looks the same), None when it couldn't be checked. None when there is no thumbnail at all."""
+    if not thumbs_on():
+        return None
+    light = shoot(files, kind)
+    sized = sizes_of(light) if light else None
+    if not sized:
+        return None
+    if kind == "pdf" or thumbnail_poster(files) or not has_dark_look(files):
+        return {"light": sized, "dark": False}
+    dark = shoot(files, kind, dark=True)
+    if not dark:
+        return {"light": sized, "dark": None}
+    return {"light": sized, "dark": False if same_picture(light, dark) else sizes_of(dark)}
+
+
+def thumbs_on() -> bool:
+    return os.environ.get("SDLC_ARTEFACTS_THUMBS") != "0"
+
+
+def thumbs_possible() -> bool:
+    """Whether this machine can make thumbnails now: so a missing one is worth asking for."""
+    return thumbs_on() and bool(find_chrome())
+
+
+THUMB_FIELDS = ("thumb", "thumbs", "thumbs_dark")
+
+
+def thumb_fields(v: dict | None) -> dict:
+    """A version's (or record's) thumbnails: `thumb` the medium light one (what older viewers read), `thumbs`
+    the light sizes, `thumbs_dark` the dark sizes, or False when there is no dark look (absent: never checked)."""
+    return {k: v[k] for k in THUMB_FIELDS if v and k in v}
+
+
+def needs_thumbs(v: dict | None) -> bool:
+    """Made before sizes and dark copies (016): the sizes, or the dark check, are missing."""
+    return not v or "thumbs" not in v or "thumbs_dark" not in v
+
+
+def thumb_key(addr: str, commit: str, size: str = "m", dark: bool = False) -> str:
+    return key(addr, "_", "thumbs", f"{commit}{'.dark' if dark else ''}.{size}.webp")
+
+
+def fill_thumbs(b, addr: str, commit: str, files: dict[str, bytes], kind: str, have: dict | None) -> tuple[dict, list[str]]:
+    """A version's thumbnails, making what is missing: its fields, and what was added."""
+    fields = thumb_fields(have)
+    if not needs_thumbs(have):
+        return fields, []
+    made = make_thumbnails(files, kind)
+    if not made:
+        return fields, []
+    fields["thumbs"] = {}
+    for size, data in made["light"].items():
+        b.put(thumb_key(addr, commit, size), data, "image/webp")
+        fields["thumbs"][size] = thumb_key(addr, commit, size)
+    fields["thumb"] = fields["thumbs"]["m"]
+    added = ["thumbnails"]
+    if made["dark"]:
+        fields["thumbs_dark"] = {}
+        for size, data in made["dark"].items():
+            b.put(thumb_key(addr, commit, size, dark=True), data, "image/webp")
+            fields["thumbs_dark"][size] = thumb_key(addr, commit, size, dark=True)
+        added.append("dark thumbnails")
+    elif made["dark"] is False:
+        fields["thumbs_dark"] = False
+    return fields, added
+
+
+def set_thumbs(meta: dict, commit: str, fields: dict) -> None:
+    """Put a version's thumbnails on it, and on the record when it is the current version."""
+    for v in meta.get("versions") or []:
+        if v["commit"] == commit:
+            v.update(fields)
+    if meta.get("current") == commit:
+        meta.update(fields)
 
 
 def main_file(src: Path, kind: str, root: Path) -> str:
@@ -2250,10 +2376,6 @@ def main_file(src: Path, kind: str, root: Path) -> str:
             return str((src / name).relative_to(root))
     hit = next(iter(sorted(src.glob("*.pdf" if kind == "pdf" else "*.*"))), None)
     return str(hit.relative_to(root)) if hit else str(src.relative_to(root))
-
-
-def thumb_key(addr: str, commit: str) -> str:
-    return key(addr, "_", "thumbs", f"{commit}.png")
 
 
 # ----------------------------------------------------------------- what an artefact says (014: content search)
@@ -2473,9 +2595,10 @@ def _publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fa
     born = created_of(repo, art, location)  # when the artefact was created: the timeline's date
     # `created:` is written when an artefact is registered (new, adopt); publish only reads it (or works it out from
     # git), so a first publish leaves the registry as it was
-    summary = lambda at, cur, thumb: {  # noqa: E731 — the parent folders' line for this artefact
+    summary = lambda at, cur, th: {  # noqa: E731 — the parent folders' line for this artefact
         "kind": "artefact", "title": title, "updated": at, "current": cur, "unpublished": False, "feature": feat,
-        "type": kind, "source": source, "location": location, "unit": art.get("unit"), "thumb": thumb, "tags": tags,
+        "type": kind, "source": source, "location": location, "unit": art.get("unit"), "thumb": th.get("thumb"),
+        **{k: th[k] for k in ("thumbs", "thumbs_dark") if k in th}, "tags": tags,
         "made": made, "created": born, "text": meta.get("text"), "deleted": None, **({"description": desc} if desc else {})}
     if not dry_run and relocated(art, location) and not repo.readonly:
         save_yaml(repo.config_path, cfg)
@@ -2495,13 +2618,11 @@ def _publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fa
             meta.update({"location": location, "source": source, "feature": feat, "tags": tags, "made": made,
                          "created": born})
             set_description(meta, desc)
-            if not meta.get("thumb"):
-                png = make_thumbnail(files, kind)
-                if png:
-                    meta["thumb"] = thumb_key(addr, meta["current"])
-                    b.put(meta["thumb"], png, "image/png")
+            cur_v = next((v for v in meta["versions"] if v["commit"] == meta["current"]), meta)
+            th, _added = fill_thumbs(b, addr, meta["current"], files, kind, cur_v)
+            set_thumbs(meta, meta["current"], th)
             write_node(b, addr, meta)
-            update_parents(b, addr, {**summary(meta["updated"], meta["current"], meta.get("thumb"))})
+            update_parents(b, addr, summary(meta["updated"], meta["current"], thumb_fields(meta)))
             ensure_viewer(b)
             if moved or retag:
                 repo.append_log({"id": aid, "action": "move" if moved else "retag", "target": tname, "address": addr,
@@ -2513,23 +2634,20 @@ def _publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fa
             if redesc:
                 return {**result, "action": "described"}
             return {**result, "action": "unchanged", "added": "text" if notext else "record"}
-        if meta.get("thumb") and meta.get("source"):
+        cur = meta["current"]
+        cur_v = next((v for v in meta["versions"] if v["commit"] == cur), meta)
+        if meta.get("source") and not (needs_thumbs(cur_v) and thumbs_possible()):
             ensure_viewer(b)
             return {**result, "action": "unchanged"}
-        # same content, published before thumbnails and types existed: add them, change nothing else
-        cur = meta["current"]
-        thumb = make_thumbnail(files, kind)
-        if thumb:
-            b.put(thumb_key(addr, cur), thumb, "image/png")
-            meta["thumb"] = thumb_key(addr, cur)
-            for v in meta["versions"]:
-                if v["commit"] == cur:
-                    v["thumb"] = meta["thumb"]
+        # same content, published before thumbnails (or their sizes and dark copies, 016) and types existed: add
+        # them, change nothing else
+        th, added = fill_thumbs(b, addr, cur, files, kind, cur_v)
+        set_thumbs(meta, cur, th)
         meta["source"] = source
         write_node(b, addr, meta)
-        update_parents(b, addr, summary(meta["updated"], cur, meta.get("thumb")))
+        update_parents(b, addr, summary(meta["updated"], cur, thumb_fields(meta)))
         ensure_viewer(b)
-        return {**result, "action": "unchanged", "added": "thumbnail" if thumb else "type"}
+        return {**result, "action": "unchanged", "added": ", ".join(added) or "type"}
     sc = check_files(files, addr, all_addresses(repo, cfg, tcfg))
     if sc["warnings"]:
         result["warnings"] = result.get("warnings", []) + sc["warnings"]
@@ -2559,26 +2677,28 @@ def _publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fa
 
     subject = run("git", "-C", str(repo.root), "log", "-1", "--format=%s", commit).stdout.strip()
     at = now()
-    thumb = known.get(commit, {}).get("thumb")
-    if not thumb:
-        png = make_thumbnail(files, kind)
-        if png:
-            thumb = thumb_key(addr, commit)
-            b.put(thumb, png, "image/png")
+    th, _added = fill_thumbs(b, addr, commit, files, kind, known.get(commit))
     version = {"commit": commit, "subject": subject, "sha256": digest, "at": at, "made": made, "by": by or os.environ.get("SDLC_AGENT", "cli"),
-               "files": sorted(files), "size": sum(len(v) for v in files.values()), "thumb": thumb}
+               "files": sorted(files), "size": sum(len(v) for v in files.values()), "thumb": th.get("thumb"), **th}
     if commit not in known:
         meta["versions"].append(version)
+    else:
+        known[commit].update(th)
     if moved:
         meta.setdefault("moves", []).append({"from": was, "to": location, "at": at, "commit": commit})
     meta["text"] = put_text(b, addr, files)
     meta.update({"title": title, "artefact_kind": kind, "feature": feat, "project": cfg.get("project"),
                  "current": commit, "sha256": digest, "files": sorted(files), "updated": at, "unpublished": False,
-                 "source": source, "location": location, "unit": art.get("unit"), "thumb": thumb, "tags": tags,
+                 "source": source, "location": location, "unit": art.get("unit"), "thumb": th.get("thumb"), "tags": tags,
                  "made": made, "created": born, "deleted": None})
+    for k in ("thumbs", "thumbs_dark"):  # the current version's, not an earlier one's
+        if k in th:
+            meta[k] = th[k]
+        else:
+            meta.pop(k, None)
     set_description(meta, desc)
     write_node(b, addr, meta)
-    update_parents(b, addr, summary(at, commit, thumb))
+    update_parents(b, addr, summary(at, commit, thumb_fields(meta)))
     ensure_viewer(b)
     entry = {"id": aid, "action": "publish", "target": tname, "address": addr, "commit": commit,
              "content_sha256": digest, "at": at, "by": version["by"], "url": result["url"], "source": location,
@@ -2809,11 +2929,14 @@ def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_
                 redesc = (meta.get("description") or "") != describe_of(art)
                 notext = bool(meta) and "text" not in meta  # published before content search: index it
                 redate = meta.get("made") != commit_date(repo.root, _commit) or meta.get("created") != created_of(repo, art, location)
-                if not (redesc or notext or redate):
+                cur_v = next((v for v in meta.get("versions") or [] if v["commit"] == meta.get("current")), meta)
+                nothumb = bool(meta) and needs_thumbs(cur_v) and thumbs_possible()  # before 016's sizes and dark copies
+                if not (redesc or notext or redate or nothumb):
                     rows.append({"id": aid, "action": "unchanged", "source": location})
                     continue
                 if dry_run:
-                    rows.append({"id": aid, "action": "would-describe" if redesc else ("would-redate" if redate else "would-index"),
+                    rows.append({"id": aid, "action": "would-describe" if redesc else ("would-redate" if redate else (
+                                     "would-index" if notext else "would-thumb")),
                                  "source": location, "files": 0, "size": 0})
                     continue
             if dry_run:
@@ -2834,7 +2957,7 @@ def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_
         except Fail as exc:
             failed += 1
             rows.append({"id": aid, "action": "failed", "error": str(exc).splitlines()[0]})
-    todo = [r for r in rows if r["action"] in ("would-publish", "would-move", "would-retag", "would-describe", "would-redate", "would-index", "would-republish")]
+    todo = [r for r in rows if r["action"] in ("would-publish", "would-move", "would-retag", "would-describe", "would-redate", "would-index", "would-thumb", "would-republish")]
     out = {"artefacts": rows, "failed": failed,
            "counts": {a: sum(1 for r in rows if r["action"] == a) for a in dict.fromkeys(r["action"] for r in rows)}}
     if dry_run and any(r["action"] == "blocked" for r in rows):
@@ -3026,6 +3149,49 @@ def versions(repo: Repo, aid: str, target: str | None = None) -> dict:
     return meta
 
 
+def thumb_fill(repo: Repo, aid: str | None, versions: bool = False, target: str | None = None,
+               dry_run: bool = False) -> dict:
+    """Make the thumbnails published artefacts are missing (016's sizes and dark copies): the current version's,
+    and with `versions` every older one's too, from the files kept under _v/. No new version, no feed event."""
+    cfg = repo.config()
+    ids = [aid] if aid else list(cfg.get("artefacts") or {})
+    if aid and aid not in (cfg.get("artefacts") or {}):
+        raise Fail(f"no artefact {aid!r}")
+    if not dry_run and not thumbs_possible():
+        raise Fail("no thumbnails can be made here: no headless Chrome (or SDLC_ARTEFACTS_THUMBS=0)")
+    rows = []
+    for i in ids:
+        _cfg, _art, _tname, tcfg, _src, addr = resolve(repo, i, target)
+        b = backend(tcfg)
+        meta = read_json(b, node_key(addr))
+        if not meta or not meta.get("current"):
+            rows.append({"id": i, "action": "skipped (not published)"})
+            continue
+        todo = [v for v in meta["versions"] if (versions or v["commit"] == meta["current"]) and needs_thumbs(v)]
+        if not todo:
+            rows.append({"id": i, "action": "unchanged"})
+            continue
+        if dry_run:
+            rows.extend({"id": i, "commit": v["commit"], "action": "would-thumb"} for v in todo)
+            continue
+        for v in todo:
+            files = {n: b.get(key("_v", addr, v["commit"], n)) for n in v["files"]}
+            if any(d is None for d in files.values()):
+                rows.append({"id": i, "commit": v["commit"], "action": "failed", "error": "files missing under _v/"})
+                continue
+            th, added = fill_thumbs(b, addr, v["commit"], files, meta.get("artefact_kind") or "html", v)
+            set_thumbs(meta, v["commit"], th)
+            rows.append({"id": i, "commit": v["commit"], "action": "thumbed" if added else "unchanged",
+                         **({"added": ", ".join(added)} if added else {})})
+        write_node(b, addr, meta)
+        node = read_json(b, node_key(addr.rsplit("/", 1)[0] if "/" in addr else "")) or {}
+        line = (node.get("children") or {}).get(addr.rsplit("/", 1)[-1])
+        if line:  # the folder pages' line, so every view shows the current version's new thumbnails
+            update_parents(b, addr, {**line, "updated": line.get("updated") or meta.get("updated"),
+                                     **thumb_fields(meta)})
+    return {"artefacts": rows, "dry_run": dry_run}
+
+
 def rollback(repo: Repo, aid: str, commit: str, target: str | None = None) -> dict:
     _cfg, _art, tname, tcfg, _src, addr = resolve(repo, aid, target)
     b = backend(tcfg)
@@ -3050,9 +3216,15 @@ def rollback(repo: Repo, aid: str, commit: str, target: str | None = None) -> di
     meta["text"] = put_text(b, addr, files)
     meta.update({"current": v["commit"], "sha256": v["sha256"], "files": v["files"], "updated": at, "unpublished": False,
                  "thumb": v.get("thumb")})
+    for k in ("thumbs", "thumbs_dark"):
+        if k in v:
+            meta[k] = v[k]
+        else:
+            meta.pop(k, None)
     write_node(b, addr, meta)
     update_parents(b, addr, {"kind": "artefact", "title": meta.get("title", aid), "updated": at,
                              "current": v["commit"], "unpublished": False, "thumb": v.get("thumb"),
+                             "thumbs": v.get("thumbs"), "thumbs_dark": v.get("thumbs_dark"),
                              "type": meta.get("artefact_kind"), "source": meta.get("source"),
                              "location": meta.get("location"), "unit": meta.get("unit"), "feature": meta.get("feature"),
                              "tags": meta.get("tags") or [], "made": v.get("made"), "created": meta.get("created"),
@@ -4754,6 +4926,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--yes", action="store_true", help="let a rebuild drop events the records can't make again (the user's yes)")
     s.add_argument("--undo", action="store_true", help="put back the feed the last rebuild replaced")
     s.add_argument("-n", "--limit", type=int, default=20, help="how many events to show (default 20)")
+    s = sub.add_parser("thumb", help="thumbnails: fill in what published versions are missing")
+    s.add_argument("action", choices=["fill"], help="fill: make missing sizes and dark copies (no new version)")
+    s.add_argument("id", nargs="?", help="one artefact (default: all with --all)")
+    s.add_argument("--all", action="store_true", help="every artefact in this repo")
+    s.add_argument("--versions", action="store_true", help="older versions too, from the files kept in the bucket")
+    s.add_argument("--dry-run", action="store_true", help="list what would be made")
+    s.add_argument("--target", help="the target to fill (default: the repo's)")
     s = sub.add_parser("restore", help="bring a deleted artefact back into the registry (unpublished)")
     s.add_argument("ref", help="its id, or its address")
     s.add_argument("--target")
@@ -4917,6 +5096,10 @@ def dispatch(a):
         return versions(repo, a.id, a.target)
     if a.cmd == "rollback":
         return rollback(repo, a.id, a.commit, a.target)
+    if a.cmd == "thumb":
+        if not a.id and not a.all:
+            raise Fail("name an artefact, or --all")
+        return thumb_fill(repo, a.id, a.versions, a.target, a.dry_run)
     if a.cmd == "unpublish":
         return unpublish(repo, a.id, a.target)
     if a.cmd == "delete":

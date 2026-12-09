@@ -151,7 +151,10 @@ Setup is safe to repeat: every step checks first and only acts on what is missin
 - Fill in the template's content; keep its structure. Add screens to a mockup by copying a `.shot`.
 
 **The thumbnail protocol** (every page, template or not). The publisher loads `index.html?thumbnail`
-in headless Chrome, 1200×800, in light mode with reduced motion, and keeps that screenshot.
+in headless Chrome, 1200×800, with reduced motion, and keeps the screenshot in three sizes (WebP: small 300,
+medium 600, large 1200 wide). It is taken in light mode, and again in dark mode when the page has a dark look
+(a file mentions `prefers-color-scheme`, `color-scheme` or `data-theme`, as house-style pages do) and looks
+different there; otherwise only the light one is kept. A PDF's first page, or a poster image, is light only.
 - `house.js` turns `?thumbnail` into `data-thumbnail` on `<html>` and `window.ARTEFACT_THUMBNAIL = true`.
 - So a page with animation shows **the state to remember it by**: in CSS,
   `[data-thumbnail] .chart span { animation: none; }` (the end state); in a script,
@@ -389,6 +392,9 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     behind it; ← → (or ↑ ↓) step through the items as the view shows them (its sort, grouping and filters), and the
     view picks each one. **Space** opens it on the focused item, or the one picked in the tree, and closes it, as in
     Finder. No hover copies on touch screens, where the button is always shown.
+  - **Thumbnails follow the theme and the size they are drawn at**: dark ones in dark mode where the page has
+    them, switching with the theme button or the system; the small size loads first, and a view that draws them
+    big (Home's hero, the Carousel, Cards with the slider up, the hover copy) swaps in the large one once loaded.
   - The side bar has Starred, a **folder tree** with counts, and the tags. Choosing a folder shows only
     what is inside it, in every view (in the address as `?in=`). A folder with its own page (a feature or
     project) also links there (↗). A folder's chevron opens and closes it; its name chooses and opens it, and closes it only when it is
@@ -429,6 +435,10 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   (`#tag` stays tags-only), fetching the texts the first time a search needs them, and shows a snippet with the words
   marked where they matched the text. Artefacts published before this have no text: `publish --all --dry-run` lists
   them as `would-index`, and `publish --all` (or `--changed`) fills it in without a new version.
+- **Thumbnails made before the sizes and dark copies** (a single medium PNG): `publish --all --dry-run` lists the
+  current versions as `would-thumb`, and `publish --all` (or `--changed`) makes them without a new version or a
+  feed event. Older versions keep their PNG until `SCRIPT thumb fill --all --versions` (`--dry-run` first; it reads
+  each version's files back from the bucket, so it is slow on R2).
   - **For an agent:** `SCRIPT search "<words>" [--json]` searches this repo's artefacts as committed (no network);
     `--published [--target T]` searches everything published to the target, every project, from the kept texts.
     It takes the viewer's syntax: a plain word matches the details or the text; `name:`, `tag:` (or `#x`),
