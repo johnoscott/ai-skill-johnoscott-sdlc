@@ -2255,14 +2255,21 @@ def shoot(files: dict[str, bytes], kind: str, dark: bool = False) -> bytes | Non
                     '<!doctype html><style>html,body{margin:0;height:100%}img{width:100%;height:100%;'
                     f'object-fit:cover;object-position:top}}</style><img src="{poster}">', encoding="utf-8")
                 page = (site / "_poster.html").as_uri()
-            # Blink's preferred colour scheme: 0 dark, 1 light, whatever the publishing machine's appearance
-            subprocess.run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
-                            f"--user-data-dir={tmp}/profile", "--window-size=1200,800",
-                            "--force-device-scale-factor=1", "--virtual-time-budget=3000",
-                            "--force-prefers-reduced-motion", f"--blink-settings=preferredColorScheme={0 if dark else 1}",
-                            f"--screenshot={out}", page],
-                           capture_output=True, timeout=90)
-        except (OSError, subprocess.TimeoutExpired):
+            # Blink's preferred colour scheme: 0 dark, 1 light, whatever the publishing machine's appearance.
+            # Virtual time first (3 s of the page's time, as fast as it runs); a page that never lets virtual time
+            # settle (an endless animation or simulation) hangs that, so then 3 s of real time.
+            for wait, limit in (("--virtual-time-budget=3000", 45), ("--timeout=3000", 45)):
+                try:
+                    subprocess.run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
+                                    f"--user-data-dir={tmp}/profile", "--window-size=1200,800",
+                                    "--force-device-scale-factor=1", wait, "--force-prefers-reduced-motion",
+                                    f"--blink-settings=preferredColorScheme={0 if dark else 1}",
+                                    f"--screenshot={out}", page],
+                                   capture_output=True, timeout=limit)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+        except OSError:
             return None
         return out.read_bytes() if out.is_file() and out.stat().st_size else None
 
