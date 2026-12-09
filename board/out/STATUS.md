@@ -1,9 +1,9 @@
 # SDLC skill pack: status
 
-Generated 9 Dec 2026 16:59 AEDT from the frontmatter of board/*.md. Do not edit.
+Generated 10 Dec 2026 09:05 AEDT from the frontmatter of board/*.md. Do not edit.
 
 ## In progress
-- `artefacts/M20` Multiple thumbnails, dark and light (since 7 Dec 07:50, 57 h 9 min)
+- nothing
 
 ## Waiting on Johno Scott
 - nothing
@@ -45,7 +45,7 @@ _Johno Scott_
 | M17 | open serves a folder target (019.B1, #19) | Planned |  |  |
 | M18 | Free-form metadata on artefacts (000.B1, #2) | Planned |  |  |
 | M19 | Better template examples (000.B2, #3) | Planned |  |  |
-| M20 | Multiple thumbnails, dark and light (feature 16) | In progress | since 7 Dec 07:50 |  |
+| M20 | Multiple thumbnails, dark and light (feature 16) | Done | 7 Dec 07:50 → 10 Dec 09:04 (73 h 15 min) |  |
 
 ## Sharing & alerts (`sharing`)
 _Johno Scott_

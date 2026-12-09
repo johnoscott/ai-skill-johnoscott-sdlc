@@ -111,10 +111,12 @@ milestones:
   status: next
 - id: M20
   name: Multiple thumbnails, dark and light
-  status: now
+  status: done
   feature: 16
   start: '2026-12-06T20:50:24Z'
   start_source: commit cd8bccd
+  end: '2026-12-09T22:04:58Z'
+  end_source: merge f9a4799
 ---
 # Artefacts site
 
