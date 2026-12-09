@@ -178,7 +178,9 @@ def test_the_viewer_is_an_installable_web_app_without_cache_busting():
     assert {"192x192", "512x512"} <= {i["sizes"] for i in m["icons"]}
     assert any(i.get("purpose") == "maskable" for i in m["icons"])
     assert art.ctype("_viewer/manifest.webmanifest").startswith("application/manifest+json")
-    assert not list(art.VIEWER_SRC.glob("*sw*.js"))  # no service worker: updates show on the next load
+    # the only service worker is Web Push's (024), with no fetch handler: nothing cached, updates show on the next load
+    assert [p.name for p in art.VIEWER_SRC.glob("*sw*.js")] == ["sw.js"]
+    assert "\"fetch\"" not in (art.VIEWER_SRC / "sw.js").read_text() and "caches." not in (art.VIEWER_SRC / "sw.js").read_text()
 
 
 def test_pdf_and_single_html_sources(env):
@@ -442,4 +444,4 @@ def test_worker_command_says_what_it_would_deploy_and_needs_yes(tmp_path, monkey
         art.worker("local")
     monkeypatch.setattr(art, "wrangler_ok", lambda: (True, "ok"))
     assert art.worker(yes=True)["action"] == "deployed"
-    assert calls == [("arts", "arts.example.com", "example.com", {"team": "t.cloudflareaccess.com", "aud": "abc"})]
+    assert calls == [("arts", "arts.example.com", "example.com", {"team": "t.cloudflareaccess.com", "aud": "abc"}, False)]  # no push (024)

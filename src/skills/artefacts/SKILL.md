@@ -52,6 +52,7 @@ pages or `artefacts/publish-log.jsonl` any other way.
 | to let someone see an artefact or a folder | `SCRIPT share <id>` or `SCRIPT share --path <folder> --dry-run`, then share on a yes; `shares revoke <s_id>` to end it (section 5) |
 | to see who opened a share | `SCRIPT --json shares log <s_id>` (section 5) |
 | to share with named people only | `SCRIPT share <id> --to <email>` (needs `setup people` once; section 5) |
+| banners on the user's devices, also with the viewer closed | `SCRIPT setup push` (says what first; `--yes` on a yes), then Settings → Notification banners on each device; `SCRIPT --json push status` lists them |
 | to know what happened lately | `SCRIPT feed` (the project's newest events, as the viewer's Feed shows them) |
 | the feed made again (missing or wrong) | `SCRIPT feed --rebuild --dry-run` first: it says what a rebuild keeps and drops (the records don't keep tag and description changes, rollbacks, or earlier removals and republishes). Show that and rebuild only on the user's yes, with `--yes`. The replaced feed is kept: `SCRIPT feed --undo` puts it back. Never copy a feed file into the target by hand |
 
@@ -349,14 +350,23 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   - **Notifications**: while a viewer tab is visible it reads the feeds every minute; events made since it opened
     arrive as cards in the top right (the thumbnail, what happened, Open, Show in Feed; a publish goes after 8 s, a
     removal stays; pointing pauses them). The bell counts what hasn't been seen in the Feed (in this browser).
-  - **Settings** (⚙ beside the bell, kept in this browser): **Notification banners** shows new events as system
-    notifications (macOS banners, and the like elsewhere; not on iPhone or iPad, which need Web Push) (the thumbnail, what happened, by whom) while the viewer is open but not in front, behind
-    other windows or in a background tab; turning it on asks the browser for permission once, and clicking a
-    banner brings the viewer forward on that event in the Feed. **Auto-refresh** (on by default) keeps an
-    open page current: new artefacts and changes appear without a reload, and a new version of the viewer
-    reloads the page once it's idle (a minute without input, nothing open). Off, the status bar offers
-    "New changes: refresh" or "A new version of the viewer: reload" instead. With the viewer closed nothing
-    arrives: that needs Web Push, not built yet.
+  - **Settings** (⚙ beside the bell, kept in this browser): **Notification banners**. Where the site has Web
+    Push (`setup push`) and the owner is signed in, it subscribes this device: new events arrive as system
+    banners (the thumbnail, what happened, by whom) **also with the viewer closed**, within about a minute (the
+    Worker sends what each command queued, once a minute; several events in one run make one summary banner).
+    Clicking one opens that event in the Feed. Each device is listed there (remove one to stop its banners), with
+    **Only publishes** and **Send a test** for this device. Elsewhere (no Web Push, or a share's visitor) the same
+    switch shows banners only while the viewer is open but not in front. Turning it on asks the browser once.
+    **iPhone and iPad**: banners come only to the Home Screen app (Share → Add to Home Screen), never a Safari
+    tab; the app is its own browser, so the owner signs in there once, then turns the switch on there.
+    **Auto-refresh** (on by default) keeps an open page current: new artefacts and changes appear without a
+    reload, and a new version of the viewer reloads the page once it's idle (a minute without input, nothing
+    open). Off, the status bar offers "New changes: refresh" or "A new version of the viewer: reload" instead.
+  - **Web Push setup**: `SCRIPT setup push` says what it would do (redeploy the Worker with a one-minute schedule;
+    its push key is made in the bucket on first use); run it with `--yes` only on the user's yes (outward-facing),
+    `--off` to stop. After that every publish, move or delete queues a banner (the output says so; a failed queue
+    never fails the command). `SCRIPT --json push status` lists the devices by name (never their push
+    addresses) and the last send. Locally, `make dev-share` has it on, with the schedule run every minute.
   - **Cards** has a bar above it: **Details** (Thumbnail only, with its Name, or all the Details; the title is
     in each card's tooltip), **Group by** Folder (nested, the default), None, Tag (an artefact shows under
     each of its tags; Untagged last) or Day (the day each was created, newest first), and **Sort by** with ▲/▼, the same sort as the List's. Both remembered.

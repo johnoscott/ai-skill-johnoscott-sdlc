@@ -18,6 +18,8 @@
 //   _shares/log/<id>.json (shares.js, logAccess), in the background; `artefacts.py shares log <id>` reads it.
 // * People shares (025): /_for/<path>, behind their own Access application (ACCESS_SHARE_AUD): each email sees the
 //   active people shares naming it. The owner's Access application isn't accepted there, nor that one as the owner.
+// * Web Push (024, push.js): /_push (the owner's devices) and a minute's cron sending the outbox the CLI writes;
+//   _push/ is never served as files.
 // * The owner's Shares panel (025, owner.js): /_owner/*, the owner only, writing the same records as the CLI.
 // * Without SIGNING_KEY or Access nothing is served (fail closed), except the setup checks under _sdlc/.
 // * Stars that follow you: GET /_prefs reads, PUT /_prefs merges, the signed-in person's preferences, kept in the
@@ -29,6 +31,7 @@ import { COOKIE, enc, verify, grants, accessOk, accessClaims, who } from "./auth
 import { SHARE_COOKIE, verifyShare, loadRegistry, shareProblem, visibleSet, shareAccess, filtered, shareTokenFrom, owner, countsAsView,
   logAccess, sharesFor, unionSet, unionAccess, unionFiltered } from "./shares.js";
 import { ownerRoute } from "./owner.js";
+import { pushRoute, runOutbox } from "./push.js";
 
 // Preferences (stars): who is asking, and their file
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -84,7 +87,7 @@ const NOT_FOUND = () => new Response("not found\n", { status: 404, headers: { "c
 
 async function serve(env, request, url, key, shared = false) {
   // people's preferences are only ever read through /_prefs, and the shares registry and logs never as files
-  if (key === "_prefs" || key.startsWith("_prefs/") || key === "_shares" || key.startsWith("_shares/") || key.startsWith("_owner") || key === "_for" || key.startsWith("_for/")) {
+  if (key === "_prefs" || key.startsWith("_prefs/") || key === "_shares" || key.startsWith("_shares/") || key.startsWith("_owner") || key === "_for" || key.startsWith("_for/") || key === "_push" || key.startsWith("_push/")) {
     return new Response("not found\n", { status: 404, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
   }
   if (key === "" || key.endsWith("/")) key += "index.html";
@@ -102,6 +105,7 @@ async function serve(env, request, url, key, shared = false) {
   // private to the signed-in browser; versions under _v/ never change, everything else may
   headers.set("cache-control", shared ? "private, no-store" : key.startsWith("_v/") ? "private, max-age=31536000, immutable" : "private, no-cache");
   if (shared) headers.set("referrer-policy", "same-origin");
+  if (key === "_viewer/sw.js" && !shared) headers.set("service-worker-allowed", "/");  // 024: its scope is the whole site
   return new Response(request.method === "HEAD" ? null : obj.body, { headers });
 }
 
@@ -191,11 +195,16 @@ async function forPeople(env, request, url, inner, ctx) {
 }
 
 export default {
+  // 024: the minute's cron sends the outbox the CLI wrote (push.js); deployed with the schedule only when push is on
+  async scheduled(event, env, ctx) {
+    if (env.HOST) ctx.waitUntil(runOutbox(env, env.ORIGIN || `https://${env.HOST}`).catch(() => null));
+  },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     let key = decodeURIComponent(url.pathname).replace(/^\/+/, "");
     if (key === "_prefs") return prefs(env, request, url);
     if (key === "_owner" || key.startsWith("_owner/")) return ownerRoute(env, request, url, key.slice("_owner".length), ctx);
+    if (key === "_push" || key.startsWith("_push/")) return pushRoute(env, request, url, key.slice("_push/".length));
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("method not allowed\n", { status: 405, headers: { allow: "GET, HEAD" } });
     }

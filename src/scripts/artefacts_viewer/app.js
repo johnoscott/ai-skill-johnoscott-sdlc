@@ -26,6 +26,8 @@
     "sliders-horizontal": '<path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/>',
     history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
     x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    smartphone: '<rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/>',
+    monitor: '<rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/>',
     star: '<path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/>',
     "chevron-up": '<path d="m18 15-6-6-6 6"/>', "chevron-down": '<path d="m6 9 6 6 6-6"/>',
     "chevron-left": '<path d="m15 18-6-6 6-6"/>', "chevron-right": '<path d="m9 18 6-6-6-6"/>',
@@ -2333,7 +2335,54 @@
     const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
     const STANDALONE = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
     const canBanner = () => !IOS && typeof Notification !== "undefined";
-    const bannersLive = () => bannersOn && canBanner() && Notification.permission === "granted";
+    // Web Push (024): banners from the site's service worker, also with the viewer closed and on the iPhone's Home
+    // Screen app. Only the owner adds devices (the Worker's /_push); where there's no Worker (make dev), or for a
+    // share's visitor, the switch is 023's page banners instead. Never both on one device.
+    const PUSH_ID = "sdlc-artefacts-push-id", PUSH_SEEN = "sdlc-artefacts-push-seen";
+    const pushCapable = () => "serviceWorker" in navigator && "PushManager" in window && typeof Notification !== "undefined"
+      && !SHARED && location.protocol !== "file:" && (!IOS || STANDALONE);
+    let push = null, swReg = null;  // push: {key, devices, last_sent} from the Worker; false: not here
+    const lsGet = (k) => { try { return localStorage.getItem(k) || ""; } catch { return ""; } };
+    const lsSet = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* private mode */ } };
+    const pushOn = () => !!(push && lsGet(PUSH_ID) && push.devices.some((d) => d.id === lsGet(PUSH_ID)));
+    async function pushApi(method, p = "", body) {
+      const r = await fetch(at("_push") + p, { method, cache: "no-store", credentials: "same-origin",
+        headers: method === "GET" ? { accept: "application/json" } : { "content-type": "application/json", "x-sdlc-owner": "1", accept: "application/json" },
+        body: method === "GET" ? undefined : JSON.stringify(body || {}) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw Object.assign(new Error(d.error || `${r.status}`), { status: r.status });
+      return d;
+    }
+    const keyBytes = (k) => Uint8Array.from(atob(k.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    const deviceLabel = () => {
+      const ua = navigator.userAgent;
+      const b = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
+      const os = /iPad/.test(ua) || (IOS && !/iPhone/.test(ua)) ? "iPad" : /iPhone/.test(ua) ? "iPhone" : /Android/.test(ua) ? "Android"
+        : /Macintosh/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : "Linux";
+      return IOS && STANDALONE ? `Home Screen app · ${os}` : `${b} · ${os}`;
+    };
+    async function sendSub(sub, extra = {}) {
+      const d = await pushApi("POST", "", { subscription: sub.toJSON(), label: deviceLabel(), ...extra });
+      const was = lsGet(PUSH_ID);
+      lsSet(PUSH_ID, d.id); lsSet(PUSH_SEEN, String(Date.now()));
+      if (was && was !== d.id) await pushApi("DELETE", `?id=${encodeURIComponent(was)}`, {}).catch(() => null);  // a new address
+      push = await pushApi("GET");
+    }
+    const pushReady = (async () => {
+      if (!pushCapable()) { push = false; return; }
+      try { push = await pushApi("GET"); } catch { push = false; return; }
+      if (!push.on) { push = false; return; }  // the site's banners aren't set up (`setup push`)
+      try { swReg = await navigator.serviceWorker.register(at("_viewer/sw.js"), { scope: new URL(ROOT, location.href).pathname }); }
+      catch { push = false; return; }
+      navigator.serviceWorker.addEventListener("message", (m) => { if (m.data && m.data.type === "sdlc-push") pollFeed(); });
+      // once a day: tell the Worker this device is still here (and its address, if the browser changed it)
+      if (lsGet(PUSH_ID) && Date.now() - Number(lsGet(PUSH_SEEN) || 0) > 86400e3) {
+        const sub = await swReg.pushManager.getSubscription().catch(() => null);
+        if (sub && Notification.permission === "granted") await sendSub(sub).catch(() => null);
+        else if (!sub) lsSet(PUSH_ID, "");
+      }
+    })();
+    const bannersLive = () => bannersOn && canBanner() && Notification.permission === "granted" && !pushOn();
     // A system notification (a macOS banner) for an event, when the viewer isn't in front: behind other windows,
     // or in a background tab. In front, the card is enough. Clicking it brings the viewer forward on that event.
     function banner(e) {
@@ -2393,7 +2442,14 @@
       await applyUpdates();
       if (fresh.length && view === "feed") show(); else paintBell();
     }
-    loadFeed().then(() => { paintBell(); if (view === "feed") show(); });
+    loadFeed().then(() => {
+      paintBell(); if (view === "feed") show();
+      const ev = URLQ.get("ev");  // from a banner (024): that event, in the Feed
+      if (ev && view === "feed") requestAnimationFrame(() => {
+        const n = contentEl.querySelector(`[data-ev="${CSS.escape(ev)}"]`);
+        if (n) { n.scrollIntoView({ block: "center" }); n.classList.add("flash"); }
+      });
+    });
     checkViewer();
     setInterval(pollFeed, 60000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) pollFeed(); });
@@ -2417,14 +2473,76 @@
       box.addEventListener("change", () => change(box));
       return el("label", { class: "setrow" }, box, el("span", {}, el("strong", {}, label), el("span", { class: "muted" }, hint)));
     };
-    const permText = () => IOS ? (STANDALONE
-        ? "Not on iPhone and iPad yet: banners here come with Web Push. Until then, new changes show as cards while the viewer is open."
-        : "On iPhone and iPad, banners need the viewer on your Home Screen (Share → Add to Home Screen) and Web Push, coming next. Until then, new changes show as cards while it's open.")
+    const pushText = () => Notification.permission === "denied"
+      ? "Blocked: allow notifications for this site in the browser's settings, then turn this on."
+      : pushOn() ? "On: banners for new changes on this device, also with the viewer closed (within about a minute)."
+      : "Banners for new changes on this device, also with the viewer closed. Turning it on asks your permission, once.";
+    const permText = () => IOS && !STANDALONE
+      ? "On iPhone and iPad, banners come to the Home Screen app: Share → Add to Home Screen, open it from there and sign in once, then turn this on there."
+      : IOS ? "Banners here need the site's Web Push turned on, and you signed in to this app as the site's owner. Until then, new changes show as cards while it's open."
       : !canBanner() ? "This browser can't show system notifications."
       : Notification.permission === "denied" ? "Blocked: allow notifications for this site in the browser's settings, then turn this on."
       : Notification.permission === "granted" ? (bannersOn ? "On: new changes show as banners when the viewer isn't in front." : "Allowed; off here.")
       : "Turning it on asks your permission, once.";
+    async function pushSwitch(box) {
+      try {
+        if (box.checked) {
+          // the first thing in the click: iOS asks only from a tap
+          const reg = swReg || await navigator.serviceWorker.ready;
+          const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(push.key) });
+          await sendSub(sub);
+        } else {
+          const id = lsGet(PUSH_ID);
+          const sub = swReg && await swReg.pushManager.getSubscription();
+          if (sub) await sub.unsubscribe().catch(() => null);
+          if (id) await pushApi("DELETE", `?id=${encodeURIComponent(id)}`, {}).catch(() => null);
+          lsSet(PUSH_ID, ""); push = await pushApi("GET").catch(() => push);
+        }
+      } catch (err) { pushErr = err.message || String(err); }
+      paintSettings();
+    }
+    let pushErr = "";
+    function pushRows() {
+      const me = lsGet(PUSH_ID), mine = push.devices.find((d) => d.id === me);
+      const rows = push.devices.map((d) => el("div", { class: "setdev" + (d.id === me ? " me" : "") },
+        ico(/iPhone|iPad|Home Screen/.test(d.label) ? "smartphone" : "monitor", 14),
+        el("span", { class: "setdevname" }, d.label, d.id === me ? el("span", { class: "muted" }, " (this device)") : null,
+          d.only === "publishes" ? el("span", { class: "muted" }, " · publishes only") : null),
+        el("button", { type: "button", class: "setx", title: `Stop banners on ${d.label}`, "aria-label": `Remove ${d.label}`, onclick: async () => {
+          await pushApi("DELETE", `?id=${encodeURIComponent(d.id)}`, {}).catch(() => null);
+          if (d.id === me) { const sub = swReg && await swReg.pushManager.getSubscription(); if (sub) await sub.unsubscribe().catch(() => null); lsSet(PUSH_ID, ""); }
+          push = await pushApi("GET").catch(() => push); paintSettings();
+        } }, ico("x", 12))));
+      return [
+        mine ? toggle("Only publishes", "Banners here for new versions only, not moves, tags or deletions.", mine.only === "publishes", async () => {
+          const sub = await swReg.pushManager.getSubscription();
+          if (sub) await sendSub(sub, { only: mine.only === "publishes" ? "all" : "publishes" }).catch((e) => { pushErr = e.message; });
+          paintSettings();
+        }) : null,
+        mine ? el("div", { class: "setrow2" }, el("button", { type: "button", class: "setbtn2", onclick: async (ev) => {
+          const b = ev.currentTarget; b.disabled = true; b.textContent = "Sending…";
+          try { await pushApi("POST", "/test", { id: me }); b.textContent = "Sent: it should show in a few seconds"; }
+          catch (e) { b.textContent = `Not sent (${e.message})`; }
+          setTimeout(() => { b.disabled = false; b.textContent = "Send a test"; }, 6000);
+        } }, "Send a test")) : null,
+        push.devices.length ? el("div", { class: "setsec" }, "Devices with banners") : null,
+        ...rows,
+        pushErr ? el("div", { class: "seterr" }, pushErr) : null,
+      ].filter(Boolean);
+    }
     function paintSettings() {
+      if (push) {
+        setPop.replaceChildren(el("div", { class: "sethead" }, "Settings"),
+          el("div", { class: "setsec" }, "Notifications"),
+          toggle("Notification banners", pushText(), pushOn(), pushSwitch, Notification.permission === "denied"),
+          ...pushRows(),
+          el("div", { class: "setsec" }, "Updates"),
+          toggle("Auto-refresh", "New artefacts and changes appear without a reload; a new version of the viewer reloads the page when you're idle. Checks every minute.", autoOn, (box) => {
+            autoOn = box.checked; savePref(AUTO_KEY, autoOn); applyUpdates(); paintSettings();
+          }));
+        pushErr = "";
+        return;
+      }
       setPop.replaceChildren(el("div", { class: "sethead" }, "Settings"),
         el("div", { class: "setsec" }, "Notifications"),
         toggle("Notification banners", permText(), bannersOn && canBanner(), async (box) => {
@@ -2445,6 +2563,8 @@
       e.stopPropagation();
       if (!setPop.hidden) { closeSettings(); return; }
       paintSettings(); setPop.hidden = false; setBtn.setAttribute("aria-expanded", "true"); setBtn.classList.add("on");
+      if (push === null) pushReady.then(() => { if (!setPop.hidden) paintSettings(); });
+      else if (push) pushApi("GET").then((p) => { if (p.on) { push = p; if (!setPop.hidden) paintSettings(); } }).catch(() => null);  // devices added elsewhere
     });
     document.addEventListener("pointerdown", (e) => { if (!setPop.hidden && !setPop.contains(e.target) && e.target !== setBtn && !setBtn.contains(e.target)) closeSettings(); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !setPop.hidden) closeSettings(); });

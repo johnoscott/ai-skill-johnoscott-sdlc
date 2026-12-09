@@ -30,7 +30,7 @@ def setup(port: int) -> str:
     DEV.mkdir(parents=True, exist_ok=True)
     CFG.write_text(yaml.safe_dump({"default": "dev-share", "targets": {"dev-share": {
         "backend": "dir", "path": str(preview), "serve": "worker", "base_url": f"http://localhost:{port}",
-        "people": True}}}))  # people shares (025), signed in through worker_dev.mjs's stand-in for Access
+        "people": True, "push": True}}}))  # people shares (025) through worker_dev.mjs's stand-in for Access; banners (024)
     keyf = DEV / "keys" / "artefacts-dev-share.key"  # where artefacts.py looks under this config
     if not keyf.exists():
         keyf.parent.mkdir(parents=True, exist_ok=True)
