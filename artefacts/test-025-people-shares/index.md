@@ -2,7 +2,7 @@
 
 Phase 4 of 025: a share for named people instead of anyone holding a link. Each person signs in at `/_for/…` with
 a code emailed to them (Cloudflare Access, its own application), and the Worker shows them every share naming their
-email. Built and tested **locally only**: nothing on Cloudflare was changed, and the live site doesn't have it yet.
+email. Built and tested locally, then put live on the owner's word and checked there with a second email (below).
 
 ## How it was run
 
@@ -42,9 +42,19 @@ email. Built and tested **locally only**: nothing on Cloudflare was changed, and
 
 ![Alice, signed in, sees only what's shared with her](people-alice.png)
 
-## Still to do (needs the owner)
+## Live (2026-12-09)
 
-- `setup people --yes` on the live site. That makes a Cloudflare Access application for `/_for`, turns on One-time
-  PIN sign-in if it's off, records the owner's email, and redeploys the Worker. Then a live check with a second
-  email address the owner controls.
-- Each person who signs in uses one of Zero Trust's 50 free seats.
+The owner said "setup people - get that done". The email it records as the owner was checked first: it's the one
+the site's owner sign-in already lets in. The first two runs of `setup people --yes` failed on Cloudflare's side (its
+API returned 500 for every Worker deploy, even a plain redeploy). The retry deployed.
+
+| Check | Got |
+|---|---|
+| `/_for/` without a sign-in | sent to Cloudflare's sign-in (emailed code) |
+| The site, the owner's panel and the fun share | unchanged |
+| A people share of this record for a second email of the owner's, 1 day | made from the CLI |
+| The owner opens it in another browser, signs in with the emailed code | sees this record with the "Shared with you" banner ("that works") |
+| The access log | `view`, `{"type": "email", "email": "<the second address>"}`, AU, Chrome 158 · macOS |
+| Revoked afterwards | the address sends visitors back to sign-in |
+
+Each person who signs in uses one of Zero Trust's 50 free seats.
