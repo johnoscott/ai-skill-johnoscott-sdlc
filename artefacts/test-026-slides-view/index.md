@@ -62,3 +62,14 @@ The acceptance items in `026.02-INITIAL-PLAN.md`, Phase 1. These need the owner'
 - real full screen, which the headless browser can't enter, so presenting ran in the whole-window fallback;
 - a long press on a real phone;
 - the live site, which waits for the owner's word to update the Worker and the viewer.
+
+## Live (2026-12-10, on the owner's word)
+
+| Step | Result |
+|---|---|
+| `artefacts.py worker --yes` | deployed, keeping the Access sign-in and the signing key |
+| `artefacts.py viewer` | updated: 2026.12.09-2105 → 2026.12.09-2311 (commit 9292f66) |
+| `/_owner/collections` without a sign-in | sent to Access's sign-in (302) |
+| `setup smoke --yes` | write, read and delete ok; the site refuses a request without a sign-in |
+
+Still for the owner: a slide show made on the Mac appears on the iPad and can be presented there (the last Phase 1 item).
