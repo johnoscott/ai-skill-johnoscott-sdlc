@@ -2206,13 +2206,19 @@ def find_chrome() -> str | None:
 POSTER = re.compile(r"""<meta\s+[^>]*name=["']artefact:thumbnail["'][^>]*>""", re.I)
 
 
-def thumbnail_poster(files: dict[str, bytes]) -> str | None:
+def thumbnail_poster(files: dict[str, bytes], dark: bool = False) -> str | None:
     """The image a page names for its thumbnail (<meta name="artefact:thumbnail" content="poster.png">),
-    when the artefact has it."""
-    m = POSTER.search(files.get("index.html", b"")[:65536].decode("utf-8", "replace"))
-    c = re.search(r"""content=["']([^"']+)["']""", m.group(0)) if m else None
-    ref = urllib.parse.unquote(_bare(c.group(1).strip())).removeprefix("./") if c else None
-    return ref if ref and ref in files else None
+    when the artefact has it. With `dark`, the one for dark mode, named as a <picture> source is:
+    <meta name="artefact:thumbnail" content="poster-dark.png" media="(prefers-color-scheme: dark)">."""
+    for m in POSTER.finditer(files.get("index.html", b"")[:65536].decode("utf-8", "replace")):
+        media = re.search(r"""media=["']([^"']*)["']""", m.group(0))
+        if dark != bool(media and "dark" in media.group(1).lower()):
+            continue
+        c = re.search(r"""content=["']([^"']+)["']""", m.group(0))
+        ref = urllib.parse.unquote(_bare(c.group(1).strip())).removeprefix("./") if c else None
+        if ref and ref in files:
+            return ref
+    return None
 
 
 THUMB_W = {"s": 300, "m": 600, "l": 1200}  # widths of the three sizes (3:2, from one 1200x800 shot)
@@ -2249,7 +2255,9 @@ def shoot(files: dict[str, bytes], kind: str, dark: bool = False) -> bytes | Non
             if not chrome:
                 return None
             page = (site / "index.html").as_uri() + "?thumbnail"
-            poster = thumbnail_poster(files)
+            if "index.html" in files:  # themed as the viewer themes a preview: data-theme and color-scheme
+                (site / "index.html").write_bytes(themed_page(files["index.html"], dark))
+            poster = thumbnail_poster(files, dark)
             if poster:  # the page names an image of itself: show that, cropped to the thumbnail's shape
                 (site / "_poster.html").write_text(
                     '<!doctype html><style>html,body{margin:0;height:100%}img{width:100%;height:100%;'
@@ -2272,6 +2280,22 @@ def shoot(files: dict[str, bytes], kind: str, dark: bool = False) -> bytes | Non
         except OSError:
             return None
         return out.read_bytes() if out.is_file() and out.stat().st_size else None
+
+
+def themed_page(html: bytes, dark: bool) -> bytes:
+    """The page as the viewer shows it in light or dark mode: the viewer sets data-theme on a preview's <html>
+    once it has loaded, so a page with its own theme switch (and no prefers-color-scheme) follows the viewer
+    too. The thumbnail does the same: on the tag, and again on load, after the page's own scripts have set their
+    default. (Not color-scheme: that would darken the canvas of a page drawn for light only.)"""
+    t = "dark" if dark else "light"
+    js = (f'<script>addEventListener("load",function(){{'
+          f'document.documentElement.setAttribute("data-theme","{t}")}})</script>').encode()
+    m = re.search(rb"<html\b[^>]*>", html, re.I)
+    if not m:
+        return js + html
+    tag = re.sub(rb"""\sdata-theme\s*=\s*(["'])[^"']*\1""", b"", m.group(0))
+    tag = tag[:-1] + f' data-theme="{t}">'.encode()
+    return html[:m.start()] + tag + js + html[m.end():]
 
 
 def _image(png: bytes):
@@ -2319,7 +2343,8 @@ def make_thumbnails(files: dict[str, bytes], kind: str) -> dict | None:
     sized = sizes_of(light) if light else None
     if not sized:
         return None
-    if kind == "pdf" or thumbnail_poster(files) or not has_dark_look(files):
+    if kind == "pdf" or not has_dark_look(files) or (thumbnail_poster(files) and not thumbnail_poster(files, dark=True)):
+        # a PDF, a page with no colour scheme, or one fixed image named for both modes: one look
         return {"light": sized, "dark": False}
     dark = shoot(files, kind, dark=True)
     if not dark:
