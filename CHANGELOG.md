@@ -2,6 +2,13 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 024 Web Push: banners with the viewer closed — 2026-12-09
+
+- The owner's devices get banners for new changes even with the viewer closed: each publish, move or delete queues them in the bucket, and the Worker sends them once a minute (several in one run make one summary). Clicking one opens that change in the Feed.
+- Settings: the Notification banners switch subscribes this device; the devices are listed, with remove, Only publishes and Send a test. Where Web Push isn't available it falls back to 023's page banners.
+- `setup push [--off]` turns it on for a site (says what first); `push status` lists the devices; every Worker redeploy keeps the schedule. `make dev-share` runs it locally.
+- iPhone and iPad get banners in the Home Screen app; checking that is backlog 024.B1.
+
 ## 025 Sharing, part 2: who opened it, the owner's panel, shares for named people — 2026-12-09
 
 - An access log per share: each opening and page viewed (time, page, a cut-down IP, country, browser; by email for people shares), kept 180 days and 2,000 entries; `shares log <s_id>`.
