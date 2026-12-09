@@ -500,3 +500,10 @@ artefacts:
       and sharing, each as a track of shipped and planned milestones.'
     tags:
     - board
+  test-016-thumbnails:
+    title: 'Test: thumbnails in three sizes, light and dark (016, phase 1), locally'
+    source: artefacts/test-016-thumbnails
+    kind: md
+    created: '2026-12-09T06:46:47Z'
+    tags:
+    - test
