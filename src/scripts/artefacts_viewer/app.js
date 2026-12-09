@@ -927,7 +927,7 @@
         picked = lookList[lookIdx]; markPicked();
         navigate({ look: lookList[lookIdx] }, false);
       };
-      const wrap = el("div", { class: "popup-wrap", role: "presentation", onclick: (e) => { if (e.target === e.currentTarget) closeTop(); } },
+      const wrap = el("div", { class: "popup-wrap", role: "presentation", onclick: (e) => { if (e.target === e.currentTarget && !e.currentTarget.dragged) closeTop(); } },
         el("div", { class: "popup look", role: "dialog", "aria-modal": "true", "aria-label": `Quick Look: ${c.title || r.name}` },
           el("div", { class: "modal-bar" },
             el("div", { class: "modal-title" }, starBtn(r.bpath), " ",
@@ -946,9 +946,69 @@
             : c.unpublished
               ? el("div", { class: "modal-body gone" }, picture(c), el("p", { class: "muted" }, "Unpublished: every version is still kept."))
               : calmFrame(el("iframe", { class: "modal-body", src: liveUrl(r), title: c.title || r.name }))));
+      lookBox(wrap.firstChild);
       wrap.step = many ? step : null;
       wrap.look = true;
       return wrap;
+    }
+    // Quick Look's box: full height and 85% wide at first; drag its title bar to move it, an edge or a corner to
+    // resize it. Kept in this browser; a double click on the title bar puts it back. Not on a phone.
+    const LOOK_BOX = "sdlc-artefacts-look-box";
+    function lookBox(pop) {
+      if (matchMedia("(max-width: 700px)").matches) return;
+      const put = (b) => {
+        const vw = innerWidth, vh = innerHeight;
+        const w = Math.min(Math.max(b.w, 420), vw - 16), h = Math.min(Math.max(b.h, 300), vh - 16);
+        const x = Math.min(Math.max(b.x, 8), vw - w - 8), y = Math.min(Math.max(b.y, 8), vh - h - 8);
+        Object.assign(pop.style, { position: "fixed", left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
+        return { x, y, w, h };
+      };
+      let box = null;
+      try { box = JSON.parse(localStorage.getItem(LOOK_BOX) || "null"); } catch { /* none */ }
+      if (box) box = put(box);
+      const save = () => { try { localStorage.setItem(LOOK_BOX, JSON.stringify(box)); } catch { /* private mode */ } };
+      const now = () => { const r = pop.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+      // dragging: the frame below would take the pointer, so frames ignore it until the drag ends
+      const drag = (e, apply, cursor) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const start = now(), x0 = e.clientX, y0 = e.clientY;
+        document.body.classList.add("lookdrag");
+        document.body.style.cursor = cursor;
+        const move = (m) => { box = put(apply(start, m.clientX - x0, m.clientY - y0)); };
+        const up = () => {
+          removeEventListener("pointermove", move); removeEventListener("pointerup", up);
+          document.body.classList.remove("lookdrag"); document.body.style.cursor = "";
+          if (box) save();
+          const w = pop.parentNode;  // a drag let go over the dimmed page is not a click outside
+          if (w) { w.dragged = true; setTimeout(() => { w.dragged = false; }, 0); }
+        };
+        addEventListener("pointermove", move); addEventListener("pointerup", up);
+      };
+      const bar = pop.querySelector(".modal-bar");
+      bar.addEventListener("pointerdown", (e) => {
+        if (e.target.closest("button, a, input, select")) return;
+        drag(e, (s, dx, dy) => ({ ...s, x: s.x + dx, y: s.y + dy }), "grabbing");
+      });
+      bar.addEventListener("dblclick", (e) => {
+        if (e.target.closest("button, a")) return;
+        box = null;
+        try { localStorage.removeItem(LOOK_BOX); } catch { /* private mode */ }
+        for (const k of ["position", "left", "top", "width", "height"]) pop.style[k] = "";
+      });
+      for (const edge of ["n", "s", "e", "w", "ne", "nw", "se", "sw"]) {
+        const cur = { n: "ns", s: "ns", e: "ew", w: "ew", ne: "nesw", sw: "nesw", nw: "nwse", se: "nwse" }[edge] + "-resize";
+        const h = el("div", { class: `lookgrip ${edge}`, "aria-hidden": "true" });
+        h.addEventListener("pointerdown", (e) => drag(e, (s, dx, dy) => {
+          const b = { ...s };
+          if (edge.includes("e")) b.w = s.w + dx;
+          if (edge.includes("s")) b.h = s.h + dy;
+          if (edge.includes("w")) { b.w = s.w - dx; b.x = s.x + dx; }
+          if (edge.includes("n")) { b.h = s.h - dy; b.y = s.y + dy; }
+          return b;
+        }, cur));
+        pop.append(h);
+      }
     }
     function syncLayers(back) {
       hidePop();

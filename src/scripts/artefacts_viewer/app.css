@@ -870,7 +870,19 @@ body.index .thumb:has(> .qlbtn) { container-type: inline-size; position: relativ
 @container (max-width: 111px) { .qlbtn { display: none; } }
 @container (min-width: 240px) { .qlbtn .ql-l { display: inline; } }
 @media (hover: none) { .qlbtn { opacity: .85; } }
+.popup.look { width: 85vw; height: calc(100vh - 24px); position: relative; }
+.popup.look .modal-bar { cursor: grab; user-select: none; }
 .popup.look .modal-body { flex: 1; min-height: 0; }
+.lookgrip { position: absolute; z-index: 2; }
+.lookgrip.n, .lookgrip.s { left: 10px; right: 10px; height: 6px; cursor: ns-resize; }
+.lookgrip.e, .lookgrip.w { top: 10px; bottom: 10px; width: 6px; cursor: ew-resize; }
+.lookgrip.n { top: 0; } .lookgrip.s { bottom: 0; } .lookgrip.e { right: 0; } .lookgrip.w { left: 0; }
+.lookgrip.ne, .lookgrip.nw, .lookgrip.se, .lookgrip.sw { width: 14px; height: 14px; }
+.lookgrip.ne { top: 0; right: 0; cursor: nesw-resize; } .lookgrip.sw { bottom: 0; left: 0; cursor: nesw-resize; }
+.lookgrip.nw { top: 0; left: 0; cursor: nwse-resize; } .lookgrip.se { bottom: 0; right: 0; cursor: nwse-resize; }
+body.lookdrag { user-select: none; }
+body.lookdrag iframe { pointer-events: none; }
+@media (max-width: 700px) { .popup.look { width: 94vw; height: 86vh; } .popup.look .modal-bar { cursor: auto; } .lookgrip { display: none; } }
 .popup.look .modal-title .star { vertical-align: middle; }
 .popup.look .navs .btn { white-space: nowrap; }
 .thumbpop { position: fixed; z-index: 80; pointer-events: none; display: none; width: min(320px, 40vw); background: var(--bg); color: var(--fg);
