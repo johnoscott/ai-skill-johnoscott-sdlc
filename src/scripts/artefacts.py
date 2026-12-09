@@ -279,8 +279,15 @@ class R2Backend:
         with tempfile.NamedTemporaryFile(delete=False) as fh:
             fh.write(data)
         try:
-            run("wrangler", "r2", "object", "put", self._obj(key), "--file", fh.name,
-                "--content-type", ctype, "--remote")
+            for attempt in range(3):  # a 502 from Cloudflare's API now and then: try twice more
+                try:
+                    run("wrangler", "r2", "object", "put", self._obj(key), "--file", fh.name,
+                        "--content-type", ctype, "--remote")
+                    break
+                except Fail:
+                    if attempt == 2:
+                        raise
+                    time.sleep(1 + attempt * 2)
         finally:
             os.unlink(fh.name)
 
