@@ -2,6 +2,22 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 026 Slides: slide shows of artefacts, and presenting — 2026-12-10
+
+- **A Slides view** (⌘7) in the artefacts viewer, laid out as Google Slides: the show's name and **Slideshow ▾**
+  above, a toolbar (add, undo/redo, zoom, 16:9 / 4:3 / Page, Live / Picture), numbered slides down the left (drag
+  or ⌘↑/⌘↓ to reorder, a grid, fold away), the live page scaled to fit in the middle, tools down the right. A gallery
+  of slide shows and a **Slide shows** section in the side bar.
+- **Add to a slide show** on cards, List rows, Quick Look, the Carousel, the folder tree (a whole folder) and an
+  artefact's own page; **Add** in the view picks with the search syntax.
+- **Presenting**: full screen (the whole window where it can't), keys that work inside the slide's page too, a
+  number then Enter, a black screen, swipe; unpublished and missing slides skipped. Links open a show on a slide,
+  and `&present` offers to start it.
+- **Kept once per site** for the owner: a new owner-only Worker endpoint, `/_owner/collections`
+  (`_owner/collections.json`, never served as a file), merged per show with the later change winning; in the
+  browser where there's no such Worker.
+- Sharing a slide show, pinned slides and a `slides` command are backlog 026.B1 (#41).
+
 ## 016 Thumbnails in three sizes, light and dark — 2026-12-10
 
 - Every thumbnail is made in three sizes (small, medium and large, WebP), plus a dark copy for any page that looks

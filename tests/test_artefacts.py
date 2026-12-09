@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -593,3 +594,13 @@ def test_worker_command_says_what_it_would_deploy_and_needs_yes(tmp_path, monkey
     monkeypatch.setattr(art, "wrangler_ok", lambda: (True, "ok"))
     assert art.worker(yes=True)["action"] == "deployed"
     assert calls == [("arts", "arts.example.com", "example.com", {"team": "t.cloudflareaccess.com", "aud": "abc"}, False)]  # no push (024)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_viewer_and_worker_js_parse():
+    """026: every script the site serves or runs parses (node --check)."""
+    src = Path(__file__).parent.parent / "src" / "scripts"
+    files = [src / "artefacts_viewer" / "app.js", src / "artefacts_viewer" / "sw.js", *sorted((src / "artefacts_worker").glob("*.js"))]
+    for f in files:
+        r = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
+        assert r.returncode == 0, f"{f.name}: {r.stderr}"

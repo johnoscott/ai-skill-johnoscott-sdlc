@@ -20,8 +20,11 @@
 //     POST   shares/<id>/revoke        → ends it on the recipient's next request
 //     DELETE shares/<id>[?purge=1]     → forget a revoked one (and its access log)
 //     GET    shares/<id>/log[?limit=]  → its access log, newest first
+//     GET    collections               → the owner's slide shows (026, collections.js)
+//     PUT    collections               → merge records in: {collections: {id: record}}
 import { enc, b64u, accessClaims, grants } from "./auth.js";
 import { SHARES_KEY, visibleSet, logKey } from "./shares.js";
+import { collectionsRoute } from "./collections.js";
 
 const TTL_MAX = 90 * 86400;
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json",
@@ -120,13 +123,14 @@ export async function ownerRoute(env, request, url, rest, ctx) {
     if (request.headers.get("x-sdlc-owner") !== "1") return json(403, { error: "missing x-sdlc-owner" });
   }
   let body = {};
-  if (m === "POST" || m === "PATCH" || m === "DELETE") {
+  const parts = rest.split("/").filter(Boolean);
+  if (m === "POST" || m === "PATCH" || m === "DELETE" || m === "PUT") {
     const raw = await request.text();
-    if (raw.length > 64 * 1024) return json(413, { error: "too large" });
+    if (raw.length > (parts[0] === "collections" ? 256 : 64) * 1024) return json(413, { error: "too large" });
     if (raw) { try { body = JSON.parse(raw) || {}; } catch { return json(400, { error: "not JSON" }); } }
   }
-  const parts = rest.split("/").filter(Boolean);
   if (parts[0] === "me" && parts.length === 1 && m === "GET") return json(200, { owner: true, who: by, people: !!env.ACCESS_SHARE_AUD });
+  if (parts[0] === "collections" && parts.length === 1) return collectionsRoute(env, m, body);
   if (parts[0] !== "shares") return json(404, { error: "no such endpoint" });
 
   const { reg, etag, damaged } = await readReg(env);
