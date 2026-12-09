@@ -117,6 +117,14 @@ milestones:
   start_source: commit cd8bccd
   end: '2026-12-09T22:04:58Z'
   end_source: merge f9a4799
+- id: M21
+  name: 'Slides view: slide shows of artefacts, and presenting'
+  status: done
+  feature: 26
+  start: '2026-12-09T22:42:05Z'
+  start_source: commit 180e39f
+  end: '2026-12-09T23:25:11Z'
+  end_source: merge 6b48aaa
 ---
 # Artefacts site
 
