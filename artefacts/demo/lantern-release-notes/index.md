@@ -2,6 +2,15 @@
 
 *Lantern is a made-up neighbourhood bike share, used to demonstrate the artefacts viewer.*
 
+## 1.0 · Wave 1 (3 March)
+
+Twelve more stations in the old town, and passes.
+
+- **Day and month passes:** €5 a day, €15 a month, chosen when you sign up.
+- **Dock counts are live:** a returned bike shows on the map within five seconds (was up to a minute).
+- **Rides history:** every ride with its route, time and distance.
+- **Accessibility:** the map's docks can be read out by VoiceOver and TalkBack, nearest first.
+
 ## 0.9 beta · the pilot (14 September)
 
 The first six stations, along the river path.
