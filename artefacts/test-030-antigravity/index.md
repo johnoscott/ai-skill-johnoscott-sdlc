@@ -1,0 +1,77 @@
+# Trial 030: the pack in Google Antigravity (agy)
+
+Feature 030 (issue #50) makes agy a first-class target: an `antigravity-plugin` build, the history hook under
+agy, and Claude Code and agy working in one project. Run on 2026-12-10 and 2026-12-11 on this Mac, with
+**agy 1.5.28** and Claude Code. agy always ran with the terminal sandbox off and permissions auto-approved:
+`agy --dangerously-skip-permissions --settings '{"enableTerminalSandbox":false}'`.
+
+## 1. Probes: how agy loads a plugin
+
+Throwaway plugins (`sdlcprobe`, `sdlcprobe2`) were installed into agy and removed. The agy config file was
+backed up first and checked to be byte-for-byte the same afterwards.
+
+| Probe | Result |
+|---|---|
+| `agy plugin validate --strict --json` on a plugin with `plugin.json`, `skills/`, `rules/AGENTS.md`, `hooks.json` | Passes; a note asks for a logo |
+| `agy plugin install <dir>` | Copies it to `~/.gemini/config/plugins/<name>/` |
+| A plugin copied there by hand and switched on in `~/.gemini/config/config.json` | `agy plugin list` shows it enabled with its skills; its rule applied |
+| `agy -p "/sdlcprobe:plan"` | The plugin's `plan` skill ran |
+| `agy -p "/plan"` | agy's own Planning Mode ("I'm ready to plan…"); the plugin's skill was not reached |
+| `agy -p "/hello"` (a name agy doesn't use) | The plugin's skill ran |
+| The plugin's `hooks.json`: `Stop` and `SessionStart` | Both fired, with JSON on stdin |
+| The hook's environment | Working folder is the plugin folder; `PLUGIN_ROOT` and `PLUGIN_DATA` are set; the validator warns that older agy versions don't set `PLUGIN_ROOT`, so the pack uses `./hooks/…` |
+| `Stop`'s stdin | `conversationId`, `cwd`, `workspacePaths`, `lastUserInput`, `executionNum`, `fullyIdle`, `terminationReason`, `transcriptPath` |
+| The transcript | JSONL at `~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/transcript_full.jsonl`; steps `USER_INPUT` (prompt in `<USER_REQUEST>`) and `PLANNER_RESPONSE` |
+| `executionNum`, two turns in one process (`--input-format stream-json`) | 0 and 0. The clone A session also saw 0 and 0 across a resume (`agy -c`) |
+| A project with `.claude/skills/zzclaude`, `.agents/skills/zzagents`, `CLAUDE.md` and `AGENTS.md` | agy ran `/zzagents`, said `/zzclaude` "is not a recognized slash command", and saw only `AGENTS.md`'s secret word |
+| A skill body over 24,000 bytes (the artefacts skill, 69 KB) | The validator warns that only the first 24,000 bytes are loaded |
+
+Another session on this Mac, the deck-factory clone A session, checked a workspace `.agents/hooks.json` separately.
+It fires `SessionStart`, `PreInvocation` and `Stop`.
+
+## 2. The pack's plugin
+
+`uv run sdlc install -v antigravity-plugin --scope user`, then:
+
+| Check | Result |
+|---|---|
+| `agy plugin list --json` | `sdlc`, enabled, 14 skills, version 0.1.0 |
+| `agy plugin validate --strict ~/.gemini/config/plugins/sdlc` | Validation passed (14 skills, 1 rule, 1 hook) |
+| `~/.gemini/config/config.json` | Only `"sdlc": {"enabled": true}` added; the other 8 plugins untouched |
+| The artefacts skill's agy build | `SKILL.md` 17 KB with a list of `parts/2.md`…`parts/4.md` (16–19 KB each); joined, they are exactly the full skill |
+
+## 3. A scratch repo on a feature branch, agy then Claude Code
+
+The repo had `changes/001-DEMO-WIDGET/001.00-PROMPT.md` and was on the branch `feature/001-DEMO-WIDGET`.
+
+| Step | Result |
+|---|---|
+| `agy -p "/sdlc:plan explain"`, plugin without the hook | The pack's plan skill ran in explain mode: an approach, the files and `## Acceptance items`, with nothing written. No history entry, because the hook was off (user-scope default) |
+| Re-installed with `--hook`, `agy -p "/sdlc:plan explain"` again | The same answer, and an entry in `001.01-HISTORY.md` with the prompt `/sdlc:plan explain` |
+| `agy -c -p "Reply with exactly: second agy turn ok"` | A second entry, separate from the first: turns are told apart by their transcript step, not by `executionNum` |
+| `claude -p "/sdlc:plan explain"` with the pack's hook for Claude | Claude's plan skill (explain) answered, and a third entry went into the same file |
+| `git log` | One wip commit per turn, holding only the ledger |
+
+Claude Code wrote its slash command to the transcript wrapped in `<command-name>` tags. The hook skipped that
+text, so the third entry said "(no prompt captured)". The hook now reads the command and its arguments, and has a
+test for it.
+
+Afterwards the plugin was re-installed **without** the hook. At user scope the hook runs in every project opened
+in agy, and other agy sessions on this Mac were working in deck-factory. Turning it on is the owner's choice
+(`--hook`).
+
+## 4. The test suite
+
+| Run | Result |
+|---|---|
+| `tests/test_antigravity.py` (14 tests): layout, the split losing nothing, `config.json` merged and taken back, project scope refused, the `/plan` warning, plain + plugin, Codex vs agy, both plugins side by side with no conflicts, doctor, `agy plugin validate --strict` | pass |
+| `tests/test_hook.py`: agy's two-turn transcript, agy's prompt from its transcript, Claude and agy writing one history, Claude's slash command as the prompt | pass |
+| Full suite (`uv run pytest -q`), ruff | 316 passed; clean |
+
+## What it led to
+
+- The `antigravity-plugin` target, the agy rules, the split of long skills, and the `{%term%}` tag. No agy build
+  tells the user to type `! command`.
+- The [agy support page](../antigravity-support/), with how agy compares with Claude Code.
+- Still to do: the deck-factory clone G session tries the plugin in its clone. That covers deck-factory feature
+  854's item 3.

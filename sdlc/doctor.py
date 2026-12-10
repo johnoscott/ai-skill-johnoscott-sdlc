@@ -179,6 +179,15 @@ def check_install(report: Report, i: Install) -> None:
         if not ok:
             report.add(sec, ERROR, f"{_label(i)}: the Stop hook entry is gone from {cfg}", i.install_cmd())
 
+    if i.vendor.key == "antigravity-plugin":
+        try:
+            cfg = installer._read_json(i.root / installer.AGY_CONFIG)
+        except installer.InstallError:
+            cfg = {}
+        if not ((cfg.get("plugins") or {}).get(i.namespace) or {}).get("enabled"):
+            report.add(sec, WARN, f"{_label(i)}: switched off in ~/{installer.AGY_CONFIG}, so agy doesn't "
+                       "load it", f"agy plugin enable {i.namespace}   (or: {i.install_cmd()})")
+
     if i.vendor.key == "claude" and not m.get("prefix"):
         clashes = [n for n in CLAUDE_BUILTIN_CLASHES if (i.where / n / "SKILL.md").exists()]
         if clashes:
@@ -202,6 +211,14 @@ def check_conflicts(report: Report, installs: list[Install], project: Path, home
         report.add(sec, WARN, f"{len(hooked)} Claude Stop hooks apply to this repo ("
                    + ", ".join(_label(i) for i in hooked) + "). Claude Code runs them in parallel, so a "
                    "turn can be logged twice", "Keep one: re-install the others with --no-hook")
+    agy = [i for i in installs if i.vendor.family_key == "antigravity"]
+    codex_here = [i for i in installs if i.vendor.key == "codex" and i.scope == "project"]
+    if agy and codex_here:
+        # both read a project's .agents/skills: agy would load Codex's copy, written for $skill
+        report.add(sec, WARN, f"{codex_here[0].where} holds the Codex install, and agy loads that folder "
+                   "too: its skills say $skill, which agy doesn't understand",
+                   "Use the agy plugin (uv run sdlc install -v antigravity-plugin --scope user) and keep "
+                   "Codex's copy, or uninstall one of them")
     for i in installs:
         for w in installer._duplicate_warnings(i.vendor, i.scope, i.root):
             report.add(sec, WARN, w, "Keep one install per directory the vendor reads")

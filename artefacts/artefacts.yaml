@@ -651,3 +651,23 @@ artefacts:
     - test
     description: 'Test record for 029: the public site opens on a welcome page that
       links into every view, the sample slide show and the demos.'
+  antigravity-support:
+    title: Google Antigravity (agy) and the SDLC pack
+    source: artefacts/antigravity-support
+    kind: md
+    created: '2026-12-10T20:30:03Z'
+    tags:
+    - antigravity
+    - docs
+    - guide
+    description: Installing and running the SDLC pack in Google Antigravity's agy,
+      using it beside Claude Code, and how the two compare
+  test-030-antigravity:
+    title: 'Trial 030: the pack in Google Antigravity (agy)'
+    source: artefacts/test-030-antigravity
+    kind: md
+    created: '2026-12-10T20:30:03Z'
+    tags:
+    - agent-trial
+    - antigravity
+    - test

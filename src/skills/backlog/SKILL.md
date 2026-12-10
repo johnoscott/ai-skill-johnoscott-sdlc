@@ -67,7 +67,7 @@ and the project board (`github.project`: `owner` and `number`, or null).
      gh project item-edit --id <ITEM_ID> --project-id <PROJECT_ID> --field-id <STATUS_FIELD_ID> --single-select-option-id <BACKLOG_OPTION_ID>
      ```
      Match the option by name, ignoring case, spaces and hyphens ("Backlog"). If the token lacks the
-     `project` scope, tell the user to run {%if claude%}`! gh auth refresh -s project`{%else%}`gh auth refresh -s project`{%endif%} and carry on.
+     `project` scope, tell the user to run {%term gh auth refresh -s project%} and carry on.
    - **Append one line** at the end of `## Items`:
      `- [ ] **NNN.Bx** — <description> ([#M](<issue-url>)) (from <context>)`, or without an issue
      `- [ ] **NNN.Bx** — <description> (from <context>, no issue)`. `<context>` is the branch or a few words on

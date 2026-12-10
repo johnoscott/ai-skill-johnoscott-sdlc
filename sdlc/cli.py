@@ -5,6 +5,7 @@
     sdlc install -v codex  --scope project     build, then install into ./.agents/skills
     sdlc uninstall -v claude --scope user
     sdlc install -v claude-plugin --scope user --namespace sdlc     a plugin: /sdlc:feature …
+    sdlc install -v antigravity-plugin --scope user                  agy plugin: /sdlc:feature …
     sdlc status                                what is installed where
     sdlc doctor                                check the installs for this repo, and recommend fixes
     sdlc vendors                               every target and its paths
@@ -52,7 +53,7 @@ def _print_report(report: installer.Report) -> None:
 
 vendor_opt = click.option("-v", "--vendor", "vendors", multiple=True, type=VENDOR_CHOICE,
                           help="Target vendor (repeatable). 'all' = " + ", ".join(ALL)
-                               + "; claude-plugin is always named explicitly.")
+                               + "; the plugins (claude-plugin, antigravity-plugin) are always named explicitly.")
 scope_opt = click.option("--scope", type=click.Choice(["user", "project"]), required=True,
                          help="user = your home-directory prefs (every project); project = one repo.")
 project_opt = click.option("--project-dir", type=click.Path(file_okay=False, path_type=Path),
@@ -63,7 +64,7 @@ prefix_opt = click.option("--prefix", default="", metavar="NS",
                           help="Namespace every skill name, e.g. 'sdlc-' → /sdlc-feature.")
 namespace_opt = click.option(
     "--namespace", default=DEFAULT_NAMESPACE, show_default=True, metavar="NS",
-    help="claude-plugin only: the plugin name, so skills are /NS:feature. Install several "
+    help="Plugin targets only (claude-plugin, antigravity-plugin): the plugin name, so skills are /NS:feature. Install several "
          "namespaces side by side to compare them.")
 dry_opt = click.option("-n", "--dry-run", is_flag=True, help="Show what would change; write nothing.")
 force_opt = click.option("--force", is_flag=True, help="Overwrite locally edited files.")

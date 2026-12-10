@@ -37,6 +37,7 @@ You need `uv` and Python 3.10 or later.
 uv sync --extra dev
 uv run sdlc install -v claude --scope user        # Claude Code, every project: /feature …
 uv run sdlc install -v claude-plugin --scope user # as a plugin: /sdlc:feature … (no name clashes)
+uv run sdlc install -v antigravity-plugin --scope user --hook   # Google Antigravity (agy): /sdlc:feature …
 uv run sdlc install -v codex --scope project --project-dir ~/Developer/my-repo
 uv run sdlc status                                # what is installed where
 uv run sdlc doctor --project-dir ~/Developer/my-repo
@@ -46,6 +47,10 @@ uv run sdlc doctor --project-dir ~/Developer/my-repo
 - **The plugin.** Claude Code's own commands share one namespace with plain skills (a built-in
   `/ship`, for one). The plugin build names every skill `/<namespace>:<skill>`, so nothing collides.
   `--namespace` picks the name (default `sdlc`).
+- **Google Antigravity (agy).** Use its plugin: agy's own `/plan` would otherwise win over the pack's.
+  Start agy in the project folder. Claude Code and agy can share one project, with the same commands and one
+  history. See [Google Antigravity (agy) and the SDLC pack](../antigravity-support/) for the details and how
+  the two agents compare.
 - **Safe re-installs.** Each install records a hash of every file it placed. Re-installing updates
   what you haven't touched and leaves your local edits alone unless you pass `--force`.
 - **Check it.** `sdlc doctor` compares every install with a fresh build, finds conflicts and checks

@@ -72,7 +72,7 @@ step, and read its report the same way. If it prints nothing, do the built-in st
      gh project item-edit --id <item> --project-id <project> --field-id <status> --single-select-option-id <in-progress>
      ```
      Match the option by name, ignoring case, spaces and hyphens. With no board configured, say so. If the token
-     lacks the `project` scope, ask the user to run {%if claude%}`! gh auth refresh -s project`{%else%}`gh auth refresh -s project`{%endif%},
+     lacks the `project` scope, ask the user to run {%term gh auth refresh -s project%},
      and carry on.
 
 5. **The ledger folder.**
