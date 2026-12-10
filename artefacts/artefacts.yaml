@@ -671,3 +671,8 @@ artefacts:
     - agent-trial
     - antigravity
     - test
+  test-031-notification-click:
+    title: 'Test 031: a notification click on an artefact''s page'
+    source: artefacts/test-031-notification-click
+    kind: md
+    created: '2026-12-10T22:04:47Z'
