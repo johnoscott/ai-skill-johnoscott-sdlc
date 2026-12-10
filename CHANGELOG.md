@@ -2,6 +2,11 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 031 Fixes — 2026-12-11
+
+- **The artefacts viewer:** clicking a notification while an artefact's own page was open no longer opens the whole
+  viewer inside that page's preview frame. The service worker now uses only whole tabs and windows.
+
 ## 030 Google Antigravity (agy) as a first-class target — 2026-12-11
 
 - **`antigravity-plugin`**: the pack as an agy plugin (`~/.gemini/config/plugins/sdlc/`, switched on in
