@@ -2,8 +2,10 @@
 title: SDLC skill pack
 intro: >-
   The SDLC skill pack's documentation and a demo of its artefacts viewer. Every page here was written in a git
-  repo and published from a commit; each keeps every version it was published in.
+  repo and published from a commit; each keeps every version it was published in. Start with the welcome page.
+featured: welcome            # leads Home: the site's introduction
 include:
+  - welcome
   - user-guide
   - user-guide-illustrated
   - install-claude-code
