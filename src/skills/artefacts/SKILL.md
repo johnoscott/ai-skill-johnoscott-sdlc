@@ -717,6 +717,7 @@ Worker, bucket or sign-in. **Everything on it is public**: choose only what the 
   ```yaml
   title: <the site's name>          # the viewer's name on the site
   intro: <one paragraph on Home>
+  featured: <id>                    # leads Home's showcase: the site's introduction (a page linking into each view)
   include: [user-guide, template-*, artefacts/demo/]   # ids, id patterns, folders (ending in /)
   exclude: []                       # applied after include
   history: log                      # log: every version the publish log records; current: today's only
@@ -733,6 +734,9 @@ Worker, bucket or sign-in. **Everything on it is public**: choose only what the 
   `.nojekyll` and a `404.html`, and needs a full clone (`fetch-depth: 0`) for the history.
 - `SCRIPT site preview [--port 8792]` (`make site` where the repo has it) builds into `.dev/site/<project>/` and
   serves it under `/<project>/`, as GitHub Pages will. Preview it before the user publishes.
+- **Make it explain itself**: a welcome artefact as `featured`, linking into the viewer with paths relative to the
+  site's root and `target="_top"` (it is also shown inside the viewer): `../_/?view=feed`, `../_/?view=slides&show=<c_id>`,
+  `../<id>/_/` (an artefact's page), `../_/?view=grid&q=%23tag` (a search). They work on the private site too.
 - **The viewer on the site** has the site's title and intro, keeps stars in the browser, and has no sign-in,
   Shares, owner panel or push; its slide shows are view-only (step through, the grid, present).
 - **Deploying**: a GitHub Actions workflow (`.github/workflows/pages.yml` in this pack's repo is one to copy)

@@ -113,3 +113,16 @@ def test_title_sets_the_name_and_the_next_publish_shows_it(env):  # noqa: F811
     assert meta["title"] == "The Guide"
     with pytest.raises(art.Fail, match="empty"):
         art.retitle(r, "guide", "  ")
+
+
+def test_featured_is_handed_to_the_viewer_and_must_be_on_the_site(env, tmp_path):  # noqa: F811
+    r, _ = env
+    make(r)
+    site_yaml(r, "include: [guide, notes]\nfeatured: notes\nhistory: current\n")
+    out_dir = tmp_path / "site"
+    art.site_build(r, str(out_dir))
+    first = (out_dir / "_viewer/app.js").read_text().split("\n", 1)[0]
+    assert json.loads(first.removeprefix("window.SDLC_SITE = ").rstrip(";"))["featured"] == "notes"
+    site_yaml(r, "include: [guide]\nfeatured: notes\n")
+    with pytest.raises(art.Fail, match="featured"):
+        art.site_build(r, str(tmp_path / "site2"))
