@@ -603,3 +603,20 @@ artefacts:
     kind: html
     created: '2026-12-10T03:36:01Z'
     template: slides
+    tags:
+    - demo
+    - lantern
+    - slideshow
+    description: 'A demo slideshow (the slides template): pictures of the other Lantern
+      demos, with captions; arrow keys, swipe, F for full screen.'
+  demo-lantern-station-guide:
+    title: Demo lantern station guide
+    source: artefacts/demo/lantern-station-guide/demo-lantern-station-guide.pdf
+    kind: pdf
+    created: '2026-12-10T14:36:25+11:00'
+    tags:
+    - demo
+    - guide
+    - lantern
+    description: 'A demo PDF: Lantern''s two-page station guide for the people who
+      look after the docks (the lights, the morning round, wave 1''s stations).'
