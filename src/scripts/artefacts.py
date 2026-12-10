@@ -1442,7 +1442,7 @@ def page_requests(folder: Path, pages: list[str]) -> dict[str, list[str]] | None
                 log = Path(tmp) / f"net{i}.json"
                 url = f"{origin}/{urllib.parse.quote(page)}"
                 try:
-                    subprocess.run([chrome, "--headless=new", "--disable-gpu", "--no-first-run",
+                    subprocess.run([chrome, *CHROME_ARGS(), "--headless=new", "--disable-gpu", "--no-first-run",
                                     "--disable-background-networking", "--disable-component-update",
                                     "--disable-sync", "--no-default-browser-check",
                                     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
@@ -2218,6 +2218,10 @@ def find_headless_shell() -> str | None:
     return max(found, key=_version_key) if found else None
 
 
+def CHROME_ARGS() -> list[str]:  # noqa: N802 — extra flags from SDLC_CHROME_ARGS (CI: --no-sandbox)
+    return os.environ.get("SDLC_CHROME_ARGS", "").split()
+
+
 def find_chrome() -> str | None:
     """The browser for page checks and thumbnails: SDLC_CHROME, else a chrome-headless-shell, else a Chrome app."""
     if os.environ.get("SDLC_CHROME"):
@@ -2298,7 +2302,7 @@ def shoot(files: dict[str, bytes], kind: str, dark: bool = False) -> bytes | Non
             # settle (an endless animation or simulation) hangs that, so then 3 s of real time.
             for wait, limit in (("--virtual-time-budget=3000", 45), ("--timeout=3000", 45)):
                 try:
-                    subprocess.run([chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
+                    subprocess.run([chrome, *CHROME_ARGS(), "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
                                     f"--user-data-dir={tmp}/profile", "--window-size=1200,800",
                                     "--force-device-scale-factor=1", wait, "--force-prefers-reduced-motion",
                                     f"--blink-settings=preferredColorScheme={0 if dark else 1}",
@@ -3256,8 +3260,10 @@ def site_build(repo: Repo, into: str | None = None) -> dict:
                 old.readonly = True
                 try:
                     if aid not in (old.config().get("artefacts") or {}):
-                        warnings.append(f"{aid}: not registered at {c}: skipped")
-                        continue
+                        # registered in a later commit than its content (adopt, then commit): use today's entry
+                        cfg_old = old.config()
+                        cfg_old["artefacts"][aid] = repo.config()["artefacts"][aid]
+                        save_yaml(old.config_path, cfg_old)
                     _NOW = at
                     r = publish(old, aid)
                     if r.get("action") in ("published", "republished"):

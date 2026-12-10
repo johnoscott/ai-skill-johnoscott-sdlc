@@ -4,7 +4,7 @@ SCOPE  ?= user
 PROJECT ?= .
 DEV_PORT ?= 8790
 
-.PHONY: build test lint install uninstall status doctor dev dev-share share test-worker
+.PHONY: build test lint install uninstall status doctor dev dev-share share test-worker site
 
 build:            ## render dist/<vendor>/ for every vendor
 	uv run sdlc build -v all
@@ -32,6 +32,9 @@ dev:              ## preview locally: this repo's artefacts in .dev/preview with
 
 dev-share:        ## shares locally: the real Worker on :8796 over .dev/preview (run `make dev` first); prints your owner link
 	uv run tools/dev_share.py serve
+
+site:             ## the public docs site (028): build artefacts/site.yaml's set and serve it as GitHub Pages will (:8792)
+	uv run src/scripts/artefacts.py site preview
 
 share:            ## the CLI against that local Worker only: make share ARGS='share <id>' / ARGS='shares revoke s_…'
 	uv run tools/dev_share.py cli $(ARGS)
