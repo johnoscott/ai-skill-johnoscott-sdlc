@@ -578,3 +578,13 @@ artefacts:
     - lantern
     description: 'A demo: an animated chart of Lantern''s weekly rides and an hour-by-day
       heat map; the thumbnail shows the drawn end state.'
+  test-027-sharing-slide-shows:
+    title: 'Test 027: sharing slide shows'
+    source: artefacts/test-027-sharing-slide-shows
+    kind: md
+    created: '2026-12-10T00:46:24Z'
+    tags:
+    - test
+    description: 'Test record for 027: slide-show shares (live, snapshot, people),
+      pins, the recipient''s read-only view and the slides CLI; automated and in-browser
+      results.'

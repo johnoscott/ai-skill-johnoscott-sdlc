@@ -128,7 +128,7 @@ in the child, under its own project name.
 | `tag <id> <tag>…` | Tags show in the viewer and filter it (`#tag`). |
 | `describe <id> "text"` | A description: commentary shown with the artefact and searchable. |
 | `created <id> <date>` | Sets when it was created: where the timeline places it. |
-| `share <id>` / `share --path <folder>` | A link that expires, for someone without an account; `--to <email>` shares with named people instead, who sign in with a code. `shares` lists, extends, narrows and revokes them, and shows who opened each. |
+| `share <id>` / `share --path <folder>` / `share --slides <show>` | A link that expires, for someone without an account; `--to <email>` shares with named people instead, who sign in with a code. `shares` lists, extends, narrows and revokes them, and shows who opened each. |
 | `search "<words>" [--published]` | Finds artefacts by what they say: this repo's, or everything published. Takes the viewer's syntax (`name:`, `tag:`, `kind:pdf`, `after:2026-01-31`, `"a phrase"`, `-word`…). |
 
 A content change makes a new version. A change of tags, description, place or date updates the
@@ -202,8 +202,10 @@ page) and a button that copies its link.
   slides down the left, the current one large in the middle (the live page at 16:9, 4:3 or filling the space, or its
   picture), a toolbar above and tools down the right. Add slides with the ▭ button on any card, row, Quick Look, a
   folder in the side bar (the whole folder) or an artefact's own page, or with **Add** in the view. Drag to reorder
-  (⌘↑/⌘↓ too), Delete to remove, ⌘Z to undo. Your slide shows are listed in the side bar, and kept on the site for
-  every device you sign in on (in a local preview, in the browser).
+  (⌘↑/⌘↓ too), Delete to remove, ⌘Z to undo. **Pin** fixes a slide to the version it is at now. Your slide shows
+  are listed in the side bar, and kept on the site for every device you sign in on (in a local preview, in the
+  browser). **Share** (beside Slideshow) sends one as a link or to named people: they open it view-only and can
+  present it, and your later edits reach them unless you share "only the slides there now".
 
 **Presenting.** **Slideshow** goes full screen from the current slide (▾ for from the beginning, or in a new
 window). → or Space for the next slide, ← back, a number then Enter to jump, B for a black screen, Esc to leave;
