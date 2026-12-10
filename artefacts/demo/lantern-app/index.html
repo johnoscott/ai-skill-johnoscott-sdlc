@@ -65,7 +65,7 @@
   .note { position: absolute; z-index: 4; width: 24px; height: 24px; border-radius: 50%; background: var(--bad); color: #fff;
           font: 700 12px/24px var(--font); text-align: center; font-style: normal; box-shadow: 0 0 0 3px var(--bg); }
   /* the thumbnail: every screen on one row, scaled to the 1200px-wide shot */
-  [data-thumbnail] .board { flex-wrap: nowrap; zoom: .86; }
+  [data-thumbnail] .board { flex-wrap: nowrap; zoom: .66; }
   [data-thumbnail] .note, [data-thumbnail] .shot > ol { display: none; }
 
   /* Lantern: the map and the ride */
@@ -100,7 +100,7 @@
   .stations { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
   .stations div { display: grid; grid-template-columns: 1fr 140px 60px; gap: 12px; align-items: center; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 13px; }
   .stations div:first-child { border-top: 0; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
-  .fillbar { height: 8px; border-radius: 4px; background: var(--sunk); overflow: hidden; }
+  .fillbar { display: block; height: 8px; border-radius: 4px; background: var(--sunk); overflow: hidden; }
   .fillbar i { display: block; height: 100%; width: var(--f); background: var(--accent); }
   .fillbar.low i { background: var(--warn); } .fillbar.high i { background: var(--bad); }
 </style>
