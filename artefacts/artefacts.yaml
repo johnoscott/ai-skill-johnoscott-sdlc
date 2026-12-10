@@ -676,3 +676,5 @@ artefacts:
     source: artefacts/test-031-notification-click
     kind: md
     created: '2026-12-10T22:04:47Z'
+    tags:
+    - test
