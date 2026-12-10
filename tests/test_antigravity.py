@@ -28,9 +28,7 @@ def test_plugin_layout_names_every_skill_sdlc_colon(tmp_path, built):
     d = built("antigravity-plugin")
     meta = json.loads((d / "plugin.json").read_text())
     assert meta["name"] == "sdlc" and (d / meta["logo"]).exists()
-    hooks = json.loads((d / "hooks.json").read_text())
-    assert hooks["sdlc-history"]["Stop"][0]["command"] == 'python3 -B "./hooks/log_history.py" --agent antigravity'
-    assert (d / "hooks" / "log_history.py").stat().st_mode & 0o111
+    assert not (d / "hooks.json").exists() and not (d / "hooks").exists()  # no machine-wide hook
     rules = (d / "rules" / "AGENTS.md").read_text()
     assert rules.startswith("---\ntrigger: always_on\n---") and "/sdlc:plan" in rules
     assert "enableTerminalSandbox" in rules and "git ls-remote" in rules
@@ -85,13 +83,13 @@ def test_install_enables_it_and_uninstall_takes_back_only_ours(tmp_path, built):
     cfg.parent.mkdir(parents=True)
     theirs = {"plugins": {"firebase": {"enabled": True}}, "model": "x"}
     cfg.write_text(json.dumps(theirs))
-    report = installer.install(AGY, "user", home, build_dir=built("antigravity-plugin"))
+    report = installer.install(AGY, "user", home, build_dir=built("antigravity-plugin"), hook=False)
     pdir = home / ".gemini" / "config" / "plugins" / "sdlc"
     assert (pdir / "plugin.json").exists() and (pdir / "rules" / "AGENTS.md").exists()
-    assert (pdir / "skills" / "plan" / "SKILL.md").exists() and (pdir / "hooks.json").exists()
+    assert (pdir / "skills" / "plan" / "SKILL.md").exists()
     assert json.loads(cfg.read_text())["plugins"] == {"firebase": {"enabled": True}, "sdlc": {"enabled": True}}
     assert any("/sdlc:<skill>" in w for w in report.warnings)
-    again = installer.install(AGY, "user", home, build_dir=built("antigravity-plugin"))
+    again = installer.install(AGY, "user", home, build_dir=built("antigravity-plugin"), hook=False)
     assert {line.split()[0] for line in again.lines} == {"="}
     assert installer.plugin_namespaces(AGY, "user", home) == ["sdlc"]
 
@@ -100,34 +98,56 @@ def test_install_enables_it_and_uninstall_takes_back_only_ours(tmp_path, built):
     assert json.loads(cfg.read_text()) == theirs
 
 
-def test_install_without_a_config_creates_it_and_no_hook_ships_none(tmp_path, built):
+def test_install_without_a_config_creates_it(tmp_path, built):
     installer.install(AGY, "user", tmp_path, build_dir=built("antigravity-plugin"), hook=False)
-    pdir = tmp_path / ".gemini" / "config" / "plugins" / "sdlc"
-    assert not (pdir / "hooks.json").exists() and not (pdir / "hooks").exists()
     assert json.loads((tmp_path / ".gemini" / "config" / "config.json").read_text()) == {
         "plugins": {"sdlc": {"enabled": True}}}
 
 
+def test_the_plugin_refuses_a_hook_and_points_to_the_project_one(tmp_path, built):
+    with pytest.raises(installer.InstallError, match="--scope project --project-dir <repo> --hook --no-skills"):
+        installer.install(AGY, "user", tmp_path, build_dir=built("antigravity-plugin"), hook=True)
+    assert not (tmp_path / ".gemini").exists()
+
+
+def test_history_hook_for_one_project_only(tmp_path, built):
+    """The owner (2026-12-11): no machine-wide hook. agy fires a project's .agents/hooks.json, so
+    `-v antigravity --scope project --hook --no-skills` adds the hook there and no skills."""
+    plain = VENDORS["antigravity"]
+    report = installer.install(plain, "project", tmp_path, build_dir=built("antigravity"), hook=True, skills=False)
+    cfg = json.loads((tmp_path / ".agents" / "hooks.json").read_text())
+    assert "--agent antigravity" in cfg["sdlc-history"]["Stop"][0]["command"]
+    assert (tmp_path / ".agents" / "hooks" / "sdlc" / "log_history.py").exists()
+    assert not list((tmp_path / ".agents" / "skills").glob("*/SKILL.md"))
+    assert not report.warnings  # no "manual only" note, no /plan clash: there are no skills
+    assert "Stop hook only" in " ".join(
+        f.message for f in doctor.diagnose(tmp_path, tmp_path / "nohome").findings)
+    installer.uninstall(plain, "project", tmp_path)
+    assert not (tmp_path / ".agents" / "hooks.json").exists()
+    with pytest.raises(installer.InstallError, match="needs --hook"):
+        installer.install(plain, "project", tmp_path, build_dir=built("antigravity"), hook=False, skills=False)
+
+
 def test_dry_run_writes_nothing(tmp_path, built):
-    installer.install(AGY, "user", tmp_path, build_dir=built("antigravity-plugin"), dry_run=True)
+    installer.install(AGY, "user", tmp_path, build_dir=built("antigravity-plugin"), hook=False, dry_run=True)
     assert not (tmp_path / ".gemini").exists()
 
 
 def test_project_scope_is_refused_with_agys_reason(tmp_path, built):
     with pytest.raises(installer.InstallError, match="~/.gemini/config/plugins"):
-        installer.install(AGY, "project", tmp_path, build_dir=built("antigravity-plugin"))
+        installer.install(AGY, "project", tmp_path, build_dir=built("antigravity-plugin"), hook=False)
 
 
 def test_plain_install_warns_that_agys_plan_wins(tmp_path, built):
     report = installer.install(VENDORS["antigravity"], "project", tmp_path, build_dir=built("antigravity"))
     assert any("/plan (Planning Mode)" in w and "antigravity-plugin" in w for w in report.warnings)
-    plug = installer.install(AGY, "user", tmp_path, build_dir=built("antigravity-plugin"))
+    plug = installer.install(AGY, "user", tmp_path, build_dir=built("antigravity-plugin"), hook=False)
     assert not any("Planning Mode" in w for w in plug.warnings)
 
 
 def test_plain_and_plugin_together_warn(tmp_path, built):
     installer.install(VENDORS["antigravity"], "user", tmp_path, build_dir=built("antigravity"))
-    report = installer.install(AGY, "user", tmp_path, build_dir=built("antigravity-plugin"))
+    report = installer.install(AGY, "user", tmp_path, build_dir=built("antigravity-plugin"), hook=False)
     assert any("plain Antigravity install is also" in w for w in report.warnings)
 
 
@@ -144,7 +164,7 @@ def test_claude_and_agy_plugins_side_by_side(tmp_path, built):
     project.mkdir()
     subprocess.run(["git", "init", "-q", str(project)], check=True)
     installer.install(VENDORS["claude-plugin"], "user", home, build_dir=built("claude-plugin"))
-    installer.install(AGY, "user", home, build_dir=built("antigravity-plugin"))
+    installer.install(AGY, "user", home, build_dir=built("antigravity-plugin"), hook=False)
     assert not any(project.glob(".claude")) and not any(project.glob(".agents"))
     claude_feature = (home / ".claude/skills/sdlc/skills/feature/SKILL.md").read_text()
     agy_feature = (home / ".gemini/config/plugins/sdlc/skills/feature/SKILL.md").read_text()
@@ -158,7 +178,7 @@ def test_doctor_flags_a_switched_off_plugin_and_codex_in_agents_skills(tmp_path,
     home, project = tmp_path / "home", tmp_path / "project"
     project.mkdir()
     subprocess.run(["git", "init", "-q", str(project)], check=True)
-    installer.install(AGY, "user", home, build_dir=built("antigravity-plugin"))
+    installer.install(AGY, "user", home, build_dir=built("antigravity-plugin"), hook=False)
     installer.install(VENDORS["codex"], "project", project, build_dir=built("codex"))
     cfg = home / ".gemini" / "config" / "config.json"
     cfg.write_text(json.dumps({"plugins": {"sdlc": {"enabled": False}}}))
@@ -174,4 +194,4 @@ def test_agy_validates_the_plugin_strictly(built):
     assert out.returncode == 0, out.stdout + out.stderr
     report = json.loads(out.stdout)
     assert report["components"]["skills"] == len(list((render.SRC / "skills").glob("*/SKILL.md")))
-    assert report["components"]["rules"] == 1 and report["components"]["hooks"] == 1
+    assert report["components"]["rules"] == 1 and report["components"]["hooks"] == 0

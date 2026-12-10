@@ -330,7 +330,8 @@ VENDORS: dict[str, Vendor] = {
             # ~/.gemini/config/config.json; there is no project-scope plugin
             project_skills_dir=".gemini/config/plugins",
             user_skills_dir=".gemini/config/plugins",
-            # inside the plugin directory, not merged into anyone's config
+            # unused: the agy plugin carries no hook (it would fire in every agy session); agy's
+            # history hook goes into a project with `-v antigravity --scope project --no-skills`
             project_hook_config="hooks.json",
             user_hook_config="hooks.json",
             project_hook_script="hooks/log_history.py",

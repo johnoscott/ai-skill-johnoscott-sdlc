@@ -86,7 +86,7 @@ def load_build(vendor: Vendor, build_dir: Path | None = None) -> tuple[Path, dic
 
 
 def plan(vendor: Vendor, scope: str, root: Path, files: dict[str, bytes], *, namespace: str = "",
-         hook: bool = True) -> dict[Path, bytes]:
+         hook: bool = True, skills: bool = True) -> dict[Path, bytes]:
     """Where each built file lands: ``{destination: bytes}`` (build-relative paths in ``files``)."""
     skills_dir = vendor.skills_dir(scope, root, namespace)
     planned: dict[Path, bytes] = {}
@@ -99,7 +99,8 @@ def plan(vendor: Vendor, scope: str, root: Path, files: dict[str, bytes], *, nam
             if hook or not (rel.startswith("hooks/") or rel == "hooks.json"):
                 planned[skills_dir / rel] = data
         elif rel.startswith("skills/"):
-            planned[skills_dir / rel[len("skills/"):]] = data
+            if skills:
+                planned[skills_dir / rel[len("skills/"):]] = data
         elif rel == "hooks/log_history.py" and hook:
             planned[vendor.hook_script_path(scope, root)] = data
     return planned
@@ -115,6 +116,7 @@ def install(
     own_artefacts: bool | None = None,
     force: bool = False,
     dry_run: bool = False,
+    skills: bool = True,
 ) -> Report:
     """``own_artefacts``: True adds the rules section and the deny list, False removes them, None keeps
     what the previous install did."""
@@ -128,6 +130,14 @@ def install(
             "Claude Code loads skills-dir plugins only from ~/.claude/skills/<name>/ (checked with "
             "Claude Code 2.1.332: a project-scope copy is not loaded). Use --scope user, or for one "
             "session `claude --plugin-dir dist/claude-plugin`.")
+    if vendor.key == "antigravity-plugin" and hook:
+        raise InstallError(
+            "The agy plugin carries no hook: a plugin's hook would run in every agy session on this "
+            "machine. Add the history hook to one project instead: sdlc install -v antigravity "
+            "--scope project --project-dir <repo> --hook --no-skills")
+    if not skills and (vendor.plugin or not hook):
+        raise InstallError("--no-skills installs only the Stop hook: it needs --hook, and a plain target "
+                           "(a plugin's hook ships inside the plugin)")
     if build["vendor"] != vendor.key:
         raise InstallError(f"{build_dir} is a {build['vendor']} build, not {vendor.key}")
     root = root.resolve()
@@ -155,7 +165,7 @@ def install(
 
     # destination → source bytes
     planned = plan(vendor, scope, root, {rel: (build_dir / rel).read_bytes() for rel in build["files"]},
-                   namespace=namespace, hook=hook)
+                   namespace=namespace, hook=hook, skills=skills)
 
     old_files = {root / rel: h for rel, h in (old.get("files") or {}).items()}
     installed: dict[str, str] = {}
@@ -236,14 +246,16 @@ def install(
         "hook": hook,
         "hook_config": hook_config,
         "enabled_in": enabled_in,
+        "skills": skills,
         "files": installed,
     }
     _write(mpath, (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode(), dry_run)
 
     report.warnings.extend(_duplicate_warnings(vendor, scope, root))
-    report.warnings.extend(vendor.notes)
+    if skills:
+        report.warnings.extend(vendor.notes)
     if vendor.plugin:
-        if hook and scope == "user":
+        if hook and scope == "user" and vendor.family_key == "claude":
             report.warnings.append(
                 "The plugin's Stop hook is on at user scope, so it runs in every repo you open "
                 "(it does nothing off feature/NNN-* branches). --no-hook leaves it out.")
@@ -251,7 +263,8 @@ def install(
         report.warnings.append(
             f"Enabled in ~/{AGY_CONFIG}; a new agy session loads it, and its skills are "
             f"/{namespace}:<skill>. Check it with: agy plugin validate --strict {skills_dir}. "
-            f"Disable with: agy plugin disable {namespace}")
+            f"Disable with: agy plugin disable {namespace}. For the feature history in a project: "
+            f"sdlc install -v antigravity --scope project --project-dir <repo> --hook --no-skills")
     elif vendor.plugin:
         report.warnings.append(
             f"Loads as {namespace}@skills-dir — run /reload-plugins (or restart Claude Code); the "

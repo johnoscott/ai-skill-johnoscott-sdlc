@@ -15,5 +15,6 @@ These rules come with the `sdlc` plugin (the SDLC skill pack). They apply in eve
   for the address, and stop it when the user is done.
 - **Check a push before reporting it:** `git ls-remote origin <branch>` must show the commit `git rev-parse HEAD`
   gives. A push that wasn't checked is reported as unchecked.
-- **The feature history writes itself.** On a `feature/NNN-*` branch the plugin's Stop hook adds each turn to
-  `changes/NNN-*/NNN.01-HISTORY.md`. Don't write those entries by hand.
+- **The feature history writes itself** where the project has the pack's history hook (`.agents/hooks.json`):
+  on a `feature/NNN-*` branch it adds each turn to `changes/NNN-*/NNN.01-HISTORY.md`. Don't write those
+  entries by hand.

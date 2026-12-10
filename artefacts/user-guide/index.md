@@ -37,7 +37,8 @@ You need `uv` and Python 3.10 or later.
 uv sync --extra dev
 uv run sdlc install -v claude --scope user        # Claude Code, every project: /feature …
 uv run sdlc install -v claude-plugin --scope user # as a plugin: /sdlc:feature … (no name clashes)
-uv run sdlc install -v antigravity-plugin --scope user --hook   # Google Antigravity (agy): /sdlc:feature …
+uv run sdlc install -v antigravity-plugin --scope user          # Google Antigravity (agy): /sdlc:feature …
+uv run sdlc install -v antigravity --scope project --project-dir ~/Developer/my-repo --hook --no-skills   # its history hook
 uv run sdlc install -v codex --scope project --project-dir ~/Developer/my-repo
 uv run sdlc status                                # what is installed where
 uv run sdlc doctor --project-dir ~/Developer/my-repo

@@ -9,19 +9,23 @@ Everything here was checked with **agy 1.5.28** on 2026-12-11 (see "How this was
 ## Install
 
 ```bash
-uv run sdlc install -v antigravity-plugin --scope user --hook
+uv run sdlc install -v antigravity-plugin --scope user                                       # the skills, once
+uv run sdlc install -v antigravity --scope project --project-dir ~/Developer/my-repo --hook --no-skills   # history, per project
 ```
 
 - **What it does.** It copies the plugin to `~/.gemini/config/plugins/sdlc/` and switches it on in
   `~/.gemini/config/config.json` (`"plugins": {"sdlc": {"enabled": true}}`). No other plugin or setting is changed.
   The next agy session loads it.
-- **What it contains.** `plugin.json`, the 14 skills under `skills/`, the pack's rules for agy in
-  `rules/AGENTS.md` (always on), and with `--hook`, the history hook (`hooks.json` and `hooks/log_history.py`).
+- **What it contains.** `plugin.json`, the 14 skills under `skills/` and the pack's rules for agy in
+  `rules/AGENTS.md` (always on). It carries **no hook**.
 - **Check it.** `agy plugin list` shows `sdlc`, enabled, with 14 skills. `agy plugin validate --strict
   ~/.gemini/config/plugins/sdlc` passes. `uv run sdlc doctor` reports it, and warns if it has been switched off.
-- **`--hook`** adds the history hook (below). A plugin is installed for your user account, so the hook runs in every
-  project you open in agy. It does nothing unless the branch is `feature/NNN-*`. Leave it out with `--no-hook`
-  (the default at user scope).
+- **The history hook goes into each project, not the plugin.** A plugin's hook would run in every agy session on
+  the machine, so the agy plugin refuses `--hook`. The second command above adds only the hook to one repo:
+  `.agents/hooks.json` (a named hook, `sdlc-history`, merged beside any hooks already there) and
+  `.agents/hooks/sdlc/log_history.py`. It installs no skills, so nothing clashes with the plugin. agy runs it at
+  the end of each turn in that project only. Remove it with
+  `uv run sdlc uninstall -v antigravity --scope project --project-dir <repo>`.
 - **Take it out:** `uv run sdlc uninstall -v antigravity-plugin --scope user`. This removes the plugin's files and its
   entry in `config.json`. `agy plugin disable sdlc` only switches it off.
 - **User scope only.** agy loads plugins only from `~/.gemini/config/plugins/`, so `--scope project` is refused.
@@ -62,13 +66,15 @@ The plugin's rules (`rules/AGENTS.md`) tell agy the same things:
 Both agents can work in the same repo, and both write to the same feature ledger. The setup:
 
 ```bash
-uv run sdlc install -v claude-plugin --scope user --hook
-uv run sdlc install -v antigravity-plugin --scope user --hook
+uv run sdlc install -v claude-plugin --scope user                     # the skills, for Claude Code
+uv run sdlc install -v antigravity-plugin --scope user                # the skills, for agy
+uv run sdlc install -v claude --scope project --project-dir . --hook --no-skills       # Claude's history hook, this repo
+uv run sdlc install -v antigravity --scope project --project-dir . --hook --no-skills  # agy's history hook, this repo
 ```
 
 - **The same commands in both:** `/sdlc:feature`, `/sdlc:plan`, `/sdlc:ship` and the rest.
-- **Nothing in the project folder.** Both plugins are installed for your user account, so the repo holds only its
-  own files.
+- **The skills are installed for your user account; the hooks for this project only.** The project gets
+  `.claude/settings.json` and `.agents/hooks.json` with their hook scripts, and no skills.
 - **Separate configuration.** In a check, agy ignored `.claude/skills/` and `CLAUDE.md`, and loaded only
   `.agents/skills/` and `AGENTS.md`. Claude Code reads `.claude/` and `CLAUDE.md`. Neither agent loads the other's
   install.
@@ -93,7 +99,7 @@ uv run sdlc install -v antigravity-plugin --scope user --hook
 | The ledger | `changes/NNN-*/`, `sdlc.yaml`, `BACKLOG.md`, the board and the artefacts are the same files |
 | The feature history | A Stop hook that runs the same `log_history.py` and writes the same entries |
 | The scripts the skills run | The same: `ledger.py`, `artefacts.py`, `board.py` and the rest |
-| How it's installed | A plugin at user scope, checked by the agent's own validator |
+| How it's installed | The skills as a plugin at user scope, checked by the agent's own validator; the history hook per project |
 
 ### Different
 
@@ -103,7 +109,7 @@ uv run sdlc install -v antigravity-plugin --scope user --hook
 | A built-in that takes a skill's name | `/ship`, `/run` | `/plan` (Planning Mode) |
 | Project instructions | `CLAUDE.md` | `AGENTS.md` (and `GEMINI.md`) |
 | The pack's own rules | None by default (`--own-artefacts` adds one) | `rules/AGENTS.md` inside the plugin, always on |
-| The hook's config | `hooks/hooks.json`; the command uses `${CLAUDE_PLUGIN_ROOT}` | `hooks.json`, a named hook (`sdlc-history`); the command runs in the plugin folder |
+| The project's hook | In `.claude/settings.json` | In `.agents/hooks.json`, a named hook (`sdlc-history`), run from `.agents/` |
 | What the hook receives | `session_id`, `cwd`, `transcript_path` | `conversationId`, `cwd`, `workspacePaths`, `lastUserInput`, `transcriptPath`, `executionNum` (always 0) |
 | The transcript | JSONL of messages | JSONL of steps (`USER_INPUT`, `PLANNER_RESPONSE`) under `~/.gemini/antigravity-cli/brain/<conversation>/` |
 | Telling one turn from the next | The response's message id | The final response's `step_index` |
@@ -127,6 +133,7 @@ The trial record has the commands and results.
 | A plugin skill with a name agy doesn't use (`/hello`) | Reachable by its bare name too |
 | A plugin's `hooks.json` | Fires `Stop` and `SessionStart` with JSON on stdin; runs in the plugin folder; `$PLUGIN_ROOT` and `$PLUGIN_DATA` are set |
 | A workspace `.agents/hooks.json` (checked by the deck-factory clone A session) | Fires `SessionStart`, `PreInvocation` and `Stop` |
+| The pack's hook installed in one project only (`--hook --no-skills`), the plugin without a hook | An agy turn there wrote its history entry |
 | `executionNum` across two turns of one conversation, in one process and resumed | 0 every time |
 | A plugin copied into place and switched on in `config.json` | Listed by `agy plugin list`, enabled, with its skills; its rule applied |
 | agy with both `.claude/` and `.agents/` in a project | Loaded only `.agents/skills/` and `AGENTS.md` |
@@ -141,9 +148,6 @@ The trial record has the commands and results.
   twice. Keep a single copy for agy: the plugin. A Codex install in `.agents/skills/` can't be hidden from agy,
   and `sdlc doctor` warns about it.
 
-- At user scope, the agy history hook runs in every project you open in agy, as Claude Code's plugin hook does.
-  It only acts on `feature/NNN-*` branches.
-- A project can't have its own agy plugin. A project that wants the history hook without the user-scope hook
-  would need the plain `antigravity` install, which brings back the `/plan` clash.
+- A project can't have its own agy plugin: the skills are per user, and only the hook is per project.
 - The plain `antigravity` target's user-scope paths (`~/.gemini/config/skills`, `~/.gemini/config/hooks.json`)
   come from agy's docs and were not checked live. The plugin's paths were.

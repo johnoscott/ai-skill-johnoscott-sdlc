@@ -86,17 +86,21 @@ uv run sdlc uninstall -v claude-plugin --scope user --namespace dv
 ### As a Google Antigravity (agy) plugin
 
 ```bash
-uv run sdlc install -v antigravity-plugin --scope user --hook        # in agy: /sdlc:feature, /sdlc:plan …
+uv run sdlc install -v antigravity-plugin --scope user               # in agy: /sdlc:feature, /sdlc:plan …
+uv run sdlc install -v antigravity --scope project --project-dir REPO --hook --no-skills   # agy's history hook, one repo
 ```
 
 agy's own `/plan` (Planning Mode) wins over a plain skill called `plan`, so for agy the plugin is the
 recommended install. It goes to `~/.gemini/config/plugins/<namespace>/`, is switched on in
 `~/.gemini/config/config.json`, carries the pack's agy rules in `rules/AGENTS.md`, and passes
-`agy plugin validate --strict`. Run agy from the project folder:
+`agy plugin validate --strict`. It carries no hook, because a plugin's hook would fire in every agy session on the
+machine. `--no-skills` installs only the history hook, into one repo's `.agents/hooks.json` (the same works for
+Claude Code: `-v claude --scope project --hook --no-skills`). Run agy from the project folder:
 `agy --dangerously-skip-permissions --settings '{"enableTerminalSandbox":false}'`.
 
-**Claude Code and agy in one project:** install both plugins at user scope. The commands are identical, nothing
-goes into the project, and each agent's Stop hook writes its own turns to the same history. The full guide,
+**Claude Code and agy in one project:** install both plugins at user scope and both history hooks in the project
+with `--no-skills`. The commands are identical, and each agent's Stop hook writes its own turns to the same
+history. The full guide,
 with how agy compares with Claude Code, is the
 [agy support page](https://johnoscott.github.io/ai-skill-johnoscott-sdlc/antigravity-support/)
 (`artefacts/antigravity-support/index.md`).

@@ -101,6 +101,8 @@ class Install:
         if self.manifest.get("prefix"):
             parts.append(f"--prefix {self.manifest['prefix']}")
         parts.append("--hook" if self.hook else "--no-hook")
+        if self.manifest.get("skills") is False:
+            parts.append("--no-skills")
         if extra:
             parts.append(extra)
         return " ".join(parts)
@@ -145,7 +147,8 @@ def check_install(report: Report, i: Install) -> None:
                    "Fix src/ (uv run sdlc build -v all shows the error)")
         return
     expected = {d: render.sha256(b) for d, b in
-                installer.plan(i.vendor, i.scope, i.root, built, namespace=i.namespace, hook=i.hook).items()}
+                installer.plan(i.vendor, i.scope, i.root, built, namespace=i.namespace, hook=i.hook,
+                                 skills=i.manifest.get("skills", True) is not False).items()}
     recorded = {i.root / rel: h for rel, h in files.items()}
 
     edited = [p for p, h in recorded.items() if p.exists() and render.sha256(p.read_bytes()) != h]
@@ -154,7 +157,9 @@ def check_install(report: Report, i: Install) -> None:
     retired = sorted(p for p in recorded if p not in expected)
     skills = sum(1 for p in recorded if p.name == "SKILL.md")
 
-    summary = f"{_label(i)} — v{m.get('version')} · {skills} skills · hook {'on' if i.hook else 'off'}"
+    summary = (f"{_label(i)} — v{m.get('version')} · "
+               + ("the Stop hook only" if m.get("skills") is False else f"{skills} skills")
+               + f" · hook {'on' if i.hook else 'off'}")
     if not (edited or missing or behind or retired):
         report.add(sec, OK, summary + " · matches src/")
     else:

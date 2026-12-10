@@ -66,7 +66,7 @@ in agy, and other agy sessions on this Mac were working in deck-factory. Turning
 |---|---|
 | `tests/test_antigravity.py` (14 tests): layout, the split losing nothing, `config.json` merged and taken back, project scope refused, the `/plan` warning, plain + plugin, Codex vs agy, both plugins side by side with no conflicts, doctor, `agy plugin validate --strict` | pass |
 | `tests/test_hook.py`: agy's two-turn transcript, agy's prompt from its transcript, Claude and agy writing one history, Claude's slash command as the prompt | pass |
-| Full suite (`uv run pytest -q`), ruff | 316 passed; clean |
+| Full suite (`uv run pytest -q`), ruff | 318 passed; clean (after section 6) |
 
 ## What it led to
 
@@ -90,3 +90,21 @@ deck-factory `changes/854-i776-ANTIGRAVITY-WORKFLOW-SUPPORT/854.05-SDLC-PLUGIN-C
 | Files changed in the workspace | None |
 | Finding | When agy picks a skill by itself, it sees the plugin's skills by their bare names (`plan`, `feature` and so on); the `sdlc:` namespace only exists for slash commands. In a project whose `.agents/skills/` holds other copies of these skills (deck-factory's old Codex copies), agy sees each one twice |
 | Still open | deck-factory removing its 12 duplicated copies, which Codex also reads: the owner decides |
+
+## 6. No machine-wide hook (the owner, 2026-12-11)
+
+The owner: "dont use the hook if its system wide (thats dumb) ; look again for a per-project scoped way". So the
+agy plugin carries no hook any more, and `sdlc install … --hook --no-skills` installs only the history hook, into
+one project.
+
+| Check | Result |
+|---|---|
+| `sdlc install -v antigravity --scope project --project-dir <scratch repo> --hook --no-skills` | Only `.agents/hooks.json` (`sdlc-history`) and `.agents/hooks/sdlc/log_history.py`; no skills |
+| The plugin re-installed without its hook; `agy -p "Reply with exactly: project hook turn"` in that repo | A fourth entry in `001.01-HISTORY.md`, written by the project's hook |
+| `sdlc install -v antigravity-plugin --scope user --hook` | Refused, pointing to the per-project command |
+| `agy plugin validate --strict` on the plugin | Passes (14 skills, 1 rule, no hook) |
+| The same for Claude Code: `-v claude --scope project --hook --no-skills` | Only `.claude/settings.json` and the hook script |
+
+The deck-factory clone G session re-checked after removing deck-factory's 12 duplicated copies (its commit
+5f9a5aac). agy listed every skill once ("No skill name appears more than once"). The pack's skills load only from
+the plugin.

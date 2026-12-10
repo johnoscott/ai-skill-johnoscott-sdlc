@@ -371,7 +371,8 @@ def build_files(ctx: Context, src: Path = SRC) -> dict[str, bytes]:
         for rel, content in render_skill(skill, ctx).items():
             files[rel] = content.encode("utf-8")
         files.update(skill_scripts(skill, ctx.prefix + skill.name, src))
-    files["hooks/log_history.py"] = (src / "hooks" / "log_history.py").read_bytes()
+    if ctx.vendor.key != "antigravity-plugin":  # see plugin_files
+        files["hooks/log_history.py"] = (src / "hooks" / "log_history.py").read_bytes()
     own = src / "shared" / "own-artefacts.md"
     if own.is_file():  # the rules section `install --own-artefacts` writes into the rules file
         files[OWN_ARTEFACTS_RULES] = render(own.read_text(encoding="utf-8"), ctx, str(own)).encode("utf-8")
@@ -391,7 +392,9 @@ def plugin_files(ctx: Context, src: Path = SRC) -> dict[str, bytes]:
                    f"Invoke as {ctx.cmd('feature')}, {ctx.cmd('plan')}, {ctx.cmd('ship')}, …")
     if ctx.vendor.family_key == "antigravity":
         # agy's plugin layout (checked with `agy plugin validate --strict`, agy 1.5.28): plugin.json,
-        # skills/, rules/*.md (always-on rules), hooks.json (named hooks) at the plugin's root
+        # skills/, rules/*.md (always-on rules). No hooks.json: a plugin's hook would fire in every agy
+        # session on the machine, so agy's history hook is installed per project instead
+        # (`sdlc install -v antigravity --scope project --hook --no-skills`)
         rules = (src / AGY_RULES).read_text(encoding="utf-8")
         return {
             "plugin.json": dump({"name": ctx.namespace, "version": version(), "description": description,
@@ -399,8 +402,6 @@ def plugin_files(ctx: Context, src: Path = SRC) -> dict[str, bytes]:
             "assets/logo.svg": (src / AGY_LOGO).read_bytes(),
             "rules/AGENTS.md": ("---\ntrigger: always_on\n---\n\n"
                                 + render(rules, ctx, str(src / AGY_RULES))).encode("utf-8"),
-            "hooks.json": dump({"sdlc-history": {"Stop": [
-                {"type": "command", "command": ctx.vendor.hook_command("user"), "timeout": 30}]}}),
         }
     manifest = {
         "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
