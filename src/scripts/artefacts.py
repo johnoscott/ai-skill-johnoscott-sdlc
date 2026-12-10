@@ -3184,14 +3184,14 @@ def site_pick(repo: Repo, scfg: dict) -> list[str]:
     return [a for a in arts if a in keep]
 
 
-def site_history(repo: Repo, aid: str) -> list[tuple[str, str]]:
-    """(commit, at) for each version the publish log records for this artefact, oldest first, one per commit."""
+def site_history(repo: Repo, aid: str) -> list[tuple[str, str, int]]:
+    """(commit, at, n) for each version the publish log records for this artefact, oldest first, one per commit;
+    n is its line in the log, which orders publishes made in the same second."""
     out, seen = [], set()
-    for e in sorted((e for e in repo.log() if e.get("id") == aid and e.get("action") == "publish" and e.get("commit")),
-                    key=lambda e: e.get("at") or ""):
-        if e["commit"] not in seen:
+    for n, e in enumerate(repo.log()):
+        if e.get("id") == aid and e.get("action") == "publish" and e.get("commit") and e["commit"] not in seen:
             seen.add(e["commit"])
-            out.append((e["commit"], e.get("at") or now()))
+            out.append((e["commit"], e.get("at") or now(), n))
     return out
 
 
@@ -3247,8 +3247,8 @@ def site_build(repo: Repo, into: str | None = None) -> dict:
     try:
         if scfg.get("history", "log") == "log":
             # every logged version, oldest first across the site, each from a worktree at its commit
-            steps = sorted(((at, c, a) for a in ids for c, at in site_history(repo, a)))
-            for at, c, aid in steps:
+            steps = sorted(((at, n, c, a) for a in ids for c, at, n in site_history(repo, a)))
+            for at, _n, c, aid in steps:
                 if run("git", "-C", str(repo.root), "cat-file", "-e", f"{c}^{{commit}}", check=False).returncode:
                     warnings.append(f"{aid}: commit {c} isn't in this clone (a shallow clone? fetch-depth: 0): skipped")
                     continue
