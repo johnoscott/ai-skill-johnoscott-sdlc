@@ -588,3 +588,12 @@ artefacts:
     description: 'Test record for 027: slide-show shares (live, snapshot, people),
       pins, the recipient''s read-only view and the slides CLI; automated and in-browser
       results.'
+  test-slides-narrow-with-sidebar:
+    title: 'Test: the Slides view with the side bar open'
+    source: artefacts/test-slides-narrow-with-sidebar
+    kind: md
+    created: '2026-12-10T03:15:40Z'
+    tags:
+    - test
+    description: 'Test record: the Slides view''s filmstrip and rail now follow the
+      view''s width, not the window''s, so they adapt when the side bar is open.'
