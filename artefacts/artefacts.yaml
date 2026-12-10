@@ -620,3 +620,13 @@ artefacts:
     - lantern
     description: 'A demo PDF: Lantern''s two-page station guide for the people who
       look after the docks (the lights, the morning round, wave 1''s stations).'
+  test-028-public-docs-site:
+    title: 'Test 028: the public docs site'
+    source: artefacts/test-028-public-docs-site
+    kind: md
+    created: '2026-12-10T03:53:26Z'
+    tags:
+    - test
+    description: 'Test record for 028: the public docs site on GitHub Pages: site
+      list/build/preview, versions replayed from the publish log, the viewer''s site
+      mode, the CI build.'

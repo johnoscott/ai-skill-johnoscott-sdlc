@@ -14,7 +14,7 @@ Publish **artefacts** from this repo to storage the user owns. Usage: `{%cmd art
 `{%cmd artefacts%} publish <id>|--all|--changed`, `{%cmd artefacts%} urls`,
 `{%cmd artefacts%} versions <id>`, `{%cmd artefacts%} rollback <id> <commit>`, `{%cmd artefacts%} unpublish <id>`,
 `{%cmd artefacts%} delete <id>`, `{%cmd artefacts%} restore <id>`,
-`{%cmd artefacts%} open [id]`, `{%cmd artefacts%} signin`, `{%cmd artefacts%} share <id>|--path <folder> [--ttl 7d]`, `{%cmd artefacts%} shares`, `{%cmd artefacts%} link`, `{%cmd artefacts%} serve` (local targets), `{%cmd artefacts%} search "<words>"`.
+`{%cmd artefacts%} open [id]`, `{%cmd artefacts%} signin`, `{%cmd artefacts%} share <id>|--path <folder> [--ttl 7d]`, `{%cmd artefacts%} shares`, `{%cmd artefacts%} link`, `{%cmd artefacts%} serve` (local targets), `{%cmd artefacts%} search "<words>"`, `{%cmd artefacts%} site list|build|preview`.
 
 **The rule.** An artefact is a file or folder under `artefacts/` (at the ledger root: the workspace
 root, or the repo), **published from a commit, to a bucket the user owns**. It is never published
@@ -45,6 +45,8 @@ pages or `artefacts/publish-log.jsonl` any other way.
 | an existing committed file or folder published as it is (a PDF, a page, Markdown, anywhere in the repo) | `SCRIPT adopt <path>`, commit, `publish <id>` |
 | to see it before publishing | commit, then `SCRIPT publish <id> --dry-run --preview` (or `--all`): never a home-made server |
 | a tag or a description | `SCRIPT tag` / `SCRIPT describe`, commit, `publish <id>` (no new version) |
+| a new title | `SCRIPT title <id> "…"`, commit, `publish <id>` (a new version where the title is in the page: Markdown, PDF) |
+| a public site of some artefacts (GitHub Pages) | `artefacts/site.yaml`, then `SCRIPT site list` / `site preview`; a workflow deploys it (section 6) |
 | it moved | `git mv` and commit: the next publish follows it (same address, no new version) |
 | it off the site, kept registered | `SCRIPT unpublish <id>` |
 | it gone | `SCRIPT delete <id>` (`--dry-run` first; run it when the user asked to delete that artefact, else ask): off the site and out of the registry, into the viewer's Deleted area, versions kept; its files in git stay (ask before `git rm`). `SCRIPT restore <id>` undoes it |
@@ -705,6 +707,39 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
   and every share's. Do it only on purpose; on a second machine, copy the key instead (section 0).
 - To let someone else in for good with sso, add their email to the site's Access application in the dashboard
   (Zero Trust → Access → Applications). A later `setup sso --yes` resets that list to the owner: add them again.
+
+## 6. A public site (GitHub Pages)
+
+A static, read-only copy of a chosen set of artefacts, for a public host: the project's documentation, a demo. No
+Worker, bucket or sign-in. **Everything on it is public**: choose only what the user says can be.
+
+- **`artefacts/site.yaml`** (committed) chooses it:
+  ```yaml
+  title: <the site's name>          # the viewer's name on the site
+  intro: <one paragraph on Home>
+  include: [user-guide, template-*, artefacts/demo/]   # ids, id patterns, folders (ending in /)
+  exclude: []                       # applied after include
+  history: log                      # log: every version the publish log records; current: today's only
+  slideshows:                       # view-only slide shows, shipped with the site
+    - {id: c_tour01, title: A tour, items: [user-guide, demo-x@1a2b3c4d5e6f], opts: {aspect: "16:9", show: live}}
+  ```
+  A slide show's id is `c_` and 6–24 letters, digits, `-` or `_`; `id@commit` pins a slide to a version.
+- `SCRIPT --json site list`: what it would hold (each artefact, its versions, the slide shows).
+- `SCRIPT --json site build [--into DIR]` (default `_site/`, emptied only if a site build made it). The layout is
+  `{id}`, so the site's root is the project. With `history: log`, each commit the publish log records is published
+  from a temporary git worktree, oldest first, at the logged time, so the timeline, the feed and version compare
+  show the history; then today's tree, dated by its last commit. Nothing a Worker serves goes in (`_owner`,
+  `_shares`, `_push`, `_prefs`); the registry, the publish log and the real target are untouched. It writes
+  `.nojekyll` and a `404.html`, and needs a full clone (`fetch-depth: 0`) for the history.
+- `SCRIPT site preview [--port 8792]` (`make site` where the repo has it) builds into `.dev/site/<project>/` and
+  serves it under `/<project>/`, as GitHub Pages will. Preview it before the user publishes.
+- **The viewer on the site** has the site's title and intro, keeps stars in the browser, and has no sign-in,
+  Shares, owner panel or push; its slide shows are view-only (step through, the grid, present).
+- **Deploying**: a GitHub Actions workflow (`.github/workflows/pages.yml` in this pack's repo is one to copy)
+  builds on each pull request and deploys from the default branch with `actions/deploy-pages`. Pages must be set to
+  "GitHub Actions" once, an outward step on the user's yes: `gh api -X POST repos/<owner>/<repo>/pages -f
+  build_type=workflow`. Thumbnails need Chrome on the runner (`SDLC_CHROME`; `SDLC_CHROME_ARGS=--no-sandbox` on
+  Ubuntu 24.04 runners).
 
 ## Rules
 
