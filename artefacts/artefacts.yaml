@@ -599,7 +599,7 @@ artefacts:
       view''s width, not the window''s, so they adapt when the side bar is open.'
   demo-lantern-tour:
     title: 'Lantern: a picture tour'
-    source: artefacts/demo-lantern-tour
+    source: artefacts/demo/lantern-tour
     kind: html
     created: '2026-12-10T03:36:01Z'
     template: slides
@@ -610,7 +610,7 @@ artefacts:
     description: 'A demo slideshow (the slides template): pictures of the other Lantern
       demos, with captions; arrow keys, swipe, F for full screen.'
   demo-lantern-station-guide:
-    title: Demo lantern station guide
+    title: 'Lantern: station guide'
     source: artefacts/demo/lantern-station-guide/demo-lantern-station-guide.pdf
     kind: pdf
     created: '2026-12-10T14:36:25+11:00'

@@ -9,6 +9,7 @@
   // sync, owner panel, shares or push; its slide shows come with it, view-only. The build sets window.SDLC_SITE.
   const SITE = (typeof window.SDLC_SITE === "object" && window.SDLC_SITE) || null;
   const APP_NAME = (SITE && SITE.title) || "Artefacts";
+  const docTitle = (t) => (t && t !== APP_NAME ? `${t} · ${APP_NAME}` : APP_NAME);
   const el = (tag, attrs = {}, ...kids) => {
     const n = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
@@ -486,7 +487,7 @@
     };
     let rows = [], t = tree([]), flat = [], scope = t, scopeOk = [];  // scope: the folder chosen in the sidebar
     const current = (c) => c.deleted ? "deleted" : c.unpublished ? "unpublished" : el("code", {}, (c.current || "—").slice(0, 7));
-    document.title = `${node.title || APP_NAME} · ${APP_NAME}`;
+    document.title = docTitle(node.title);
 
     // Sorting: every list heading sorts (click again to reverse); cards in a folder follow it too. Remembered.
     const SORT_KEY = "sdlc-artefacts-sort-v2";  // v2: the default became Created
@@ -2720,7 +2721,7 @@
       const title = delOnly ? "All Deleted" : starOnly ? "All Starred" : scopeOk.length ? scopeOk[scopeOk.length - 1] : node.title || APP_NAME;
       titleEl.textContent = title;
       sbWhere.textContent = [...parts, ...scopeOk, ...(starOnly ? ["All Starred"] : []), ...(delOnly ? ["All Deleted"] : [])].join(" / ") || APP_NAME;
-      document.title = `${title} · ${APP_NAME}`;
+      document.title = docTitle(title);
     }
     // ☰ in the tab bar shows and hides the side bar (no activity bar: Home is a tab, search is "/")
     function paintAct() { navButton.classList.toggle("on", navOpen()); navButton.setAttribute("aria-pressed", String(navOpen())); }
@@ -3506,7 +3507,7 @@
   }
 
   function renderArtefact(a) {
-    document.title = `${a.title || a.id} · ${APP_NAME}`;
+    document.title = docTitle(a.title || a.id);
     const versions = [...(a.versions || [])].reverse().sort((x, y) => (y.at || "").localeCompare(x.at || "")); // newest first; ties keep publish order
     const verUrl = (v, file = "") => at("_v", a.path, v.commit) + "/" + file;
     // A PDF artefact's index.html is a wrapper page (title, download link, the PDF embedded) for people

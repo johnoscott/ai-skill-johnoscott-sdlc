@@ -1271,6 +1271,22 @@ def describe(repo: Repo, aid: str, text: str | None = None, clear: bool = False)
     return {"id": aid, "description": desc, "next": "commit artefacts.yaml, then publish --changed to show it"}
 
 
+def retitle(repo: Repo, aid: str, text: str | None = None) -> dict:
+    """Show or set an artefact's title (its name in the viewer); the next publish shows it, with no new version."""
+    cfg = repo.config()
+    if aid not in cfg["artefacts"]:
+        repo.artefact(aid)  # the "no artefact" error
+    art = cfg["artefacts"][aid]
+    if text is None:
+        return {"id": aid, "title": art.get("title") or aid}
+    title = " ".join(text.split())
+    if not title:
+        raise Fail("a title can't be empty")
+    art["title"] = title
+    save_yaml(repo.config_path, cfg)
+    return {"id": aid, "title": title, "next": "commit artefacts.yaml, then publish it to show the new title"}
+
+
 def tag(repo: Repo, aid: str, add: list[str], remove: bool = False) -> dict:
     """Add tags to an artefact, or remove them (--remove)."""
     cfg = repo.config()
@@ -2688,13 +2704,17 @@ def _publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fa
         save_yaml(repo.config_path, cfg)
     if meta.get("current") and meta.get("sha256") == digest and not meta.get("unpublished"):
         notext = "text" not in meta  # published before content search (014): fill it in, no new version
+        retitle = bool(meta.get("title")) and meta.get("title") != title
         if dry_run:
             redate = meta.get("made") != made or meta.get("created") != born
             return {**result, "action": "would-move" if moved else ("would-retag" if retag else (
-                "would-describe" if redesc else ("would-redate" if redate else ("would-index" if notext else "unchanged"))))}
+                "would-describe" if redesc else ("would-retitle" if retitle else ("would-redate" if redate else (
+                    "would-index" if notext else "unchanged")))))}
         if notext:
             meta["text"] = put_text(b, addr, files)
-        if moved or retag or redesc or notext or not meta.get("location") or meta.get("made") != made or meta.get("created") != born:
+        if retitle:
+            meta["title"] = title
+        if moved or retag or redesc or retitle or notext or not meta.get("location") or meta.get("made") != made or meta.get("created") != born:
             # the same content, somewhere new: no new version; the record and the folder pages follow it
             at = now()
             if moved:
@@ -3011,6 +3031,7 @@ def publish_many(repo: Repo, changed_only: bool, target: str | None = None, dry_
                 b = backend(tcfg)
                 meta = read_json(b, node_key(address_of(repo, cfg, art, aid, tcfg))) or {}
                 redesc = (meta.get("description") or "") != describe_of(art)
+                redesc = redesc or bool(meta.get("title")) and meta.get("title") != (art.get("title") or aid)  # a new title
                 notext = bool(meta) and "text" not in meta  # published before content search: index it
                 redate = meta.get("made") != commit_date(repo.root, _commit) or meta.get("created") != created_of(repo, art, location)
                 cur_v = next((v for v in meta.get("versions") or [] if v["commit"] == meta.get("current")), meta)
@@ -5374,6 +5395,9 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("tags", nargs="+")
     s.add_argument("--remove", action="store_true")
     sub.add_parser("tags", help="every tag in use, with its artefacts")
+    s = sub.add_parser("title", help="show or set an artefact's title (its name in the viewer; no new version)")
+    s.add_argument("id")
+    s.add_argument("text", nargs="?")
     s = sub.add_parser("describe", help="show, set or clear an artefact's description (shown with it in the viewer)")
     s.add_argument("id")
     s.add_argument("text", nargs="?")
@@ -5591,6 +5615,8 @@ def dispatch(a):
         return tag(repo, a.id, a.tags, a.remove)
     if a.cmd == "tags":
         return tag_list(repo)
+    if a.cmd == "title":
+        return retitle(repo, a.id, a.text)
     if a.cmd == "describe":
         return describe(repo, a.id, a.text, a.clear)
     if a.cmd == "created":
