@@ -135,6 +135,12 @@ The trial record has the commands and results.
 
 ## Known gaps
 
+- **The namespace only applies to slash commands.** When agy picks a skill by itself, it knows the plugin's
+  skills by their bare names (`plan`, `feature` and so on). If the project's `.agents/skills/`, or
+  `~/.agents/skills/`, holds other copies of these skills (a Codex install, or old copies), agy sees each one
+  twice. Keep a single copy for agy: the plugin. A Codex install in `.agents/skills/` can't be hidden from agy,
+  and `sdlc doctor` warns about it.
+
 - At user scope, the agy history hook runs in every project you open in agy, as Claude Code's plugin hook does.
   It only acts on `feature/NNN-*` branches.
 - A project can't have its own agy plugin. A project that wants the history hook without the user-scope hook

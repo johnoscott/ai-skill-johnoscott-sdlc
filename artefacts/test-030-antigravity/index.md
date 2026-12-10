@@ -75,3 +75,18 @@ in agy, and other agy sessions on this Mac were working in deck-factory. Turning
 - The [agy support page](../antigravity-support/), with how agy compares with Claude Code.
 - Still to do: the deck-factory clone G session tries the plugin in its clone. That covers deck-factory feature
   854's item 3.
+
+## 5. Re-run in a deck-factory clone (clone G session, 2026-12-11)
+
+The deck-factory clone G session ran this with agy 1.5.28, started in the clone, using `-p`. Its record is
+deck-factory `changes/854-i776-ANTIGRAVITY-WORKFLOW-SUPPORT/854.05-SDLC-PLUGIN-CHECK.md`.
+
+| Check | Result |
+|---|---|
+| `agy plugin list` | sdlc 0.1.0, enabled, 14 skills, 1 rule |
+| `/sdlc:plan` | Loaded the plugin's plan skill. A bare `/plan` opened Planning Mode |
+| `/sdlc:artefacts status` (the session's hand-made links removed first) | Loaded `SKILL.md`, then `parts/2.md` for section 4, and ran the plugin's `artefacts.py status`: exit 0 |
+| `/sdlc:board status` | Ran the plugin's `board.py status`: exit 0, showed the clone's in-progress milestones |
+| Files changed in the workspace | None |
+| Finding | When agy picks a skill by itself, it sees the plugin's skills by their bare names (`plan`, `feature` and so on); the `sdlc:` namespace only exists for slash commands. In a project whose `.agents/skills/` holds other copies of these skills (deck-factory's old Codex copies), agy sees each one twice |
+| Still open | deck-factory removing its 12 duplicated copies, which Codex also reads: the owner decides |
