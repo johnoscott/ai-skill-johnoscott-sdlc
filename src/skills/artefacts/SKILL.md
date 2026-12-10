@@ -104,7 +104,7 @@ schedule (push banners). The viewer's pages (`_viewer/`) arrive with the first p
    - A `would_run` command: it is **outward-facing** (it creates a bucket, attaches a domain, deploys the
      Worker, sets its secret, locks versions, or writes a test object). Show the user the exact command and what
      it does, and **wait for a yes**. Only then run `SCRIPT --json setup <step> --yes`.
-   - **login** fails: the user must run `wrangler login` themselves{%if claude%} (`! wrangler login`){%endif%}.
+   - **login** fails: the user must run {%term wrangler login%}.
      Stop until they have. With several Cloudflare accounts, wrangler asks which, or reads `CLOUDFLARE_ACCOUNT_ID`.
    - **domain**: attaches the hostname to the bucket in the zone the hostname belongs to. A hostname under a
      two-part suffix (`x.example.co.uk`) needs `--zone-id <the zone's id>` (Dashboard → the domain → Overview).
@@ -345,7 +345,7 @@ deleted then. `--into DIR` keeps the copy in that folder instead (emptied on eac
 preview didn't make), and `--dev` links the copy's `_viewer/` files to the viewer's source, so a change to the
 viewer shows on a reload with nothing republished. Nothing goes to the target, and
 the registry and the log are untouched. It serves until stopped, so start it in the background{%if claude%}
-(Bash with `run_in_background`){%endif%}, give the user the `preview at …` URL it prints on stderr, and
+(Bash with `run_in_background`){%else%} (a command left running, not waited for){%endif%}, give the user the `preview at …` URL it prints on stderr, and
 stop it when they are done.
 
 **Many at once:** `SCRIPT --json publish --changed` publishes only what changed or moved since its last

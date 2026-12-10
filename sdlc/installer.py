@@ -25,6 +25,10 @@ from .vendors import Vendor, remove_hook
 
 MANIFEST = ".sdlc-manifest.json"
 
+# Antigravity's own slash commands that a pack skill would collide with (agy 1.5.28: its /plan is
+# Planning Mode, and a bare /plan opened it in place of a plain install's plan skill)
+AGY_BUILTIN_CLASHES = ("plan",)
+
 
 @dataclass
 class Report:
@@ -82,19 +86,21 @@ def load_build(vendor: Vendor, build_dir: Path | None = None) -> tuple[Path, dic
 
 
 def plan(vendor: Vendor, scope: str, root: Path, files: dict[str, bytes], *, namespace: str = "",
-         hook: bool = True) -> dict[Path, bytes]:
+         hook: bool = True, skills: bool = True) -> dict[Path, bytes]:
     """Where each built file lands: ``{destination: bytes}`` (build-relative paths in ``files``)."""
     skills_dir = vendor.skills_dir(scope, root, namespace)
     planned: dict[Path, bytes] = {}
     for rel, data in files.items():
-        if rel.startswith("rules/"):
+        if rel == OWN_ARTEFACTS_RULES:
             continue  # merged into the rules file by --own-artefacts, never installed as a file
         if vendor.plugin:
-            # the whole build IS the plugin directory; its hook ships inside it
-            if hook or not rel.startswith("hooks/"):
+            # the whole build IS the plugin directory (with an agy plugin's own rules/); its hook
+            # ships inside it
+            if hook or not (rel.startswith("hooks/") or rel == "hooks.json"):
                 planned[skills_dir / rel] = data
         elif rel.startswith("skills/"):
-            planned[skills_dir / rel[len("skills/"):]] = data
+            if skills:
+                planned[skills_dir / rel[len("skills/"):]] = data
         elif rel == "hooks/log_history.py" and hook:
             planned[vendor.hook_script_path(scope, root)] = data
     return planned
@@ -110,15 +116,28 @@ def install(
     own_artefacts: bool | None = None,
     force: bool = False,
     dry_run: bool = False,
+    skills: bool = True,
 ) -> Report:
     """``own_artefacts``: True adds the rules section and the deny list, False removes them, None keeps
     what the previous install did."""
     build_dir, build = load_build(vendor, build_dir)
     if vendor.plugin and scope == "project":
+        if vendor.family_key == "antigravity":
+            raise InstallError(
+                "Antigravity loads plugins only from ~/.gemini/config/plugins/<name>/ (there is no "
+                "project-scope plugin). Use --scope user: every project you open in agy gets it.")
         raise InstallError(
             "Claude Code loads skills-dir plugins only from ~/.claude/skills/<name>/ (checked with "
             "Claude Code 2.1.332: a project-scope copy is not loaded). Use --scope user, or for one "
             "session `claude --plugin-dir dist/claude-plugin`.")
+    if vendor.key == "antigravity-plugin" and hook:
+        raise InstallError(
+            "The agy plugin carries no hook: a plugin's hook would run in every agy session on this "
+            "machine. Add the history hook to one project instead: sdlc install -v antigravity "
+            "--scope project --project-dir <repo> --hook --no-skills")
+    if not skills and (vendor.plugin or not hook):
+        raise InstallError("--no-skills installs only the Stop hook: it needs --hook, and a plain target "
+                           "(a plugin's hook ships inside the plugin)")
     if build["vendor"] != vendor.key:
         raise InstallError(f"{build_dir} is a {build['vendor']} build, not {vendor.key}")
     root = root.resolve()
@@ -146,7 +165,7 @@ def install(
 
     # destination → source bytes
     planned = plan(vendor, scope, root, {rel: (build_dir / rel).read_bytes() for rel in build["files"]},
-                   namespace=namespace, hook=hook)
+                   namespace=namespace, hook=hook, skills=skills)
 
     old_files = {root / rel: h for rel, h in (old.get("files") or {}).items()}
     installed: dict[str, str] = {}
@@ -189,8 +208,11 @@ def install(
 
     hook_config = None
     cfg_path = vendor.hook_config_path(scope, root)
+    enabled_in = None
+    if vendor.plugin and vendor.family_key == "antigravity":
+        enabled_in = _agy_enable(root, namespace, True, report, dry_run)
     if vendor.plugin:
-        pass  # hooks/hooks.json is a plugin file, installed (or not) with the rest above
+        pass  # the plugin's hooks file is a plugin file, installed (or not) with the rest above
     elif hook:
         config = _read_json(cfg_path)
         updated = vendor.add_hook(config, scope)
@@ -223,21 +245,61 @@ def install(
         "namespace": namespace,
         "hook": hook,
         "hook_config": hook_config,
+        "enabled_in": enabled_in,
+        "skills": skills,
         "files": installed,
     }
     _write(mpath, (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode(), dry_run)
 
     report.warnings.extend(_duplicate_warnings(vendor, scope, root))
-    report.warnings.extend(vendor.notes)
+    if skills:
+        report.warnings.extend(vendor.notes)
     if vendor.plugin:
-        if hook and scope == "user":
+        if hook and scope == "user" and vendor.family_key == "claude":
             report.warnings.append(
                 "The plugin's Stop hook is on at user scope, so it runs in every repo you open "
                 "(it does nothing off feature/NNN-* branches). --no-hook leaves it out.")
+    if vendor.plugin and vendor.family_key == "antigravity":
+        report.warnings.append(
+            f"Enabled in ~/{AGY_CONFIG}; a new agy session loads it, and its skills are "
+            f"/{namespace}:<skill>. Check it with: agy plugin validate --strict {skills_dir}. "
+            f"Disable with: agy plugin disable {namespace}. For the feature history in a project: "
+            f"sdlc install -v antigravity --scope project --project-dir <repo> --hook --no-skills")
+    elif vendor.plugin:
         report.warnings.append(
             f"Loads as {namespace}@skills-dir — run /reload-plugins (or restart Claude Code); the "
             f"skills are /{namespace}:<skill>. Disable with: claude plugin disable {namespace}@skills-dir")
     return report
+
+
+# ----------------------------------------------------------------- Antigravity's plugin switch
+
+AGY_CONFIG = ".gemini/config/config.json"
+
+
+def _agy_enable(root: Path, namespace: str, on: bool, report: Report, dry_run: bool) -> str | None:
+    """Switch an Antigravity plugin on (``"plugins": {"<name>": {"enabled": true}}``) or take our entry
+    out, leaving every other plugin and setting alone. Returns the config's path (relative to root)."""
+    path = root / AGY_CONFIG
+    config = _read_json(path)
+    plugins = config.get("plugins")
+    if plugins is not None and not isinstance(plugins, dict):
+        raise InstallError(f"{path}: \"plugins\" must be an object")
+    plugins = dict(plugins or {})
+    if on:
+        if plugins.get(namespace) == {"enabled": True}:
+            report.add("=", path, f"(plugin {namespace!r} enabled)")
+            return AGY_CONFIG
+        plugins[namespace] = {**(plugins.get(namespace) or {}), "enabled": True}
+    elif namespace in plugins:
+        del plugins[namespace]
+    else:
+        return None
+    existed = path.exists()
+    _write(path, (json.dumps({**config, "plugins": plugins}, indent=2) + "\n").encode(), dry_run)
+    report.add(("^" if existed else "+") if on else "-", path,
+               f"(plugin {namespace!r} {'enabled' if on else 'entry removed'})")
+    return AGY_CONFIG
 
 
 # ----------------------------------------------------------------- --own-artefacts
@@ -367,6 +429,8 @@ def uninstall(vendor: Vendor, scope: str, root: Path, *, namespace: str = "", fo
 
     if manifest.get("hook_config"):
         _unhook(root / manifest["hook_config"], report, dry_run)
+    if manifest.get("enabled_in"):
+        _agy_enable(root, manifest.get("namespace") or namespace, False, report, dry_run)
     if manifest.get("own_artefacts"):
         remove_own_artefacts(manifest["own_artefacts"], root, report, dry_run)
     if not dry_run:
@@ -438,6 +502,26 @@ def _duplicate_warnings(vendor: Vendor, scope: str, root: Path) -> list[str]:
             for ns in plugin_namespaces(plugin, scope, root):
                 warnings.append(
                     f"The {ns!r} plugin is also installed here — each skill exists as /x and as /{ns}:x.")
+    if vendor.family_key == "antigravity":
+        from .vendors import VENDORS
+
+        plain, plugin = VENDORS["antigravity"], VENDORS["antigravity-plugin"]
+        if vendor.plugin and status(plain, "user", root):
+            warnings.append(
+                f"The plain Antigravity install is also in {plain.skills_dir('user', root)} — each skill "
+                f"exists as /x and as a plugin skill, and both Stop hooks fire. "
+                f"`sdlc uninstall -v antigravity --scope user` removes the plain one.")
+        if not vendor.plugin:
+            clashes = [n for n in AGY_BUILTIN_CLASHES if (vendor.skills_dir(scope, root) / n / "SKILL.md").exists()]
+            if clashes:
+                warnings.append(
+                    "Antigravity has its own " + ", ".join(f"/{n}" for n in clashes) + " (Planning Mode), "
+                    "which wins over these skills. Use the plugin instead: `sdlc install -v "
+                    "antigravity-plugin --scope user`, whose skills are /sdlc:<skill>.")
+            if scope == "user":
+                for ns in plugin_namespaces(plugin, "user", root):
+                    warnings.append(
+                        f"The {ns!r} Antigravity plugin is also installed — each skill exists as /x and as /{ns}:x.")
     if vendor.key == "claude":
         legacy = root / ".claude" / "commands"
         if legacy.is_dir():

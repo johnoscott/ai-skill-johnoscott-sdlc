@@ -9,6 +9,8 @@ as literal placeholders for other tools):
     {%loop loop-next%}     the recurring-cadence invocation  /loop /loop-next (Claude)  ·  $loop-next
     {%rules%}              the project rules file            CLAUDE.md  ·  AGENTS.md
     {%vendor%}             the vendor's display name         Claude Code
+    {%term gh auth login%} a command only the user can run   `gh auth login` in their own terminal
+                                                             (Claude: … (or `! gh auth login` in the prompt))
     {%if claude,cursor%} … {%elif codex%} … {%else%} … {%endif%}     per-vendor text; nests
 """
 
@@ -36,7 +38,13 @@ SKILL_NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 SOURCE_ONLY_KEYS = {"display_name", "short_description", "default_prompt", "manual", "bundle", "scripts"}
 
 
-OWN_ARTEFACTS_RULES = "rules/own-artefacts.md"
+# outside rules/: an Antigravity plugin loads every rules/*.md as a rule
+OWN_ARTEFACTS_RULES = "extras/own-artefacts.md"
+
+# Antigravity loads only the first 24,000 bytes of a skill's body (`agy plugin validate`, agy 1.5.28):
+# a longer body is cut into parts, the first in SKILL.md and the rest in parts/<n>.md beside it.
+AGY_SKILL_LIMIT = 24_000
+AGY_PART_BUDGET = 20_000
 
 
 class TemplateError(ValueError):
@@ -112,6 +120,13 @@ def render(text: str, ctx: Context, where: str = "<text>") -> str:
             emit(ctx.vendor.rules_file)
         elif op == "vendor":
             emit(ctx.vendor.label)
+        elif op == "term":
+            # a command only the user can run, in their own terminal (Claude Code can also take it
+            # in the prompt with a leading `!`)
+            if not arg.strip():
+                raise TemplateError(f"{where}: {{%term%}} needs a command")
+            emit(f"`{arg}` in their own terminal"
+                 + (f" (or `! {arg}` in the prompt)" if ctx.vendor.family_key == "claude" else ""))
         else:
             raise TemplateError(f"{where}: unknown tag {{% {m.group(1)} %}}")
     if stack:
@@ -239,7 +254,14 @@ def render_skill(skill: SkillSource, ctx: Context) -> dict[str, str]:
     for key, value in skill.meta.items():
         if key not in fm and key not in SOURCE_ONLY_KEYS and key != "name":
             fm[key] = value  # pass vendor-agnostic extras straight through
-    files = {f"skills/{name}/SKILL.md": _frontmatter(fm) + render(skill.body, ctx, where)}
+    body = render(skill.body, ctx, where)
+    files = {}
+    if ctx.vendor.family_key == "antigravity" and len(body.encode("utf-8")) > AGY_SKILL_LIMIT:
+        parts = split_body(body, AGY_PART_BUDGET)
+        for n, part in enumerate(parts[1:], start=2):
+            files[f"skills/{name}/parts/{n}.md"] = part
+        body = parts_note(parts, ctx) + parts[0]
+    files = {f"skills/{name}/SKILL.md": _frontmatter(fm) + body, **files}
 
     for ref in skill.meta.get("bundle", []) or []:
         ref_path = SRC / "shared" / ref
@@ -272,6 +294,54 @@ def render_skill(skill: SkillSource, ctx: Context) -> dict[str, str]:
     return files
 
 
+def split_body(body: str, budget: int) -> list[str]:
+    """Cut a skill body into parts of at most ``budget`` bytes: at ``## `` headings where it can, then
+    ``### ``, then blank lines or top-level list items; never inside a fenced code block."""
+    size = lambda t: len(t.encode("utf-8"))  # noqa: E731
+    item = re.compile(r"^(- |\* |\d+\. |\*\*)")
+    levels = [lambda ln: ln.startswith("## "), lambda ln: ln.startswith("### "),
+              lambda ln: not ln.strip() or bool(item.match(ln))]
+
+    def blocks(text: str, cut) -> list[str]:
+        out, cur, fenced = [], [], False
+        for line in text.splitlines(keepends=True):
+            if cur and not fenced and cut(line):
+                out.append("".join(cur))
+                cur = []
+            cur.append(line)
+            if line.lstrip().startswith("```"):
+                fenced = not fenced
+        return out + (["".join(cur)] if cur else [])
+
+    def pieces(text: str, level: int) -> list[str]:
+        if size(text) <= budget or level == len(levels):
+            return [text]
+        return [p for b in blocks(text, levels[level]) for p in pieces(b, level + 1)]
+
+    parts, cur = [], ""
+    for piece in pieces(body, 0):
+        if cur and size(cur) + size(piece) > budget:
+            parts.append(cur)
+            cur = ""
+        cur += piece
+    return parts + ([cur] if cur else [])
+
+
+def parts_note(parts: list[str], ctx: Context) -> str:
+    lines, last = [], ""
+    for n, part in enumerate(parts, start=1):
+        found = [ln[3:].strip() for ln in part.splitlines() if ln.startswith("## ")]
+        starts_new = part.startswith("## ")
+        shown = ([] if starts_new or not last else [f"{last} (continued)"]) + found
+        last = found[-1] if found else last
+        if n > 1:
+            lines.append(f"> - `parts/{n}.md`: {'; '.join(shown) or 'continued'}")
+    lines = "\n".join(lines)
+    return (f"> **This skill is in {len(parts)} parts**: Antigravity loads only the first "
+            f"{AGY_SKILL_LIMIT:,} bytes of a skill, so the rest is in this skill's folder. Before doing "
+            f"anything a later part covers, read that part whole with your file tool.\n>\n{lines}\n\n")
+
+
 # ----------------------------------------------------------------- build
 
 
@@ -301,30 +371,49 @@ def build_files(ctx: Context, src: Path = SRC) -> dict[str, bytes]:
         for rel, content in render_skill(skill, ctx).items():
             files[rel] = content.encode("utf-8")
         files.update(skill_scripts(skill, ctx.prefix + skill.name, src))
-    files["hooks/log_history.py"] = (src / "hooks" / "log_history.py").read_bytes()
+    if ctx.vendor.key != "antigravity-plugin":  # see plugin_files
+        files["hooks/log_history.py"] = (src / "hooks" / "log_history.py").read_bytes()
     own = src / "shared" / "own-artefacts.md"
     if own.is_file():  # the rules section `install --own-artefacts` writes into the rules file
         files[OWN_ARTEFACTS_RULES] = render(own.read_text(encoding="utf-8"), ctx, str(own)).encode("utf-8")
     if ctx.vendor.plugin:
-        files.update(plugin_files(ctx))
+        files.update(plugin_files(ctx, src))
     return files
 
 
-def plugin_files(ctx: Context) -> dict[str, bytes]:
+AGY_RULES = "shared/antigravity-rules.md"
+AGY_LOGO = "shared/logo.svg"
+
+
+def plugin_files(ctx: Context, src: Path = SRC) -> dict[str, bytes]:
     """The plugin manifest and the plugin's own hooks config (a plugin target only)."""
+    dump = lambda d: (json.dumps(d, indent=2, ensure_ascii=False) + "\n").encode("utf-8")  # noqa: E731
+    description = (f"The johnoscott SDLC skill pack — feature → plan → (loop) → ship. "
+                   f"Invoke as {ctx.cmd('feature')}, {ctx.cmd('plan')}, {ctx.cmd('ship')}, …")
+    if ctx.vendor.family_key == "antigravity":
+        # agy's plugin layout (checked with `agy plugin validate --strict`, agy 1.5.28): plugin.json,
+        # skills/, rules/*.md (always-on rules). No hooks.json: a plugin's hook would fire in every agy
+        # session on the machine, so agy's history hook is installed per project instead
+        # (`sdlc install -v antigravity --scope project --hook --no-skills`)
+        rules = (src / AGY_RULES).read_text(encoding="utf-8")
+        return {
+            "plugin.json": dump({"name": ctx.namespace, "version": version(), "description": description,
+                                 "logo": "assets/logo.svg"}),
+            "assets/logo.svg": (src / AGY_LOGO).read_bytes(),
+            "rules/AGENTS.md": ("---\ntrigger: always_on\n---\n\n"
+                                + render(rules, ctx, str(src / AGY_RULES))).encode("utf-8"),
+        }
     manifest = {
         "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
         "name": ctx.namespace,
         "version": version(),
-        "description": (f"The johnoscott SDLC skill pack — feature → plan → (loop) → ship. "
-                        f"Invoke as {ctx.cmd('feature')}, {ctx.cmd('plan')}, {ctx.cmd('ship')}, …"),
+        "description": description,
     }
     hooks = {
         "description": "SDLC: log each turn into changes/NNN-*/NNN.01-HISTORY.md on feature/NNN-* branches",
         "hooks": {"Stop": [{"hooks": [{"type": "command", "command": ctx.vendor.hook_command("user"),
                                        "timeout": 30}]}]},
     }
-    dump = lambda d: (json.dumps(d, indent=2, ensure_ascii=False) + "\n").encode("utf-8")  # noqa: E731
     return {".claude-plugin/plugin.json": dump(manifest), "hooks/hooks.json": dump(hooks)}
 
 

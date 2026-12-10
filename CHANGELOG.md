@@ -2,6 +2,25 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 030 Google Antigravity (agy) as a first-class target — 2026-12-11
+
+- **`antigravity-plugin`**: the pack as an agy plugin (`~/.gemini/config/plugins/sdlc/`, switched on in
+  `~/.gemini/config/config.json`), so every skill is `/sdlc:<skill>` as in Claude Code and agy's own `/plan`
+  (Planning Mode) can't take the pack's. It carries the pack's agy rules (`rules/AGENTS.md`: start in the project
+  folder, sandbox off and yolo, check pushes) and passes `agy plugin validate --strict`.
+- **History hooks per project, never machine-wide**: `sdlc install … --scope project --hook --no-skills` installs
+  only the Stop hook into one repo (agy: `.agents/hooks.json`; Claude Code: `.claude/settings.json`). The agy plugin
+  carries no hook.
+- **The hook reads agy**: its transcript steps (`USER_INPUT`, `PLANNER_RESPONSE`), with turns told apart by step,
+  since agy's `executionNum` is always 0. Claude Code's slash commands are now logged as the prompt typed.
+- **Long skills split for agy**, which reads only a skill's first 24,000 bytes: the artefacts skill's agy build is
+  in parts that it lists.
+- **`{%term X%}`**: "run `X` in your own terminal"; only Claude Code builds mention `! X`.
+- **Warnings** from `install` and `doctor`: a plain agy install whose `plan` loses to Planning Mode, the plain
+  install beside the plugin, a Codex copy in `.agents/skills/` that agy would load, the plugin switched off.
+- **Docs**: the agy support page, with how agy compares with Claude Code, and a trial record (deck-factory
+  clone G re-checked it in its clone).
+
 ## 029 A self-documenting docs site — 2026-12-10
 
 - **A welcome page leads the public site**: what the pack is, each of the viewer's views with a link into it (the

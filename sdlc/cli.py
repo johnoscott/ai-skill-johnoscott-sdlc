@@ -5,6 +5,8 @@
     sdlc install -v codex  --scope project     build, then install into ./.agents/skills
     sdlc uninstall -v claude --scope user
     sdlc install -v claude-plugin --scope user --namespace sdlc     a plugin: /sdlc:feature …
+    sdlc install -v antigravity-plugin --scope user                  agy plugin: /sdlc:feature …
+    sdlc install -v antigravity --scope project --no-skills          + agy's history hook, this repo only
     sdlc status                                what is installed where
     sdlc doctor                                check the installs for this repo, and recommend fixes
     sdlc vendors                               every target and its paths
@@ -52,7 +54,7 @@ def _print_report(report: installer.Report) -> None:
 
 vendor_opt = click.option("-v", "--vendor", "vendors", multiple=True, type=VENDOR_CHOICE,
                           help="Target vendor (repeatable). 'all' = " + ", ".join(ALL)
-                               + "; claude-plugin is always named explicitly.")
+                               + "; the plugins (claude-plugin, antigravity-plugin) are always named explicitly.")
 scope_opt = click.option("--scope", type=click.Choice(["user", "project"]), required=True,
                          help="user = your home-directory prefs (every project); project = one repo.")
 project_opt = click.option("--project-dir", type=click.Path(file_okay=False, path_type=Path),
@@ -63,7 +65,7 @@ prefix_opt = click.option("--prefix", default="", metavar="NS",
                           help="Namespace every skill name, e.g. 'sdlc-' → /sdlc-feature.")
 namespace_opt = click.option(
     "--namespace", default=DEFAULT_NAMESPACE, show_default=True, metavar="NS",
-    help="claude-plugin only: the plugin name, so skills are /NS:feature. Install several "
+    help="Plugin targets only (claude-plugin, antigravity-plugin): the plugin name, so skills are /NS:feature. Install several "
          "namespaces side by side to compare them.")
 dry_opt = click.option("-n", "--dry-run", is_flag=True, help="Show what would change; write nothing.")
 force_opt = click.option("--force", is_flag=True, help="Overwrite locally edited files.")
@@ -98,9 +100,13 @@ def build(vendors, prefix, namespace) -> None:
 @click.option("--own-artefacts/--no-own-artefacts", default=None,
               help="Make the artefacts skill THE way to publish: add a rule to the rules file and deny the "
                    "vendor's own publishing tools (Claude Code). Default: keep what the last install did.")
+@click.option("--skills/--no-skills", default=True,
+              help="--no-skills installs only the Stop hook (with --hook): e.g. agy's history hook for one "
+                   "project, beside the user-scope antigravity-plugin.")
 @force_opt
 @dry_opt
-def install(vendors, scope, project_dir, home, prefix, namespace, hook, own_artefacts, force, dry_run) -> None:
+def install(vendors, scope, project_dir, home, prefix, namespace, hook, own_artefacts, skills, force,
+            dry_run) -> None:
     """Build, then install into the vendor's user or project prefs."""
     if hook is None:
         hook = scope == "project"
@@ -113,7 +119,7 @@ def install(vendors, scope, project_dir, home, prefix, namespace, hook, own_arte
                     f"{'  [dry run]' if dry_run else ''}", bold=True)
         try:
             report = installer.install(v, scope, root, hook=hook, own_artefacts=own_artefacts, force=force,
-                                      dry_run=dry_run)
+                                      dry_run=dry_run, skills=skills)
         except installer.InstallError as exc:
             click.secho(f"  ✗ {exc}", fg="red")
             failed += 1

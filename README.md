@@ -18,6 +18,7 @@ start with the welcome page, then the feed, the timeline and the sample slide sh
 | **Cursor** | `/feature` | `~/.cursor/skills/` · `~/.cursor/hooks.json` | `.cursor/skills/` · `.cursor/hooks.json` |
 | **Claude Code plugin** | `/sdlc:feature` | `~/.claude/skills/<namespace>/` (hook inside the plugin) | — |
 | **Google Antigravity** | `/feature` | `~/.gemini/config/skills/` · `~/.gemini/config/hooks.json` | `.agents/skills/` · `.agents/hooks.json` |
+| **Google Antigravity plugin** | `/sdlc:feature` | `~/.gemini/config/plugins/<namespace>/`, switched on in `~/.gemini/config/config.json` (hook inside the plugin) | — |
 
 It works in any git repo, and in a **workspace** that manages several related repos. See "Projects:
 a repo or a workspace" below.
@@ -81,6 +82,28 @@ uv run sdlc uninstall -v claude-plugin --scope user --namespace dv
   twice.
 - `claude plugin validate dist/claude-plugin` passes. Its LICENSE and icon warnings only matter
   for submitting to the public plugin directory.
+
+### As a Google Antigravity (agy) plugin
+
+```bash
+uv run sdlc install -v antigravity-plugin --scope user               # in agy: /sdlc:feature, /sdlc:plan …
+uv run sdlc install -v antigravity --scope project --project-dir REPO --hook --no-skills   # agy's history hook, one repo
+```
+
+agy's own `/plan` (Planning Mode) wins over a plain skill called `plan`, so for agy the plugin is the
+recommended install. It goes to `~/.gemini/config/plugins/<namespace>/`, is switched on in
+`~/.gemini/config/config.json`, carries the pack's agy rules in `rules/AGENTS.md`, and passes
+`agy plugin validate --strict`. It carries no hook, because a plugin's hook would fire in every agy session on the
+machine. `--no-skills` installs only the history hook, into one repo's `.agents/hooks.json` (the same works for
+Claude Code: `-v claude --scope project --hook --no-skills`). Run agy from the project folder:
+`agy --dangerously-skip-permissions --settings '{"enableTerminalSandbox":false}'`.
+
+**Claude Code and agy in one project:** install both plugins at user scope and both history hooks in the project
+with `--no-skills`. The commands are identical, and each agent's Stop hook writes its own turns to the same
+history. The full guide,
+with how agy compares with Claude Code, is the
+[agy support page](https://johnoscott.github.io/ai-skill-johnoscott-sdlc/antigravity-support/)
+(`artefacts/antigravity-support/index.md`).
 
 `install` always rebuilds first, so `src/` is the only thing you edit. Add `-n` / `--dry-run` to
 preview. Restart the agent (or `/skills reload`) afterwards.
@@ -205,6 +228,7 @@ belong to other tools.
 | `{%loop loop-next%}` | `/loop /loop-next` | `$loop-next` | `/loop-next` |
 | `{%rules%}` | `CLAUDE.md` | `AGENTS.md` | `AGENTS.md` |
 | `{%vendor%}` | Claude Code | OpenAI Codex | Cursor / Google Antigravity |
+| `{%term gh auth login%}` | `` `gh auth login` in their own terminal (or `! gh auth login` in the prompt) `` | `` `gh auth login` in their own terminal `` | the same |
 | `{%if claude%}…{%elif codex,cursor%}…{%else%}…{%endif%}` | per-vendor text; nests | | |
 
 With `--prefix sdlc-`, every `{%cmd%}`/`{%skill%}`, every skill folder and every `name:` becomes
@@ -259,12 +283,15 @@ an `sdlc.yaml` that names its own scripts as hooks, and keeps its app-specific s
 - Cursor: [skills](https://cursor.com/docs/skills) (`.cursor/skills`, `~/.cursor/skills`; also reads `.agents`, `.claude`, `.codex` skill dirs; `name` must equal the folder) · [hooks](https://cursor.com/docs/hooks) (`hooks.json` with `"version": 1`, event `stop`; project hooks run from the project root).
 - Antigravity: [skills](https://antigravity.google/docs/skills) (`.agents/skills`, global `~/.gemini/config/skills`) · [hooks](https://antigravity.google/docs/hooks) (`.agents/hooks.json`, `~/.gemini/config/hooks.json`; named hook objects with a `Stop` list).
 
+**Checked live in agy 1.5.28 (2026-12-11, feature 030):** its plugin layout, its `Stop` hook and what it
+receives, its transcript format, and that it reads `AGENTS.md` and `.agents/skills/` but not `.claude/` or
+`CLAUDE.md`. It loads only the first 24,000 bytes of a skill, so a longer skill's agy build is split into
+`parts/`.
+
 **Unverified in a live agent:**
 
-- Cursor's and Antigravity's transcript formats. The hook falls back to Antigravity's
-  `lastUserInput` and to generic `role`/`content` records.
-- Antigravity's exact `Stop` entry shape, which was inferred from its docs' other events.
-- Whether Antigravity reads `AGENTS.md` (`{%rules%}`).
+- Cursor's transcript format. The hook falls back to generic `role`/`content` records.
+- The plain Antigravity target's user-scope paths (`~/.gemini/config/skills`, `~/.gemini/config/hooks.json`).
 
 ## Next steps
 

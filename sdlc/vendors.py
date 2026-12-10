@@ -127,12 +127,19 @@ def _cmd_antigravity(v: Vendor, scope: str) -> str:
     return _py(f"$HOME/{v.user_hook_script}") + " --agent antigravity"
 
 
+def _cmd_antigravity_plugin(v: Vendor, scope: str) -> str:
+    # agy runs a plugin's hook commands in the plugin folder (checked, agy 1.5.28). It also sets
+    # $PLUGIN_ROOT, but `agy plugin validate` warns that older versions don't, so use the folder.
+    return _py("./hooks/log_history.py") + " --agent antigravity"
+
+
 _HOOK_COMMANDS: dict[str, Callable[[Vendor, str], str]] = {
     "claude": _cmd_claude,
     "claude-plugin": _cmd_claude_plugin,
     "codex": _cmd_codex,
     "cursor": _cmd_cursor,
     "antigravity": _cmd_antigravity,
+    "antigravity-plugin": _cmd_antigravity_plugin,
 }
 
 
@@ -223,7 +230,7 @@ CLAUDE_PUBLISH_TOOLS = (
     "mcp__claude-artifacts__edit_version",
 )
 
-# ----------------------------------------------------------------- the four targets
+# ----------------------------------------------------------------- the targets
 
 VENDORS: dict[str, Vendor] = {
     v.key: v
@@ -307,6 +314,32 @@ VENDORS: dict[str, Vendor] = {
             project_hook_script=".agents/hooks/sdlc/log_history.py",
             user_hook_script=".gemini/config/hooks/sdlc/log_history.py",
             user_rules_file=".gemini/GEMINI.md",
+            # agy also loads ~/.agents/skills, where a user-scope Codex install lives
+            also_reads=(".agents/skills",),
+            notes=(
+                "Antigravity has no 'manual only' skill flag; skills may be picked up "
+                "autonomously from their description.",
+            ),
+        ),
+        Vendor(
+            key="antigravity-plugin",
+            label="Google Antigravity plugin",
+            invoke_prefix="/",
+            rules_file="AGENTS.md",
+            # agy loads plugins from ~/.gemini/config/plugins/<name>/, switched on in
+            # ~/.gemini/config/config.json; there is no project-scope plugin
+            project_skills_dir=".gemini/config/plugins",
+            user_skills_dir=".gemini/config/plugins",
+            # unused: the agy plugin carries no hook (it would fire in every agy session); agy's
+            # history hook goes into a project with `-v antigravity --scope project --no-skills`
+            project_hook_config="hooks.json",
+            user_hook_config="hooks.json",
+            project_hook_script="hooks/log_history.py",
+            user_hook_script="hooks/log_history.py",
+            plugin=True,
+            family="antigravity",
+            user_rules_file=".gemini/GEMINI.md",
+            also_reads=(".agents/skills", ".gemini/config/skills"),
             notes=(
                 "Antigravity has no 'manual only' skill flag; skills may be picked up "
                 "autonomously from their description.",
@@ -316,8 +349,8 @@ VENDORS: dict[str, Vendor] = {
 }
 
 
-# What `-v all` means: one install per agent. The plugin is an alternative to the plain Claude
-# install, not an addition to it, so it is always named explicitly.
+# What `-v all` means: one install per agent. A plugin is an alternative to the plain install of
+# its agent, not an addition to it, so it is always named explicitly.
 ALL = [k for k, v in VENDORS.items() if not v.plugin]
 
 DEFAULT_NAMESPACE = "sdlc"

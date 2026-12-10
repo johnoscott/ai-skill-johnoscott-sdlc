@@ -67,8 +67,18 @@ def transcript_records(transcript):
     return records
 
 
+AGY_REQUEST = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.S)
+
+
 def normalized_message(record):
-    """Normalize Claude records and the two Codex rollout message envelopes."""
+    """Normalize Claude records, the two Codex rollout message envelopes and Antigravity's steps."""
+    kind = record.get("type")
+    if kind == "PLANNER_RESPONSE":  # Antigravity: the model's text (tool calls carry none)
+        return {"role": "assistant", "content": record.get("content") or ""}
+    if kind == "USER_INPUT":  # Antigravity: the prompt, wrapped in <USER_REQUEST> with metadata
+        content = record.get("content") or ""
+        found = AGY_REQUEST.search(content) if isinstance(content, str) else None
+        return {"role": "user", "content": found.group(1) if found else content}
     message = record.get("message")
     if isinstance(message, dict):
         return message
@@ -94,6 +104,20 @@ def record_content(record):
         if key in message:
             return message[key]
     return ""
+
+
+COMMAND_NAME = re.compile(r"<command-name>(.*?)</command-name>", re.S)
+COMMAND_ARGS = re.compile(r"<command-args>(.*?)</command-args>", re.S)
+
+
+def command_prompt(text):
+    """Claude Code records a slash command as <command-name>/x</command-name><command-args>…: the prompt
+    the user typed is the two together."""
+    name = COMMAND_NAME.search(text or "")
+    if not name:
+        return text
+    args = COMMAND_ARGS.search(text)
+    return (name.group(1).strip() + " " + (args.group(1).strip() if args else "")).strip()
 
 
 def first(payload, *keys):
@@ -125,10 +149,12 @@ def extract_turn(payload):
                 response_id = str(
                     record.get("uuid") or normalized.get("id") or record.get("id") or ""
                 )
+                if not response_id and record.get("step_index") is not None:
+                    response_id = "step:%s" % record["step_index"]  # Antigravity
         if not prompt and role == "user" and not record.get("isMeta"):
             if is_tool_result(content):
                 continue
-            candidate = text_of(content)
+            candidate = command_prompt(text_of(content))
             if candidate and not candidate.lstrip().startswith("<"):
                 prompt = candidate
         if prompt and transcript_response:
@@ -140,8 +166,10 @@ def extract_turn(payload):
     turn_id = first(payload, "turn_id", "generation_id")  # Codex · Cursor
     if turn_id:
         response_id = "turn:" + str(turn_id)
-    elif payload.get("executionNum") is not None and first(payload, "conversationId"):
-        response_id = "exec:%s:%s" % (payload["conversationId"], payload["executionNum"])  # Antigravity
+    elif response_id.startswith("step:") and first(payload, "conversationId"):
+        # Antigravity: its executionNum is 0 on every turn (agy 1.5.28), so the final response's
+        # step in the conversation's transcript is what tells one turn from the next
+        response_id = "step:%s:%s" % (payload["conversationId"], response_id[len("step:"):])
     if not response_id and assistant_text:
         response_id = "text:" + hashlib.sha256(assistant_text.encode()).hexdigest()
     return prompt, assistant_text, response_id
@@ -333,11 +361,17 @@ def self_test():
     assert extract_turn(cursor_payload)[2] == "turn:gen-9"
     assert resolve_repo(cursor_payload) == "/"
     antigravity_payload = {
-        "conversationId": "conv-1", "executionNum": 3, "workspacePaths": ["/"],
+        "conversationId": "conv-1", "executionNum": 0, "workspacePaths": ["/"],
         "lastUserInput": "Antigravity prompt", "transcriptPath": None,
     }
     prompt, _, rid = extract_turn(antigravity_payload)
-    assert (prompt, rid) == ("Antigravity prompt", "exec:conv-1:3")
+    assert (prompt, rid) == ("Antigravity prompt", "")
+    agy_user = {"type": "USER_INPUT", "content": "<USER_REQUEST>\nhi\n</USER_REQUEST>\n<X>y</X>"}
+    agy_model = {"type": "PLANNER_RESPONSE", "step_index": 5, "content": "Antigravity result"}
+    assert (record_role(agy_user), text_of(record_content(agy_user))) == ("user", "hi")
+    assert (record_role(agy_model), text_of(record_content(agy_model))) == ("assistant", "Antigravity result")
+    assert command_prompt("<command-message>p</command-message>\n<command-name>/sdlc:plan</command-name>\n"
+                          "<command-args>explain</command-args>") == "/sdlc:plan explain"
     assert agent_from_argv(["x", "--agent", "cursor"]) == "cursor"
     print("log_history.py self-test passed")
 
