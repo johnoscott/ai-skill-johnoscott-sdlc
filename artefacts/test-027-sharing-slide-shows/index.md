@@ -46,3 +46,17 @@ Run on 2026-12-10, on the feature branch, before going live. Nothing here touche
 
 - The live site, after the Worker and viewer are updated there on the owner's word, opened on another device.
 - A people share in the browser through the stand-in Access (covered by a Worker test only).
+
+## Live (2026-12-10, on the owner's word)
+
+| Step | Result |
+|---|---|
+| `artefacts.py worker --yes` | deployed |
+| `artefacts.py viewer` | already current: the trial record's publish had uploaded the 027 viewer (built from commit 950060c) |
+| The live viewer has 027's code | yes |
+| `setup smoke --yes` | ok |
+| `/_owner/collections` without a sign-in | 302 to the sign-in |
+| The catalog's indexes | 3 groups, 10 projects, 55 artefacts in this project: all there |
+
+Still to check by the owner: a show shared from the Mac, opened read-only on another device and presented there, and
+a pinned slide holding its version after a republish.
