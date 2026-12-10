@@ -604,3 +604,11 @@ def test_viewer_and_worker_js_parse():
     for f in files:
         r = subprocess.run(["node", "--check", str(f)], capture_output=True, text=True)
         assert r.returncode == 0, f"{f.name}: {r.stderr}"
+
+
+def test_a_notification_click_never_navigates_an_artefacts_frame():
+    """031: on an artefact's own page the artefact is an <iframe> on the same origin, which clients.matchAll also
+    returns; the click navigated that frame, so the whole viewer showed inside the page's preview."""
+    sw = (art.VIEWER_SRC / "sw.js").read_text()
+    click = sw[sw.index('"notificationclick"'):]
+    assert 'c.frameType !== "nested"' in click and "tops.find" in click and "wins.find" not in click
