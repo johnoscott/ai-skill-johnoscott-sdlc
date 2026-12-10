@@ -247,6 +247,15 @@ load, installed or not.
 Each artefact has a page with its description, tags, every version kept (with who published it and
 from which commit), a side-by-side compare of any two versions, and copy buttons for its links.
 
+### A public site (GitHub Pages)
+
+Some artefacts can also go on a public site: the project's documentation, or a demo. `artefacts/site.yaml` says
+which (by id, pattern or folder), with the site's title, an intro and any slide shows to ship with it.
+`artefacts.py site preview` (or `make site`) builds it and serves it as GitHub Pages will; a GitHub Actions
+workflow builds it on each pull request and deploys it from `main`. The site is the same viewer, read-only: every
+version each page was published in, the timeline and the feed, and view-only slide shows; no sign-in, sharing or
+notifications. Everything on it is public.
+
 ## 5. Where things live
 
 ```

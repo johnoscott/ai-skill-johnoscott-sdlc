@@ -2,6 +2,22 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 028 A public docs site on GitHub Pages — 2026-12-10
+
+- **A public site of chosen artefacts**: `artefacts/site.yaml` picks them (ids, patterns, folders), with the site's
+  title, an intro and slide shows to ship with it. `artefacts.py site list|build|preview` (`make site`) builds a
+  static, read-only copy and serves it locally as GitHub Pages will.
+- **Its history**: every version the publish log records, each built from its own commit at the time it was
+  published, so the timeline, the feed and version compare work on the site.
+- **The viewer in site mode**: the site's own name, stars kept in the browser, view-only slide shows (step
+  through, the grid, present, pinned versions); no sign-in, sharing, owner panel or notifications.
+- **Deploys itself**: a GitHub Actions workflow builds the site on each pull request and deploys it from `main`.
+- **`artefacts.py title <id> "…"`**: change an artefact's title without editing `artefacts.yaml`.
+- **More Lantern demos**: a PDF station guide, a picture-tour slideshow and second versions of the app mockups,
+  wireframes and ridership chart.
+- **Fixed**: the deprecated positional `maxsplit` (Python 3.13). `SDLC_CHROME_ARGS` passes extra flags to Chrome
+  (`--no-sandbox` on CI runners).
+
 ## 027 Sharing slide shows — 2026-12-10
 
 - **Share a slide show**: **Share**, beside Slideshow, sends a show as a link or to named people. **Live** by

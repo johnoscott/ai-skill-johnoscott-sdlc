@@ -1,0 +1,22 @@
+# The public site (GitHub Pages): what goes on it. Built by `artefacts.py site build` (see the artefacts skill).
+title: SDLC skill pack
+intro: >-
+  The SDLC skill pack's documentation and a demo of its artefacts viewer. Every page here was written in a git
+  repo and published from a commit; each keeps every version it was published in.
+include:
+  - user-guide
+  - user-guide-illustrated
+  - install-claude-code
+  - template-*
+  - artefacts/demo/
+history: log
+slideshows:
+  - id: c_lantern_tour
+    title: "Lantern: a tour"
+    items: [demo-lantern-launch-plan, demo-lantern-app, demo-lantern-wireframes, demo-lantern-ridership,
+            demo-lantern-release-notes, demo-lantern-station-guide, demo-lantern-tour]
+    opts: {aspect: "16:9", show: live}
+  - id: c_lantern_rounds
+    title: "Lantern app: round 1, round 2"
+    items: [demo-lantern-app@b04097193f19, demo-lantern-app]   # id@commit pins a version
+    opts: {aspect: "16:9", show: live}

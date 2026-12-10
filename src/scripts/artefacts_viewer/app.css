@@ -1402,3 +1402,5 @@ body.presenting { overflow: hidden; }
   .sl-share span { display: none; }
   .sl-share { padding: 7px 9px; }
 }
+/* 028: a public site's intro, on Home */
+.site-intro { margin: 4px 0 14px; max-width: 72ch; color: var(--muted); font-size: 14px; line-height: 1.5; }

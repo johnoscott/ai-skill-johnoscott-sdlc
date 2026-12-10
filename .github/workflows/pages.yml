@@ -1,0 +1,58 @@
+# The public docs site (028): artefacts/site.yaml's artefacts, every version the publish log records, built by
+# `artefacts.py site build` and deployed to GitHub Pages. Pages must be set to "GitHub Actions" once:
+#   gh api -X POST repos/<owner>/<repo>/pages -f build_type=workflow
+name: Docs site (GitHub Pages)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "artefacts/**"
+      - "src/scripts/artefacts.py"
+      - "src/scripts/artefacts_viewer/**"
+      - ".github/workflows/pages.yml"
+  pull_request:  # builds only: proves the site still builds; deploys come from main
+    paths:
+      - "artefacts/**"
+      - "src/scripts/artefacts.py"
+      - "src/scripts/artefacts_viewer/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # every version is published from its own commit
+      - uses: astral-sh/setup-uv@v6
+      - name: Build the site
+        env:
+          SDLC_CHROME: /usr/bin/google-chrome  # thumbnails and the page-load check
+          SDLC_CHROME_ARGS: --no-sandbox  # the runner is a throwaway VM; Ubuntu 24.04 blocks Chrome's sandbox
+          SDLC_AGENT: github-actions
+        run: uv run src/scripts/artefacts.py --json site build --into _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
