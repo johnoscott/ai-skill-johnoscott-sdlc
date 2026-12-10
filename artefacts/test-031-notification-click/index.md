@@ -22,4 +22,4 @@ one in front, else one showing the viewer, else it opens a new window.
 | Run | Result |
 |---|---|
 | A text check that the click ignores nested frames (`tests/test_artefacts.py`) | pass |
-| The owner clicks the banner with an artefact page open | waiting |
+| The owner clicks the banner with an artefact page open (live viewer of 2026-12-11 08:54) | pass: "it works now" |
