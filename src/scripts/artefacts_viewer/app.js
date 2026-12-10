@@ -1758,6 +1758,12 @@
       paintPlay(); paint();
       return sec;
     };
+    // 029: a site's `featured` artefact (its introduction) leads Home, whatever changed since
+    const featuredFirst = (list) => {
+      const f = SITE && SITE.featured;
+      const i = f ? list.findIndex((r) => r.bpath === f || r.bpath.endsWith("/" + f)) : -1;
+      return i > 0 ? [list[i], ...list.slice(0, i), ...list.slice(i + 1)] : list;
+    };
     const home = () => {
       const recent = rows.filter((r) => changedAt(r)).sort((a, b) => changedAt(b).localeCompare(changedAt(a)));
       const hero = recent.find((r) => !r.c.unpublished) || recent[0];  // the latest that's still published
@@ -1771,7 +1777,7 @@
       for (const r of recent.filter((r) => r !== hero).slice(0, 40)) { const b = bucketOf(changedAt(r)); if (!groups.has(b)) groups.set(b, []); groups.get(b).push(r); }
       return [
         SITE && SITE.intro ? el("p", { class: "site-intro" }, SITE.intro) : null,
-        hero ? heroShow(recent.filter((r) => !r.c.unpublished).slice(0, 10)) : null,
+        hero ? heroShow(featuredFirst(recent.filter((r) => !r.c.unpublished)).slice(0, 10)) : null,
         el("div", { class: "tiles" },
           tile(rows.length, rows.length === 1 ? "artefact" : "artefacts", () => show("grid")),
           tile(nFolders(scope), "folders", () => setNav(true)),

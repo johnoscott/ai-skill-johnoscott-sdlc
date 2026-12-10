@@ -3165,7 +3165,7 @@ def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, s
 # worktree at its commit, at its logged time), and the viewer in site mode (window.SDLC_SITE: no sign-in, stars
 # sync, shares, owner panel or push; view-only slide shows from artefacts/site.yaml).
 
-SITE_KEYS = {"title", "intro", "include", "exclude", "history", "slideshows"}
+SITE_KEYS = {"title", "intro", "featured", "include", "exclude", "history", "slideshows"}
 SITE_MARK = ".artefacts-site"
 COLL_ID_RE = re.compile(r"^c_[A-Za-z0-9_-]{6,24}$")  # as the Worker's collections.js
 
@@ -3253,6 +3253,8 @@ def site_build(repo: Repo, into: str | None = None) -> dict:
     if not ids:
         raise Fail("site.yaml chooses no artefacts")
     shows = site_slideshows(repo, scfg, ids)
+    if scfg.get("featured") and scfg["featured"] not in ids:
+        raise Fail(f"site.yaml: featured {scfg['featured']!r} isn't on the site")
     folder = Path(into or repo.root / "_site").expanduser().resolve()
     if folder.exists() and any(folder.iterdir()):
         if not (folder / SITE_MARK).is_file():
@@ -3327,7 +3329,8 @@ def site_build(repo: Repo, into: str | None = None) -> dict:
         top = json.loads(root.read_text(encoding="utf-8"))
         top["title"] = scfg["title"]
         root.write_text(json.dumps(top, ensure_ascii=False, indent=1), encoding="utf-8")
-    site = {"title": scfg.get("title") or "", "intro": scfg.get("intro") or "", "slideshows": shows}
+    site = {"title": scfg.get("title") or "", "intro": scfg.get("intro") or "", "featured": scfg.get("featured") or "",
+            "slideshows": shows}
     app = folder / "_viewer" / "app.js"
     app.write_text("window.SDLC_SITE = " + json.dumps(site, ensure_ascii=False) + ";\n"
                    + (VIEWER_SRC / "app.js").read_text(encoding="utf-8"), encoding="utf-8")

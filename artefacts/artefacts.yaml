@@ -630,3 +630,24 @@ artefacts:
     description: 'Test record for 028: the public docs site on GitHub Pages: site
       list/build/preview, versions replayed from the publish log, the viewer''s site
       mode, the CI build.'
+  welcome:
+    title: 'Welcome: the SDLC skill pack and its artefacts viewer'
+    source: artefacts/welcome
+    kind: html
+    created: '2026-12-10T04:16:16Z'
+    template: page
+    tags:
+    - docs
+    - guide
+    description: 'Start here: what the SDLC skill pack is, every view of this site
+      with a link into it (the feed of everything, the timeline, the sample slide
+      show), what to try, and how the site is made.'
+  test-029-self-documenting-site:
+    title: 'Test 029: the self-documenting site'
+    source: artefacts/test-029-self-documenting-site
+    kind: md
+    created: '2026-12-10T04:20:47Z'
+    tags:
+    - test
+    description: 'Test record for 029: the public site opens on a welcome page that
+      links into every view, the sample slide show and the demos.'

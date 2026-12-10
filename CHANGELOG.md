@@ -2,6 +2,13 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 029 A self-documenting docs site — 2026-12-10
+
+- **A welcome page leads the public site**: what the pack is, each of the viewer's views with a link into it (the
+  feed of everything, cards, list, carousel, timeline, slides), things to try (present the sample slide show,
+  compare versions, a pinned slide, dark mode), what's on the site, and how the site is made.
+- **`featured:` in `site.yaml`**: the artefact that leads Home's showcase on the site, whatever changed since.
+
 ## 028 A public docs site on GitHub Pages — 2026-12-10
 
 - **A public site of chosen artefacts**: `artefacts/site.yaml` picks them (ids, patterns, folders), with the site's

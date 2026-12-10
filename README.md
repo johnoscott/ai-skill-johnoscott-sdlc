@@ -5,6 +5,12 @@ Stop-hook history behind it — packaged as an **installable skill pack**. You w
 vendor-neutrally, then **build** it for a coding agent and **install** it into that agent's
 **user** prefs (every project) or **project** prefs (one repo).
 
+**See it:** the pack's documentation and a demo of its artefacts viewer are published at
+**[johnoscott.github.io/ai-skill-johnoscott-sdlc](https://johnoscott.github.io/ai-skill-johnoscott-sdlc/)**:
+start with the welcome page, then the feed, the timeline and the sample slide show.
+
+[![The artefacts sample site: Home, led by the welcome page](docs/images/artefacts-site.png)](https://johnoscott.github.io/ai-skill-johnoscott-sdlc/)
+
 | vendor | invoke | user scope | project scope |
 |---|---|---|---|
 | **Claude Code** | `/feature` | `~/.claude/skills/` · hook in `~/.claude/settings.json` | `.claude/skills/` · `.claude/settings.json` |
