@@ -1379,7 +1379,7 @@ def refs_in(name: str, data: bytes) -> list[tuple[str, str]]:
 
 
 def _bare(ref: str) -> str:
-    return urllib.parse.unquote(re.split(r"[?#]", ref, 1)[0])
+    return urllib.parse.unquote(re.split(r"[?#]", ref, maxsplit=1)[0])
 
 
 def _external(ref: str) -> bool:
