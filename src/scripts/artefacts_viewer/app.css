@@ -1227,7 +1227,9 @@ body.v-slides .content { overflow: hidden; }
 body.v-slides .vbody { display: flex; flex-direction: column; min-height: 0; padding: 0; }
 body.v-slides .crumbbar .vsize { display: none; }
 body.v-slides.sl-editing .crumbbar .vsize { display: flex; }
-.slides { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.slides { flex: 1; min-height: 0; display: flex; flex-direction: column; container: slides / inline-size; }
+/* the narrow layouts below follow the view's own width, not the window's: with the side bar open the view is
+   narrow on a wide window, and a @media query never saw it */
 .sl-gallery { padding: 18px 22px 40px; overflow: auto; }
 .sl-ghead { display: flex; align-items: baseline; gap: 12px; }
 .sl-ghead h2 { margin: 0; }
@@ -1377,11 +1379,11 @@ button.primary { background: var(--accent); color: #fff; border-color: var(--acc
 .present.idle .pbar { opacity: 0; pointer-events: none; }
 body.presenting { overflow: hidden; }
 
-@media (max-width: 900px) {
+@container slides (max-width: 900px) {
   .sl-rail { width: 44px; }
   .rbtn span, .rstar span { display: none; }
 }
-@media (max-width: 720px) {
+@container slides (max-width: 720px) {
   .sl-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; }
   .sl-stage { grid-row: 1; }
   .sl-stage.grid { grid-row: 1; }
@@ -1395,7 +1397,7 @@ body.presenting { overflow: hidden; }
   .sl-rail .grow, .sl-rail .rfold { display: none; }
   .sl-rail.folded > * { display: flex !important; }
   .sl-tools .tseg:first-of-type, .sl-tools .tsep { display: none; }
-  .sl-title { min-width: 0; max-width: 46vw; }
+  .sl-title { min-width: 0; max-width: 46cqw; }
   .sl-playbox .sl-play span { display: none; }
   .sl-share span { display: none; }
   .sl-share { padding: 7px 9px; }
