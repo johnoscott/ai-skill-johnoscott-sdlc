@@ -85,7 +85,12 @@ class Fail(RuntimeError):
     """A problem to report to the user (exit 1), never a traceback."""
 
 
+_NOW: str | None = None  # a site build replays past publishes at the times the publish log gives (028)
+
+
 def now() -> str:
+    if _NOW:
+        return _NOW
     return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
@@ -3128,6 +3133,205 @@ def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, s
     return result
 
 
+# ----------------------------------------------------------------- the public site (028)
+# `site build` makes a static, read-only copy of a chosen set of artefacts for a public host (GitHub Pages): the
+# preview's folder target with the layout {id}, every version the publish log records (each published from a git
+# worktree at its commit, at its logged time), and the viewer in site mode (window.SDLC_SITE: no sign-in, stars
+# sync, shares, owner panel or push; view-only slide shows from artefacts/site.yaml).
+
+SITE_KEYS = {"title", "intro", "include", "exclude", "history", "slideshows"}
+SITE_MARK = ".artefacts-site"
+COLL_ID_RE = re.compile(r"^c_[A-Za-z0-9_-]{6,24}$")  # as the Worker's collections.js
+
+
+def site_config(repo: Repo) -> dict:
+    path = repo.dir / "site.yaml"
+    scfg = load_yaml(path)
+    if not scfg:
+        raise Fail(f"no {path}: write one (title, include, …; see the skill) to choose what goes on the site")
+    bad = set(scfg) - SITE_KEYS
+    if bad:
+        raise Fail(f"{path}: unknown key(s) {', '.join(sorted(bad))} (known: {', '.join(sorted(SITE_KEYS))})")
+    if not scfg.get("include"):
+        raise Fail(f"{path}: `include` lists nothing: name the ids, id patterns (template-*) or folders (artefacts/demo/)")
+    if scfg.get("history", "log") not in ("log", "current"):
+        raise Fail(f"{path}: history is `log` (every published version) or `current`")
+    return scfg
+
+
+def site_pick(repo: Repo, scfg: dict) -> list[str]:
+    """The ids on the site, in the registry's order: `include` then `exclude`, each an id, an id pattern or a folder."""
+    import fnmatch
+    arts = repo.config()["artefacts"]
+    locs = {aid: locate(repo, aid, art) for aid, art in arts.items()}
+
+    def match(entry: str) -> set[str]:
+        entry = str(entry)
+        if entry.endswith("/"):
+            return {a for a, loc in locs.items() if (loc + "/").startswith(entry)}
+        if any(c in entry for c in "*?["):
+            return {a for a in arts if fnmatch.fnmatchcase(a, entry)}
+        if entry not in arts:
+            raise Fail(f"site.yaml names {entry!r}, which isn't in {repo.config_path}")
+        return {entry}
+
+    keep = set().union(*(match(e) for e in scfg.get("include") or []))
+    keep -= set().union(set(), *(match(e) for e in scfg.get("exclude") or []))
+    return [a for a in arts if a in keep]
+
+
+def site_history(repo: Repo, aid: str) -> list[tuple[str, str]]:
+    """(commit, at) for each version the publish log records for this artefact, oldest first, one per commit."""
+    out, seen = [], set()
+    for e in sorted((e for e in repo.log() if e.get("id") == aid and e.get("action") == "publish" and e.get("commit")),
+                    key=lambda e: e.get("at") or ""):
+        if e["commit"] not in seen:
+            seen.add(e["commit"])
+            out.append((e["commit"], e.get("at") or now()))
+    return out
+
+
+def site_slideshows(repo: Repo, scfg: dict, ids: list[str]) -> dict:
+    shows = {}
+    for i, s in enumerate(scfg.get("slideshows") or []):
+        sid = str(s.get("id") or f"c_site{i + 1}")
+        if not COLL_ID_RE.match(sid):
+            raise Fail(f"site.yaml: slide show id {sid!r} must look like c_ and 6–24 letters, digits, - or _")
+        items = []
+        for ref in s.get("items") or []:
+            aid, _, ver = str(ref).partition("@")
+            if aid not in ids:
+                raise Fail(f"site.yaml: slide show {sid} names {aid!r}, which isn't on the site")
+            items.append({"a": aid, **({"v": ver} if ver else {})})
+        shows[sid] = {"kind": "slides", "title": str(s.get("title") or sid), "items": items,
+                      "opts": s.get("opts") or {}, "created": "", "updated": 0}
+    return shows
+
+
+def site_list(repo: Repo) -> dict:
+    scfg = site_config(repo)
+    ids = site_pick(repo, scfg)
+    arts = repo.config()["artefacts"]
+    hist = scfg.get("history", "log") == "log"
+    rows = [{"id": a, "title": arts[a].get("title") or a, "location": locate(repo, a, arts[a]),
+             "versions": max(1, len(site_history(repo, a))) if hist else 1} for a in ids]
+    return {"title": scfg.get("title"), "count": len(rows), "artefacts": rows,
+            "slideshows": [s["title"] for s in site_slideshows(repo, scfg, ids).values()]}
+
+
+def site_build(repo: Repo, into: str | None = None) -> dict:
+    """Build the site into `into` (default _site/): emptied first if a site build made it, refused otherwise."""
+    global PREVIEW, _NOW
+    scfg = site_config(repo)
+    ids = site_pick(repo, scfg)
+    if not ids:
+        raise Fail("site.yaml chooses no artefacts")
+    shows = site_slideshows(repo, scfg, ids)
+    folder = Path(into or repo.root / "_site").expanduser().resolve()
+    if folder.exists() and any(folder.iterdir()):
+        if not (folder / SITE_MARK).is_file():
+            raise Fail(f"{folder} isn't empty and isn't a site build's folder: give a new or empty one")
+        shutil.rmtree(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / SITE_MARK).write_text("a site build (artefacts.py site build); emptied on each run\n")
+    PREVIEW = {"backend": "dir", "path": str(folder), "layout": "{id}", "base_url": ""}
+    warnings: list[str] = []
+    versions = Counter()
+    trees: dict[str, Path] = {}
+    tmp = Path(tempfile.mkdtemp(prefix="artefacts-site-"))
+    repo.readonly = True
+    try:
+        if scfg.get("history", "log") == "log":
+            # every logged version, oldest first across the site, each from a worktree at its commit
+            steps = sorted(((at, c, a) for a in ids for c, at in site_history(repo, a)))
+            for at, c, aid in steps:
+                if run("git", "-C", str(repo.root), "cat-file", "-e", f"{c}^{{commit}}", check=False).returncode:
+                    warnings.append(f"{aid}: commit {c} isn't in this clone (a shallow clone? fetch-depth: 0): skipped")
+                    continue
+                if c not in trees:
+                    wt = tmp / c
+                    run("git", "-C", str(repo.root), "worktree", "add", "--detach", "--quiet", str(wt), c)
+                    trees[c] = wt
+                old = Repo(trees[c])
+                old.readonly = True
+                try:
+                    if aid not in (old.config().get("artefacts") or {}):
+                        warnings.append(f"{aid}: not registered at {c}: skipped")
+                        continue
+                    _NOW = at
+                    r = publish(old, aid)
+                    if r.get("action") in ("published", "republished"):
+                        versions[aid] += 1
+                except Fail as e:
+                    warnings.append(f"{aid} at {c}: {str(e).splitlines()[0]}: skipped")
+                finally:
+                    _NOW = None
+        rows = []
+        arts = repo.config()["artefacts"]
+        for aid in ids:  # then the tree as it is now, dated when it was committed (not when the site was built)
+            loc = locate(repo, aid, arts[aid])
+            made = run("git", "-C", str(repo.root), "log", "-1", "--format=%ct", "--", loc, check=False).stdout.strip()
+            _NOW = (dt.datetime.fromtimestamp(int(made), dt.timezone.utc).isoformat().replace("+00:00", "Z")
+                    if made else None)
+            try:
+                r = publish(repo, aid)
+            except Fail as e:
+                warnings.append(f"{aid}: {str(e).splitlines()[0]}")
+                continue
+            if r.get("action") in ("published", "republished"):
+                versions[aid] += 1
+            rows.append({"id": aid, "versions": versions[aid], **({"warnings": r["warnings"]} if r.get("warnings") else {})})
+        _NOW = None
+    finally:
+        PREVIEW, _NOW, repo.readonly = None, None, False
+        for wt in trees.values():
+            run("git", "-C", str(repo.root), "worktree", "remove", "--force", str(wt), check=False)
+        run("git", "-C", str(repo.root), "worktree", "prune", check=False)
+        shutil.rmtree(tmp, ignore_errors=True)
+    for private in ("_owner", "_shares", "_push", "_prefs"):  # nothing a Worker would serve goes on a public host
+        p = folder / private
+        if p.is_dir():
+            shutil.rmtree(p)
+        elif p.exists():
+            p.unlink()
+    root = folder / "_" / "index.json"  # the root is the site: its name, not "Artefacts"
+    if scfg.get("title") and root.is_file():
+        top = json.loads(root.read_text(encoding="utf-8"))
+        top["title"] = scfg["title"]
+        root.write_text(json.dumps(top, ensure_ascii=False, indent=1), encoding="utf-8")
+    site = {"title": scfg.get("title") or "", "intro": scfg.get("intro") or "", "slideshows": shows}
+    app = folder / "_viewer" / "app.js"
+    app.write_text("window.SDLC_SITE = " + json.dumps(site, ensure_ascii=False) + ";\n"
+                   + (VIEWER_SRC / "app.js").read_text(encoding="utf-8"), encoding="utf-8")
+    (folder / ".nojekyll").write_text("")
+    (folder / "404.html").write_text(
+        '<!doctype html><meta charset="utf-8"><title>Not found</title><meta name="viewport" content="width=device-width">'
+        '<body style="font:16px system-ui;margin:3em">Nothing here. <a id="h" href="./">The site</a>'
+        '<script>var p=location.pathname.split("/").filter(Boolean);if(location.hostname.endsWith("github.io")&&p.length)'
+        'document.getElementById("h").href="/"+p[0]+"/";</script>')
+    return {"folder": str(folder), "count": len(rows), "versions": sum(r["versions"] for r in rows), "artefacts": rows,
+            "slideshows": [s["title"] for s in shows.values()], **({"warnings": warnings} if warnings else {})}
+
+
+def site_preview(repo: Repo, port: int | None) -> dict:
+    """Build into .dev/site/<project>/ and serve .dev/site/, so the site sits under /<project>/ as on GitHub Pages."""
+    import functools
+    port = port or 8792
+    srv = http_server(port, Path(tempfile.gettempdir()))
+    proj = repo.config().get("project") or "site"
+    base = repo.root / ".dev" / "site"
+    try:
+        out = site_build(repo, str(base / proj))
+    except BaseException:
+        srv.server_close()
+        raise
+    url = f"http://localhost:{port}/{proj}/"
+    print(f"site preview at {url}  (as GitHub Pages will serve it; Ctrl-C or kill to stop)", file=sys.stderr, flush=True)
+    srv.RequestHandlerClass = functools.partial(srv.RequestHandlerClass.func, directory=str(base))
+    serve_until_stopped(srv)
+    return {**out, "preview": url}
+
+
 def port_in_use(port: int) -> bool:
     """Whether something already answers on localhost:port, on IPv4 or IPv6 (a browser's "localhost" may be
     either, so a server on ::1 alone still takes the port from us)."""
@@ -5238,6 +5442,13 @@ def main(argv: list[str] | None = None) -> int:
                    help="every artefact on the target, every project (from the bucket; no repo needed)")
     s.add_argument("--dry-run", action="store_true", help="list what would be made")
     s.add_argument("--target", help="the target to fill (default: the repo's)")
+    s = sub.add_parser("site", help="the public site (GitHub Pages): list what's on it, build it, preview it",
+                       description="A static, read-only site of the artefacts artefacts/site.yaml chooses, with every "
+                       "version the publish log records: `list` says what goes on it, `build` makes it in --into (default "
+                       "_site/), `preview` builds and serves it under /<project>/ as GitHub Pages will.")
+    s.add_argument("action", choices=["list", "build", "preview"])
+    s.add_argument("--into", help="build: the folder (default _site/; emptied first if a site build made it)")
+    s.add_argument("--port", type=int, help="preview: the port (default 8792)")
     s = sub.add_parser("restore", help="bring a deleted artefact back into the registry (unpublished)")
     s.add_argument("ref", help="its id, or its address")
     s.add_argument("--target")
@@ -5349,6 +5560,12 @@ def dispatch(a):
     if a.cmd == "share":
         return share(repo, a.id, a.ttl, a.target, a.path, a.everything, a.versions, a.label, a.hide, a.snapshot, a.dry_run,
                      a.to, a.slides)
+    if a.cmd == "site":
+        if a.action == "list":
+            return site_list(repo)
+        if a.action == "build":
+            return site_build(repo, a.into)
+        return site_preview(repo, a.port)
     if a.cmd == "slides":
         return slide_shows(repo, a.action, a.ref, a.target)
     if a.cmd == "shares":

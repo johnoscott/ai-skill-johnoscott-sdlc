@@ -5,6 +5,10 @@
   const app = document.getElementById("app");
   const ROOT = app.dataset.root || "../"; // from this page up to the target's root
   const PATH = app.dataset.path || "";
+  // 028: a public site (`artefacts.py site build`, e.g. GitHub Pages): static files only, read-only. No sign-in, stars
+  // sync, owner panel, shares or push; its slide shows come with it, view-only. The build sets window.SDLC_SITE.
+  const SITE = (typeof window.SDLC_SITE === "object" && window.SDLC_SITE) || null;
+  const APP_NAME = (SITE && SITE.title) || "Artefacts";
   const el = (tag, attrs = {}, ...kids) => {
     const n = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
@@ -120,12 +124,12 @@
     }
     add('meta[name="mobile-web-app-capable"]', "meta", { name: "mobile-web-app-capable", content: "yes" });
     add('meta[name="apple-mobile-web-app-capable"]', "meta", { name: "apple-mobile-web-app-capable", content: "yes" });
-    add('meta[name="apple-mobile-web-app-title"]', "meta", { name: "apple-mobile-web-app-title", content: "Artefacts" });
+    add('meta[name="apple-mobile-web-app-title"]', "meta", { name: "apple-mobile-web-app-title", content: APP_NAME });
   })();
 
   function crumbs(path) {
     const parts = path ? path.split("/") : [];
-    const nav = el("nav", { class: "crumbs" }, el("a", { href: viewerOf("") }, "Artefacts"));
+    const nav = el("nav", { class: "crumbs" }, el("a", { href: viewerOf("") }, APP_NAME));
     parts.forEach((p, i) => {
       nav.append(el("span", { class: "sep" }, "/"));
       const sub = parts.slice(0, i + 1).join("/");
@@ -262,6 +266,7 @@
     }, 400);
   };
   async function pullStars() {
+    if (SITE) { setSynced(false); return; }
     try {
       const r = await fetch(PREFS_URL, { credentials: "same-origin", cache: "no-store", headers: { accept: "application/json" } });
       if (!r.ok || !(r.headers.get("content-type") || "").includes("json")) { setSynced(false); return; }
@@ -481,7 +486,7 @@
     };
     let rows = [], t = tree([]), flat = [], scope = t, scopeOk = [];  // scope: the folder chosen in the sidebar
     const current = (c) => c.deleted ? "deleted" : c.unpublished ? "unpublished" : el("code", {}, (c.current || "—").slice(0, 7));
-    document.title = `${node.title || "Artefacts"} · Artefacts`;
+    document.title = `${node.title || APP_NAME} · ${APP_NAME}`;
 
     // Sorting: every list heading sorts (click again to reverse); cards in a folder follow it too. Remembered.
     const SORT_KEY = "sdlc-artefacts-sort-v2";  // v2: the default became Created
@@ -1764,6 +1769,7 @@
       const groups = new Map();
       for (const r of recent.filter((r) => r !== hero).slice(0, 40)) { const b = bucketOf(changedAt(r)); if (!groups.has(b)) groups.set(b, []); groups.get(b).push(r); }
       return [
+        SITE && SITE.intro ? el("p", { class: "site-intro" }, SITE.intro) : null,
         hero ? heroShow(recent.filter((r) => !r.c.unpublished).slice(0, 10)) : null,
         el("div", { class: "tiles" },
           tile(rows.length, rows.length === 1 ? "artefact" : "artefacts", () => show("grid")),
@@ -2167,11 +2173,11 @@
     const recsOf = (s) => s.items.map((it) => { const r = slideRec(it.a, all); return r && it.v ? pinnedRec(r, it.v) : r; });
     const slTitle = (r, it) => (r ? r.c.title || r.name : it.a.split("/").pop());
     // a recipient (027) can't change the show: zoom, shape and Picture/Live are theirs alone, kept in this browser
-    const localOpts = (s) => (SHARED && slUi.local && slUi.local[s.id]) || {};
+    const localOpts = (s) => ((SHARED || SITE) && slUi.local && slUi.local[s.id]) || {};
     const aspectOf = (s) => localOpts(s).aspect || (s.opts && s.opts.aspect) || "16:9";
     const modeOf = (s) => localOpts(s).show || (s.opts && s.opts.show) || "live";
     const setOpts = (s, o) => {
-      if (SHARED) { slUi.local = { ...(slUi.local || {}), [s.id]: { ...localOpts(s), ...o } }; saveSlUi(); } else setShowOpts(s.id, o);
+      if (SHARED || SITE) { slUi.local = { ...(slUi.local || {}), [s.id]: { ...localOpts(s), ...o } }; saveSlUi(); } else setShowOpts(s.id, o);
     };
     const ASPECT_WH = { "16:9": [1280, 720], "4:3": [1280, 960] };
     // the parts, made once
@@ -2310,7 +2316,7 @@
       const s = getShow(curShow); if (!s) return;
       presentSlides(recsOf(s), i, s.title, (j) => { slideIdx = j; paintSlides(); });
     };
-    const slRO = !!SHARED;  // read-only: a slide show shared with them (027)
+    const slRO = !!SHARED || !!SITE;  // read-only: a slide show shared with them (027)
     document.body.classList.toggle("slides-ro", slRO);
     const tbtn = (iconName, label, onclick, opts = {}) => el("button", { type: "button", class: `tbtn${opts.on ? " on" : ""}${opts.cls ? " " + opts.cls : ""}`, title: label + (opts.keys ? `  ${opts.keys}` : ""),
       "aria-label": label, "aria-pressed": opts.on != null ? String(!!opts.on) : null, disabled: opts.disabled || null, onclick },
@@ -2380,7 +2386,7 @@
         el("button", { type: "button", class: "tbtn", title: "Every slide show", "aria-label": "Every slide show", onclick: () => { curShow = null; slAddr(null); paintSlides(); } }, ico("chevron-left", 18)),
         el("div", { class: "sl-name" }, title,
           el("div", { class: "muted small" }, `${s.items.length} slide${s.items.length === 1 ? "" : "s"} · `,
-            slRO ? el("span", {}, "shared with you · view only")
+            slRO ? el("span", {}, SITE ? "view only" : "shared with you · view only")
               : el("span", { title: collSynced ? "Kept on the site: on every device you sign in on" : "Kept in this browser only" }, collSynced ? "saved to the site" : "saved in this browser"))),
         el("span", { class: "grow" }),
         slRO ? null : tbtn("trash-2", "Delete this slide show", () => {
@@ -2541,7 +2547,7 @@
       ico("plus", 15)), slSec.querySelector("summary .n"));
     function paintSlideShows() {
       const shows = slideShows();
-      slSec.hidden = !!SHARED && !shows.length;
+      slSec.hidden = (!!SHARED || !!SITE) && !shows.length;
       slSec.querySelector(".secact").hidden = slRO;
       slSec.querySelector(".n").textContent = shows.length ? String(shows.length) : "";
       slList.replaceChildren(...(shows.length ? shows.map((s) => el("div", { class: `nrow srow${view === "slides" && curShow === s.id ? " sel" : ""}`, style: "--d:0" },
@@ -2552,7 +2558,7 @@
     const sbSlides = el("span", { class: "sb-slides" });
     const paintSlSync = () => {
       const n = slideShows().length;
-      sbSlides.hidden = !!SHARED || !n;
+      sbSlides.hidden = !!SHARED || !!SITE || !n;
       sbSlides.replaceChildren(ico("presentation", 12), ` ${n}`);
       sbSlides.title = `${n} slide show${n === 1 ? "" : "s"}: ${collSynced ? "kept on the site, on every device you sign in on" : "kept in this browser"}`;
     };
@@ -2697,7 +2703,7 @@
     function paintWhere() {
       const parts = node.path ? node.path.split("/") : [];
       // the pages up the address, then the folder chosen here; this page's own name clears the choice
-      const names = ["Artefacts", ...parts], bits = [];
+      const names = [APP_NAME, ...parts], bits = [];
       names.forEach((p, i) => {
         if (i) bits.push(el("span", { class: "sep" }, "/"));
         const mine = i === names.length - 1;
@@ -2711,10 +2717,10 @@
           ? el("strong", {}, label) : el("button", { type: "button", class: "wlink", onclick: () => pickDir(scopeOk.slice(0, i + 1)) }, label)));
       }
       where.replaceChildren(...bits);
-      const title = delOnly ? "All Deleted" : starOnly ? "All Starred" : scopeOk.length ? scopeOk[scopeOk.length - 1] : node.title || "Artefacts";
+      const title = delOnly ? "All Deleted" : starOnly ? "All Starred" : scopeOk.length ? scopeOk[scopeOk.length - 1] : node.title || APP_NAME;
       titleEl.textContent = title;
-      sbWhere.textContent = [...parts, ...scopeOk, ...(starOnly ? ["All Starred"] : []), ...(delOnly ? ["All Deleted"] : [])].join(" / ") || "Artefacts";
-      document.title = `${title} · Artefacts`;
+      sbWhere.textContent = [...parts, ...scopeOk, ...(starOnly ? ["All Starred"] : []), ...(delOnly ? ["All Deleted"] : [])].join(" / ") || APP_NAME;
+      document.title = `${title} · ${APP_NAME}`;
     }
     // ☰ in the tab bar shows and hides the side bar (no activity bar: Home is a tab, search is "/")
     function paintAct() { navButton.classList.toggle("on", navOpen()); navButton.setAttribute("aria-pressed", String(navOpen())); }
@@ -2892,7 +2898,7 @@
     // share's visitor, the switch is 023's page banners instead. Never both on one device.
     const PUSH_ID = "sdlc-artefacts-push-id", PUSH_SEEN = "sdlc-artefacts-push-seen";
     const pushCapable = () => "serviceWorker" in navigator && "PushManager" in window && typeof Notification !== "undefined"
-      && !SHARED && location.protocol !== "file:" && (!IOS || STANDALONE);
+      && !SHARED && !SITE && location.protocol !== "file:" && (!IOS || STANDALONE);
     let push = null, swReg = null;  // push: {key, devices, last_sent} from the Worker; false: not here
     const lsGet = (k) => { try { return localStorage.getItem(k) || ""; } catch { return ""; } };
     const lsSet = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* private mode */ } };
@@ -3123,7 +3129,7 @@
     if (all.length) document.body.append(nStack);
 
     if (!all.length) {
-      return el("main", {}, crumbs(node.path), el("h1", {}, node.title || "Artefacts"), el("p", {}, "Nothing published here yet."));
+      return el("main", {}, crumbs(node.path), el("h1", {}, node.title || APP_NAME), el("p", {}, "Nothing published here yet."));
     }
     document.body.classList.add("index");
     // the theme button lives in the status bar here
@@ -3151,7 +3157,7 @@
       // the title bar, across the top: ☰ (the side bar) and the name on the left, the search in the middle, the
       // views (Home, Cards, List, …) on the right
       el("header", { class: "titlebar" },
-        el("div", { class: "tb-left" }, navButton, el("a", { href: viewerOf(""), class: "brand" }, "Artefacts")),
+        el("div", { class: "tb-left" }, navButton, el("a", { href: viewerOf(""), class: "brand" }, APP_NAME)),
         el("div", { class: "searchbox" }, el("span", { class: "s-ic", "aria-hidden": "true" }, ico("search", 15)), search, optBtn, kbd(`${MOD}F`), drop),
         tabsBar, shareBtn, setBtn, bellBtn, setPop),
       el("aside", { class: "sidenav" }, starSec, slSec, folderSec, tagSection, delSec),
@@ -3199,7 +3205,7 @@
   // 027: what the share's _info says is handed to the slide shows (set below), and a check while presenting
   let shareInfoHook = null, shareCheck = () => null;
   let ownerP = null, ownerMe = null;
-  const isOwner = () => ownerP || (ownerP = (SHARED || location.protocol === "file:") ? Promise.resolve(false)
+  const isOwner = () => ownerP || (ownerP = (SHARED || SITE || location.protocol === "file:") ? Promise.resolve(false)
     : fetch(OWNER_API("me"), { cache: "no-store", credentials: "same-origin", headers: { accept: "application/json" } })
       .then((r) => r.ok && (r.headers.get("content-type") || "").includes("json") ? r.json() : null)
       .then((d) => (ownerMe = d && d.owner ? d : false)).catch(() => false));
@@ -3500,7 +3506,7 @@
   }
 
   function renderArtefact(a) {
-    document.title = `${a.title || a.id} · Artefacts`;
+    document.title = `${a.title || a.id} · ${APP_NAME}`;
     const versions = [...(a.versions || [])].reverse().sort((x, y) => (y.at || "").localeCompare(x.at || "")); // newest first; ties keep publish order
     const verUrl = (v, file = "") => at("_v", a.path, v.commit) + "/" + file;
     // A PDF artefact's index.html is a wrapper page (title, download link, the PDF embedded) for people
@@ -3828,13 +3834,14 @@
   // deleted show is kept as {id, deleted} so a merge can't bring it back. `kind` leaves room for groups (025.B1).
   const COLL_KEY = "sdlc-artefacts-collections-v1";
   const coll = (() => {
+    if (SITE) return Object.fromEntries(Object.entries(SITE.slideshows || {}).map(([id, r]) => [id, { ...r, id }]));  // 028
     if (SHARED) return {};  // 027: a recipient's slide shows come from the share (seedShared), never this browser's own
     try { const v = JSON.parse(localStorage.getItem(COLL_KEY) || "null"); if (v && typeof v === "object" && !Array.isArray(v)) return v; } catch { /* none */ }
     return {};
   })();
   const collWatch = new Set(), collDirty = new Set();
   let collSynced = false, collPushT = 0;
-  const saveColl = () => { if (SHARED) return; try { localStorage.setItem(COLL_KEY, JSON.stringify(coll)); } catch { /* private mode */ } };
+  const saveColl = () => { if (SHARED || SITE) return; try { localStorage.setItem(COLL_KEY, JSON.stringify(coll)); } catch { /* private mode */ } };
   const collStamp = (r) => (r ? Number(r.deleted || r.updated || 0) : -1);
   const collChanged = () => { saveColl(); collWatch.forEach((f) => f()); };
   function mergeColls(remote) {  // returns whether anything here changed
@@ -3877,7 +3884,7 @@
       if (collDirty.size) pushColls();
     } catch { setCollSynced(false); }
   }
-  if (!SHARED && location.protocol !== "file:") {
+  if (!SHARED && !SITE && location.protocol !== "file:") {
     setTimeout(pullColls, 0);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pullColls(); });
   }
