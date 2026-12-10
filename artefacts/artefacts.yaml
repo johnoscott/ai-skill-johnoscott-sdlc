@@ -597,3 +597,9 @@ artefacts:
     - test
     description: 'Test record: the Slides view''s filmstrip and rail now follow the
       view''s width, not the window''s, so they adapt when the side bar is open.'
+  demo-lantern-tour:
+    title: 'Lantern: a picture tour'
+    source: artefacts/demo-lantern-tour
+    kind: html
+    created: '2026-12-10T03:36:01Z'
+    template: slides
