@@ -2,6 +2,12 @@
 
 *Lantern is a made-up neighbourhood bike share, used to demonstrate the artefacts viewer.*
 
+## 1.1 · Spring fixes (24 March)
+
+- **Reserve a bike:** hold one for ten minutes while you walk to the dock.
+- **Rain warnings:** a note on the unlock screen when a shower is due within the hour.
+- Fixed: a ride ended at a full dock is now closed at the nearest free one, at no charge.
+
 ## 1.0 · Wave 1 (3 March)
 
 Twelve more stations in the old town, and passes.

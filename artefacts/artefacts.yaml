@@ -523,7 +523,7 @@ artefacts:
     - test
   demo-lantern-launch-plan:
     title: 'Lantern: launch plan'
-    source: artefacts/demo-lantern-launch-plan
+    source: artefacts/demo/lantern-launch-plan
     kind: html
     created: '2026-12-10T00:10:10Z'
     template: page
@@ -535,7 +535,7 @@ artefacts:
       share. Its chart grows in; the thumbnail shows it grown.'
   demo-lantern-app:
     title: 'Lantern: app mockups'
-    source: artefacts/demo-lantern-app
+    source: artefacts/demo/lantern-app
     kind: html
     created: '2026-12-10T00:10:10Z'
     template: mockup-hifi
@@ -547,7 +547,7 @@ artefacts:
       its operations dashboard, light and dark.'
   demo-lantern-wireframes:
     title: 'Lantern: onboarding wireframes'
-    source: artefacts/demo-lantern-wireframes
+    source: artefacts/demo/lantern-wireframes
     kind: html
     created: '2026-12-10T00:10:10Z'
     template: mockup-lofi
@@ -559,7 +559,7 @@ artefacts:
       to the first unlock.'
   demo-lantern-release-notes:
     title: 'Lantern: release notes'
-    source: artefacts/demo-lantern-release-notes
+    source: artefacts/demo/lantern-release-notes
     kind: md
     created: '2026-12-10T00:10:10Z'
     tags:
@@ -568,7 +568,7 @@ artefacts:
     description: 'A demo: Lantern''s release notes in Markdown, one version per release.'
   demo-lantern-ridership:
     title: 'Lantern: ridership in motion'
-    source: artefacts/demo-lantern-ridership
+    source: artefacts/demo/lantern-ridership
     kind: html
     created: '2026-12-10T00:10:11Z'
     template: page
