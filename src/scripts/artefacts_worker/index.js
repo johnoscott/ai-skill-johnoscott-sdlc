@@ -14,6 +14,8 @@
 //   here the token is checked against the share's record on every request, kept in a cookie for that share
 //   only, and only the share's visible set is served, from the bucket path without the prefix. Viewer pages
 //   link relatively, so they work under it. The owner's own links (/_auth) must have scope "" (everything).
+// * Slide-show shares (027): a share of one of the owner's slide shows (shares.js); _info carries the show (its
+//   visible slides in order) so the recipient's viewer opens it read-only, and a live share of a deleted show ends.
 // * Proof of access (025): opening a share link and each page or PDF viewed through it are logged per share in
 //   _shares/log/<id>.json (shares.js, logAccess), in the background; `artefacts.py shares log <id>` reads it.
 // * People shares (025): /_for/<path>, behind their own Access application (ACCESS_SHARE_AUD): each email sees the
@@ -29,7 +31,7 @@
 // Deployed by `artefacts.py setup index|access --yes`; remove with `wrangler delete --name <name>`.
 import { COOKIE, enc, verify, grants, accessOk, accessClaims, who } from "./auth.js";
 import { SHARE_COOKIE, verifyShare, loadRegistry, shareProblem, visibleSet, shareAccess, filtered, shareTokenFrom, owner, countsAsView,
-  logAccess, sharesFor, unionSet, unionAccess, unionFiltered } from "./shares.js";
+  logAccess, sharesFor, unionSet, unionAccess, unionFiltered, collectionOf } from "./shares.js";
 import { ownerRoute } from "./owner.js";
 import { pushRoute, runOutbox } from "./push.js";
 
@@ -135,16 +137,18 @@ async function shared(env, request, url, rest, ctx) {
       "referrer-policy": "no-referrer",
       "set-cookie": `${SHARE_COOKIE}=${t}; Path=/_share/${sid}/; Max-Age=${Math.max(0, Math.floor(tok.exp - Date.now() / 1000))}; HttpOnly; Secure; SameSite=Lax` } });
   }
+  const vis = await visibleSet(env, rec, reg.rev);
+  if (vis.gone) return fail("ended");  // a live share of a slide show that was deleted (027)
   if (inner === "_info") {
-    return json(200, { id: rec.id, label: rec.label || "", kind: rec.kind || "link", scope: rec.scope, allow: rec.allow || {}, expires: rec.expires || null });
+    return json(200, { id: rec.id, label: rec.label || "", kind: rec.kind || "link", scope: rec.scope, allow: rec.allow || {}, expires: rec.expires || null,
+      collection: collectionOf(vis) });
   }
   if (request.method !== "GET" && request.method !== "HEAD") return new Response("method not allowed\n", { status: 405, headers: { allow: "GET, HEAD" } });
-  const vis = await visibleSet(env, rec, reg.rev);
   const acc = shareAccess(vis, rec, inner);
   if (acc.how === "deny") return NOT_FOUND();
   if (acc.how === "allow") {
     const res = await serve(env, request, url, acc.key, true);
-    const a = owner(vis, acc.key);
+    const a = owner(vis, acc.key.startsWith("_v/") ? acc.key.slice(3) : acc.key);
     // an artefact's page in the viewer frames the artefact itself: only that counts, once
     if (res.status === 200 && request.method === "GET" && countsAsView(acc.key) && !(a && acc.key === `${a}/_/index.html`)) {
       later(logAccess(env, request, rec, "view", acc.key, a));
@@ -173,8 +177,12 @@ async function forPeople(env, request, url, inner, ctx) {
   const recs = sharesFor(reg, email);
   if (!recs.length) return text(403, NOT_SHARED(email), { "referrer-policy": "no-referrer" });
   if (inner === "_info") {
-    return json(200, { kind: "people", who: email, shares: recs.map((r) => ({ id: r.id, label: r.label || "", scope: r.scope,
-      expires: r.expires || null, allow: r.allow || {} })) });
+    const shares = [];
+    for (const r of recs) {
+      const v = r.scope && r.scope.type === "collection" ? await visibleSet(env, r, reg.rev || 0) : null;
+      shares.push({ id: r.id, label: r.label || "", scope: r.scope, expires: r.expires || null, allow: r.allow || {}, collection: v ? collectionOf(v) : null });
+    }
+    return json(200, { kind: "people", who: email, shares });
   }
   if (request.method !== "GET" && request.method !== "HEAD") return new Response("method not allowed\n", { status: 405, headers: { allow: "GET, HEAD" } });
   const vis = await unionSet(env, recs, reg.rev || 0);
@@ -183,7 +191,7 @@ async function forPeople(env, request, url, inner, ctx) {
   const later = (p) => { if (ctx && ctx.waitUntil) ctx.waitUntil(p.catch(() => null)); };
   if (acc.how === "allow") {
     const res = await serve(env, request, url, acc.key, true);
-    const a = owner(vis, acc.key);
+    const a = owner(vis, acc.key.startsWith("_v/") ? acc.key.slice(3) : acc.key);
     if (res.status === 200 && request.method === "GET" && countsAsView(acc.key) && !(a && acc.key === `${a}/_/index.html`)) {
       for (const r of a ? vis.byArt.get(a) || [] : recs) later(logAccess(env, request, r, "view", acc.key, a, email));
     }

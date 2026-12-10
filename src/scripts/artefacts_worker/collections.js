@@ -11,7 +11,8 @@
 export const COLL_KEY = "_owner/collections.json";
 export const COLL_LIMITS = { live: 200, items: 500, title: 200 };
 const KINDS = new Set(["slides"]);
-const ID = /^c_[A-Za-z0-9_-]{6,24}$/;
+export const COLL_ID = /^c_[A-Za-z0-9_-]{6,24}$/;
+const ID = COLL_ID;
 const COMMIT = /^[0-9a-f]{7,40}$/;
 const TOMB_DAYS = 90;
 const ASPECTS = new Set(["16:9", "4:3", "page"]);
@@ -45,6 +46,12 @@ export function mergeCollections(have, add, now = Date.now()) {
   for (const [id, r] of Object.entries(add || {})) if (stamp(r) > stamp(out[id])) out[id] = r;
   for (const [id, r] of Object.entries(out)) if (r.deleted && now - ms(r.deleted) > TOMB_DAYS * 86400e3) delete out[id];
   return out;
+}
+
+// a live slide show by id, or null (missing, a tombstone, another kind)
+export function getShow(doc, id) {
+  const r = doc && doc.collections && doc.collections[id];
+  return r && !r.deleted && r.kind === "slides" ? r : null;
 }
 
 export async function loadCollections(env) {

@@ -9,7 +9,7 @@
 // * Routes:
 //     GET    me                        → {owner: true, who}
 //     GET    shares                    → every share, newest first, with its status and how often it was opened
-//     POST   shares                    → make one: {scope, kind (link|people), people, label, ttl, versions, snapshot, hide,
+//     POST   shares                    → make one: {scope (artefact, path, or collection: {type, id}, 027), kind (link|people), people, label, ttl, versions, snapshot, hide,
 //                                         dry}; dry lists only. People shares need ACCESS_SHARE_AUD (`setup people`).
 //     GET    shares/<id>               → one, with what it shows
 //     PATCH  shares/<id>               → {label, hide: [...], unhide: [...], ttl (from now; "never" for people), versions,
@@ -20,11 +20,12 @@
 //     POST   shares/<id>/revoke        → ends it on the recipient's next request
 //     DELETE shares/<id>[?purge=1]     → forget a revoked one (and its access log)
 //     GET    shares/<id>/log[?limit=]  → its access log, newest first
-//     GET    collections               → the owner's slide shows (026, collections.js)
+//     GET    collections               → the owner's slide shows (026, collections.js); a share of one (027) is
+//                                         {type: collection, id}: live follows the show, a snapshot copies its slides
 //     PUT    collections               → merge records in: {collections: {id: record}}
 import { enc, b64u, accessClaims, grants } from "./auth.js";
-import { SHARES_KEY, visibleSet, logKey } from "./shares.js";
-import { collectionsRoute } from "./collections.js";
+import { SHARES_KEY, visibleSet, logKey, collectionOf } from "./shares.js";
+import { collectionsRoute, loadCollections, getShow, COLL_ID } from "./collections.js";
 
 const TTL_MAX = 90 * 86400;
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json",
@@ -62,17 +63,31 @@ async function mintV2(env, sid, gen, exp) {
   const key = await crypto.subtle.importKey("raw", enc.encode(env.SIGNING_KEY), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return b64u(enc.encode(payload)) + "." + b64u(await crypto.subtle.sign("HMAC", key, enc.encode(payload)));
 }
-const shareRoot = (rec) => (rec.scope.type === "artefact" ? rec.scope.address + "/" : (rec.scope.node ? rec.scope.node + "/_/" : "_/"));
+const shareRoot = (rec) => (rec.scope.type === "artefact" ? rec.scope.address + "/" : rec.scope.type === "collection" ? "_/"
+  : (rec.scope.node ? rec.scope.node + "/_/" : "_/"));
+// a slide show's link opens the Slides view on it (027)
+const viewOf = (rec) => (rec.scope.type === "collection" ? { view: "slides", show: rec.scope.id } : {});
 async function linkOf(env, origin, rec) {
-  if (rec.kind === "people") return `${origin}/_for/${shareRoot(rec)}`;  // no token: Access asks who they are
-  const t = await mintV2(env, rec.id, Number(rec.gen || 1), Math.floor(Date.now() / 1000) + TTL_MAX);
-  return `${origin}/_share/${rec.id}/${shareRoot(rec)}?t=${encodeURIComponent(t)}`;
+  const q = new URLSearchParams(viewOf(rec));
+  if (rec.kind === "people") return `${origin}/_for/${shareRoot(rec)}${String(q) ? "?" + q : ""}`;  // no token: Access asks who they are
+  q.set("t", await mintV2(env, rec.id, Number(rec.gen || 1), Math.floor(Date.now() / 1000) + TTL_MAX));
+  return `${origin}/_share/${rec.id}/${shareRoot(rec)}?${q}`;
 }
 
 const statusOf = (rec) => (rec.revoked ? "revoked" : rec.expires && Date.parse(rec.expires) <= Date.now() ? "expired" : "active");
-function whatOf(rec) {
+// the owner's slide shows, read once per request (027); null when no share needs them
+async function showsFor(env, recs) {
+  return recs.some((r) => r.scope && r.scope.type === "collection" && !r.collection) ? (await loadCollections(env)).doc : null;
+}
+// a slide-show share's show: its snapshot copy, or the live show (null when deleted)
+const showOf = (rec, colls) => rec.collection || getShow(colls, rec.scope.id);
+function whatOf(rec, colls) {
   const sc = rec.scope || {};
   if (sc.type === "artefact") return sc.address;
+  if (sc.type === "collection") {
+    const show = showOf(rec, colls);
+    return `slides “${(show && show.title) || rec.label || sc.id}”` + (rec.collection ? " · snapshot" : show ? "" : " · show deleted");
+  }
   return (sc.node || "(everything)") + (sc.location ? ` · folder ${sc.location}` : "") + (Array.isArray(sc.only) ? " · snapshot" : "");
 }
 async function readLog(env, sid) {
@@ -80,16 +95,25 @@ async function readLog(env, sid) {
   if (!o) return { count: 0, first: null, last: null, events: [] };
   try { const j = JSON.parse(await o.text()); return j && Array.isArray(j.events) ? j : { count: 0, events: [] }; } catch { return { count: 0, events: [] }; }
 }
-async function shown(env, rec, withLog = true) {
+async function shown(env, rec, withLog = true, colls) {
   const log = withLog ? await readLog(env, rec.id) : null;
-  return { share: rec.id, label: rec.label || "", kind: rec.kind || "link", what: whatOf(rec), scope: rec.scope, hide: rec.hide || [],
+  if (colls === undefined) colls = await showsFor(env, [rec]);
+  const gone = rec.scope.type === "collection" && !showOf(rec, colls);
+  return { share: rec.id, label: rec.label || "", kind: rec.kind || "link", what: whatOf(rec, colls), scope: rec.scope, hide: rec.hide || [],
+    ...(gone ? { gone: true } : {}),
     people: rec.people || [], hidden: (rec.hide || []).length, versions: !!(rec.allow && rec.allow.versions), expires: rec.expires || null, status: statusOf(rec),
     created: rec.created || null, by: rec.by || "", gen: Number(rec.gen || 1),
     ...(log ? { opened: Number(log.count || 0), last_opened: log.last || null } : {}) };
 }
-const itemsOf = (vis) => [...vis.arts].map(([address, c]) => ({ address, title: c.title || address.split("/").pop(), location: c.location || "",
-  type: c.type || "", updated: c.updated || "", thumb: c.thumb || "",
-  ...(c.thumbs ? { thumbs: c.thumbs } : {}), ...(c.thumbs_dark ? { thumbs_dark: c.thumbs_dark } : {}) })).sort((a, b) => a.address.localeCompare(b.address));
+// what a share shows: by address, or a slide show's slides in its order, with their pins (027)
+function itemsOf(vis) {
+  const pin = new Map((vis.items || []).filter((it) => it.v).map((it) => [it.a, it.v]));
+  const rows = [...vis.arts].map(([address, c]) => ({ address, title: c.title || address.split("/").pop(), location: c.location || "",
+    type: c.type || "", updated: c.updated || "", thumb: c.thumb || "",
+    ...(c.thumbs ? { thumbs: c.thumbs } : {}), ...(c.thumbs_dark ? { thumbs_dark: c.thumbs_dark } : {}),
+    ...(pin.has(address) ? { v: pin.get(address) } : {}) }));
+  return vis.order ? rows : rows.sort((a, b) => a.address.localeCompare(b.address));
+}
 
 const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 const cleanPeople = (p) => [...new Set((Array.isArray(p) ? p : []).map((e) => String(e).trim().toLowerCase()).filter((e) => EMAIL.test(e) && e.length < 200))];
@@ -142,8 +166,9 @@ export async function ownerRoute(env, request, url, rest, ctx) {
 
   if (parts.length === 1) {
     if (m === "GET") {
-      const rows = await Promise.all(Object.values(reg.shares).sort((a, b) => String(b.created || "").localeCompare(String(a.created || "")))
-        .map((r) => shown(env, r)));
+      const all = Object.values(reg.shares), colls = await showsFor(env, all);
+      const rows = await Promise.all(all.sort((a, b) => String(b.created || "").localeCompare(String(a.created || "")))
+        .map((r) => shown(env, r, true, colls)));
       return json(200, { shares: rows, count: rows.length, rev: reg.rev || 0 });
     }
     if (m !== "POST") return json(405, { error: "GET or POST" });
@@ -152,19 +177,25 @@ export async function ownerRoute(env, request, url, rest, ctx) {
     if (sc.type === "artefact" && cleanPath(sc.address) && sc.address.split("/").length >= 2) scope = { type: "artefact", address: sc.address };
     else if (sc.type === "path" && cleanPath(sc.node || "") && (sc.location == null || cleanPath(sc.location))) {
       scope = { type: "path", node: sc.node || "", location: sc.location || null, live: !body.snapshot };
-    } else return json(400, { error: "scope: {type: artefact, address} or {type: path, node, location}" });
+    } else if (sc.type === "collection" && COLL_ID.test(String(sc.id || ""))) {
+      scope = { type: "collection", id: sc.id, live: !body.snapshot };
+    } else return json(400, { error: "scope: {type: artefact, address}, {type: path, node, location} or {type: collection, id}" });
+    const show = scope.type === "collection" ? getShow((await loadCollections(env)).doc, scope.id) : null;
+    if (scope.type === "collection" && !show) return json(400, { error: "no such slide show on the site (is it saved to the site?)" });
     const isPeople = body.kind === "people";
     const people = isPeople ? cleanPeople(body.people) : [];
     if (isPeople && !env.ACCESS_SHARE_AUD) return json(400, { error: "people shares aren't set up on this site yet (`setup people`)" });
     if (isPeople && !people.length) return json(400, { error: "people: at least one email address" });
     const end = endOf(body.ttl || (isPeople ? "30d" : "7d"), isPeople);
     if (end.error) return json(400, { error: end.error });
-    const rec = { id: newId(), label: String(body.label || "").slice(0, 200) || (scope.address || scope.location || scope.node || "everything"),
+    const rec = { id: newId(), label: String(body.label || "").slice(0, 200) || (show ? show.title : "") || (scope.address || scope.location || scope.node || "everything"),
       kind: isPeople ? "people" : "link", scope, hide: scope.type === "path" ? cleanHide(body.hide) : [], allow: { versions: !!body.versions },
       people, gen: 1, created: iso(), by, expires: end.expires, revoked: null };
     const vis = await visibleSet(env, rec, `new-${Date.now()}`);
-    if (!vis.arts.size) return json(400, { error: "nothing to share: no published artefact matches" });
+    if (!vis.arts.size) return json(400, { error: scope.type === "collection" ? "nothing to share: none of its slides is published" : "nothing to share: no published artefact matches" });
     if (body.snapshot && scope.type === "path") rec.scope.only = [...vis.arts.keys()].sort();
+    // a slide show's snapshot: the slides it shows now, in order, with their pins (never the unpublished ones)
+    if (body.snapshot && scope.type === "collection") rec.collection = { title: show.title, opts: show.opts || {}, items: collectionOf(vis).items };
     const out = { ...(await shown(env, rec, false)), items: itemsOf(vis), count: vis.arts.size };
     if (body.dry) return json(200, { ...out, action: "would-share" });
     reg.shares[rec.id] = rec;
