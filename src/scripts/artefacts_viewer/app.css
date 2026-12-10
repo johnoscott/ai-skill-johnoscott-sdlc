@@ -1153,6 +1153,7 @@ body { --feed-pub: #2e9d57; --feed-chg: #b08800; --feed-gone: #c74e39; --feed-ba
 .shlog td:first-child { white-space: nowrap; color: var(--muted); }
 .shf { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; gap: 8px; margin-bottom: 10px; font-size: 13px; }
 .shf > span { color: var(--muted); }
+.shf[hidden] { display: none; }
 .shck { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: 0 0 8px 60px; }
 .shck[hidden] { display: none; }
 .shout { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
@@ -1251,6 +1252,17 @@ body.v-slides.sl-editing .crumbbar .vsize { display: flex; }
 .sl-playbox button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; font-weight: 600; }
 .sl-playbox button:hover, .sl-playbox button:focus-visible { background: var(--hover); }
 .sl-playbox .sl-play-more { border-left: 1px solid var(--fg); padding: 6px 8px; }
+/* 027: Share, right of Slideshow (Google's place for it); a recipient's name, and a pinned slide's badge */
+.sl-share { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px;
+  font-weight: 600; background: var(--accent-soft); color: var(--fg); }
+.sl-share:hover, .sl-share:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+.sl-title.ro { margin: 0; padding: 1px 0; margin-left: 0; border: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sl-title.ro:hover { border-color: transparent; }
+.fthumb { position: relative; }
+.fpin { position: absolute; right: 4px; top: 4px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--accent); color: #fff; box-shadow: 0 0 0 2px var(--bg); }
+.sl-wait { padding: 40px 0; text-align: center; }
+.shchip.gone { background: var(--del); color: var(--fg); }
 /* the toolbar: a rounded bar, as Google's */
 .sl-tools { display: flex; align-items: center; gap: 4px; margin: 6px 14px; padding: 3px 6px; background: var(--side); border-radius: 999px; flex-wrap: wrap; }
 .sl-tools.folded > :not(.tfold) { display: none; }
@@ -1385,4 +1397,6 @@ body.presenting { overflow: hidden; }
   .sl-tools .tseg:first-of-type, .sl-tools .tsep { display: none; }
   .sl-title { min-width: 0; max-width: 46vw; }
   .sl-playbox .sl-play span { display: none; }
+  .sl-share span { display: none; }
+  .sl-share { padding: 7px 9px; }
 }
