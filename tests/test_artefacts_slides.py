@@ -1,6 +1,7 @@
 """026: slide shows, kept once per site in _owner/collections.json and reached only through /_owner/collections."""
 
 import json
+import pytest
 import time
 
 from test_artefacts import art, env  # noqa: F401  (env is a fixture)
@@ -287,3 +288,58 @@ def test_a_people_share_of_a_slide_show(env, tmp_path):  # noqa: F811
     c = json.loads(info["body"])["shares"][0]["collection"]
     assert c["title"] == "Q3 review" and c["items"] == [{"a": P + "architecture"}, {"a": P + "rollout", "v": v1}]
     assert bob["status"] == 403 and old["status"] == 200 and idea["status"] == 404
+
+
+@needs_node
+def test_the_cli_lists_and_shows_slide_shows(env, tmp_path, capsys):  # noqa: F811
+    worker_target(tmp_path)
+    r, bucket = published(env)
+    assert art.slide_shows(r)["count"] == 0 and "browser" in art.slide_shows(r)["note"]
+    cur, v1 = versions_of(bucket)
+    art.unpublish(r, "idea")
+    put_show(bucket, [{"a": P + "rollout", "v": v1}, {"a": P + "idea"}, {"a": P + "nowhere"}], updated=1000)
+    put_show(bucket, [{"a": P + "architecture"}], title="Later one", cid="c_later1234", updated=2000)
+    lst = art.slide_shows(r)
+    assert [x["id"] for x in lst["slide_shows"]] == ["c_later1234", CID]
+    assert lst["slide_shows"][1]["slides"] == 3 and lst["slide_shows"][1]["pinned"] == 1
+    one = art.slide_shows(r, "show", "Q3 review")
+    assert [(x["n"], x["state"], x["pinned"]) for x in one["slides"]] == [(1, "published", True), (2, "unpublished", False),
+                                                                          (3, "missing", False)]
+    assert one["slides"][0]["version"] == v1 and one["slides"][0]["title"] == "Q3 rollout plan" and one["shares"] == []
+    with pytest.raises(art.Fail, match="no slide show"):
+        art.slide_shows(r, "show", "c_nosuchone")
+    for argv in (["--json", "-C", str(r.root), "slides", "show", CID], ["-C", str(r.root), "slides", "show", CID, "--json"]):
+        assert art.main(argv) == 0
+        assert json.loads(capsys.readouterr().out)["id"] == CID
+
+
+@needs_node
+def test_the_cli_shares_a_slide_show_and_both_ends_agree(env, tmp_path):  # noqa: F811
+    worker_target(tmp_path)
+    r, bucket = published(env)
+    cur, v1 = versions_of(bucket)
+    art.unpublish(r, "idea")
+    put_show(bucket, [{"a": P + "architecture"}, {"a": P + "idea"}, {"a": P + "rollout", "v": v1}])
+    dry = art.share(r, slides=CID, dry_run=True)
+    assert dry["action"] == "would-share" and not (bucket / art.SHARES_KEY).exists()
+    assert dry["visible"] == [P + "architecture", P + "rollout"] and dry["pinned"] == {P + "rollout": v1}
+    out = art.share(r, slides="Q3 review")
+    assert out["what"] == "slides “Q3 review”" and f"/_/?view=slides&show={CID}&t=" in out["url"]
+    where, ck = opened(bucket, out["url"])
+    info = json.loads(fetch(bucket, [{"path": f"/_share/{out['share']}/_info", "cookie": ck}])[0]["body"])
+    assert [i["a"] for i in info["collection"]["items"]] == art.shares(r, "show", out["share"])["visible"]
+    st, panel = call(bucket, "POST", "shares", {"scope": {"type": "collection", "id": CID}, "ttl": "1d", "snapshot": True})
+    rows = {x["share"]: x["what"] for x in art.shares(r)["shares"]}
+    assert rows == {out["share"]: "slides “Q3 review”", panel["share"]: "slides “Q3 review” · snapshot"}
+    assert f"show={CID}" in art.shares(r, "link", panel["share"])["url"]
+    assert [x["share"] for x in art.slide_shows(r, "show", CID)["shares"]] and \
+        {x["live"] for x in art.slide_shows(r, "show", CID)["shares"]} == {True, False}
+    snap = art.share(r, slides=CID, snapshot=True)
+    rec = json.loads((bucket / art.SHARES_KEY).read_text())["shares"][snap["share"]]
+    assert rec["collection"]["items"] == [{"a": P + "architecture"}, {"a": P + "rollout", "v": v1}]
+    call(bucket, "PUT", "collections", {"collections": {CID: {"deleted": T0 + 9000}}})
+    rows = {x["share"]: x for x in art.shares(r)["shares"]}
+    assert rows[out["share"]]["gone"] is True and rows[out["share"]]["what"].endswith("· show deleted")
+    assert "gone" not in rows[snap["share"]]
+    with pytest.raises(art.Fail, match="share one thing"):
+        art.share(r, "rollout", slides=CID)
