@@ -100,3 +100,16 @@ def test_site_slideshows_name_only_what_is_on_the_site(env):  # noqa: F811
     site_yaml(r, "include: [guide]\nslideshows:\n  - {id: bad, items: [guide]}\n")
     with pytest.raises(art.Fail, match="slide show id"):
         art.site_list(r)
+
+
+def test_title_sets_the_name_and_the_next_publish_shows_it(env):  # noqa: F811
+    r, bucket = env
+    make(r)
+    assert art.retitle(r, "guide")["title"] == "Guide"
+    art.retitle(r, "guide", "  The   Guide ")
+    commit(r.root, "retitle")
+    art.publish(r, "guide")
+    meta = json.loads((bucket / "acme/widget-app/guide/_/index.json").read_text())
+    assert meta["title"] == "The Guide"
+    with pytest.raises(art.Fail, match="empty"):
+        art.retitle(r, "guide", "  ")

@@ -1272,7 +1272,8 @@ def describe(repo: Repo, aid: str, text: str | None = None, clear: bool = False)
 
 
 def retitle(repo: Repo, aid: str, text: str | None = None) -> dict:
-    """Show or set an artefact's title (its name in the viewer); the next publish shows it, with no new version."""
+    """Show or set an artefact's title (its name in the viewer). The next publish shows it: a new version where the
+    title is in the page the publisher makes (Markdown, a PDF's page), else only the record changes."""
     cfg = repo.config()
     if aid not in cfg["artefacts"]:
         repo.artefact(aid)  # the "no artefact" error
@@ -5395,7 +5396,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("tags", nargs="+")
     s.add_argument("--remove", action="store_true")
     sub.add_parser("tags", help="every tag in use, with its artefacts")
-    s = sub.add_parser("title", help="show or set an artefact's title (its name in the viewer; no new version)")
+    s = sub.add_parser("title", help="show or set an artefact's title (its name in the viewer; shown at the next publish)")
     s.add_argument("id")
     s.add_argument("text", nargs="?")
     s = sub.add_parser("describe", help="show, set or clear an artefact's description (shown with it in the viewer)")
