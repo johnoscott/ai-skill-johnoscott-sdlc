@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern: ridership in motion</title>
+<link rel="stylesheet" href="house.css">
+<script src="house.js"></script>
+<style>
+  .eyebrow { color: var(--muted); font-size: .85rem; letter-spacing: .06em; text-transform: uppercase; margin: 0 0 .6em; }
+  main { max-width: 980px; margin: 0 auto; padding: 48px 24px 80px; }
+  .lede { font-size: 1.15rem; color: var(--muted); max-width: 60ch; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 28px 0; }
+  .kpis .card b { display: block; font-size: 2rem; font-variant-numeric: tabular-nums; }
+  .kpis .card small { color: var(--muted); }
+  svg.line { width: 100%; height: auto; display: block; }
+  svg.line line { stroke: var(--line); } svg.line text { fill: var(--muted); font: 12px var(--font); }
+  svg.line .area { fill: color-mix(in srgb, var(--accent) 16%, transparent); animation: fade 1.2s .9s both; }
+  svg.line .path { fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-linejoin: round; stroke-linecap: round;
+                   stroke-dasharray: 1400; stroke-dashoffset: 1400; animation: draw 2.2s cubic-bezier(.3,.7,.2,1) .2s forwards; }
+  svg.line circle { fill: var(--surface); stroke: var(--accent); stroke-width: 2.5; animation: pop .4s calc(var(--i) * 150ms + .3s) both; }
+  svg.line circle:last-of-type { fill: var(--accent); r: 6; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes pop { from { opacity: 0; transform: scale(.2); } }
+  svg.line circle { transform-box: fill-box; transform-origin: center; }
+  .heat { display: grid; grid-template-columns: 44px 1fr; gap: 6px 10px; align-items: center; margin-top: 12px; }
+  .heat .rows { display: grid; gap: 4px; font-size: .8rem; color: var(--muted); } .heat .rows b { font-weight: 500; height: 22px; line-height: 22px; }
+  .heat .cells { display: grid; grid-template-columns: repeat(18, 1fr); gap: 4px; }
+  .heat .cells i { height: 22px; border-radius: 5px; background: color-mix(in srgb, var(--accent) calc(var(--v) * 100%), var(--sunk));
+                   animation: fade .5s var(--d) both; }
+  .heat .hours { grid-column: 2; display: grid; grid-template-columns: repeat(18, 1fr); gap: 4px; font-size: .75rem; color: var(--muted); }
+  [data-thumbnail] svg.line .path { animation: none; stroke-dashoffset: 0; }
+  [data-thumbnail] svg.line .area, [data-thumbnail] svg.line circle, [data-thumbnail] .heat .cells i { animation: none; }
+  @media (prefers-reduced-motion: reduce) {
+    svg.line .path { animation: none; stroke-dashoffset: 0; }
+    svg.line .area, svg.line circle, .heat .cells i { animation: none; }
+  }
+  footer { margin-top: 56px; color: var(--muted); font-size: .85rem; }
+  @media (max-width: 640px) { .kpis { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">Lantern · a demo product · weeks 1–12</p>
+  <h1>Ridership, week by week</h1>
+  <p class="lede">Rides more than tripled over the first twelve weeks. The weekday peaks are commuters;
+    the weekend's single hump is everyone else.</p>
+
+  <div class="kpis">
+    <div class="card"><small>Rides in week 12</small><b>1,284</b><small>▲ 238% on week 1</small></div>
+    <div class="card"><small>Riders who came back</small><b>64%</b><small>within a week of their first ride</small></div>
+    <div class="card"><small>Average ride</small><b>17 min</b><small>2.9 km</small></div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0">Rides a week</h3>
+    <svg class="line" viewBox="0 0 880 300" role="img" aria-label="Weekly rides rising from 380 in week 1 to 1,284 in week 12">
+      <line x1="40" x2="840" y1="260.0" y2="260.0"/><text x="32" y="264.0" text-anchor="end">0</text><line x1="40" x2="840" y1="197.1" y2="197.1"/><text x="32" y="201.1" text-anchor="end">400</text><line x1="40" x2="840" y1="134.3" y2="134.3"/><text x="32" y="138.3" text-anchor="end">800</text><line x1="40" x2="840" y1="71.4" y2="71.4"/><text x="32" y="75.4" text-anchor="end">1,200</text><text x="40.0" y="280" text-anchor="middle">W1</text><text x="185.5" y="280" text-anchor="middle">W3</text><text x="330.9" y="280" text-anchor="middle">W5</text><text x="476.4" y="280" text-anchor="middle">W7</text><text x="621.8" y="280" text-anchor="middle">W9</text><text x="840.0" y="280" text-anchor="middle">W12</text>
+      <path class="area" d="M40.0 200.3 L112.7 194.0 L185.5 196.4 L258.2 172.0 L330.9 159.4 L403.6 139.0 L476.4 112.3 L549.1 106.0 L621.8 96.6 L694.5 73.0 L767.3 65.9 L840.0 58.2 L840.0 260 L40.0 260 Z"/>
+      <path class="path" d="M40.0 200.3 L112.7 194.0 L185.5 196.4 L258.2 172.0 L330.9 159.4 L403.6 139.0 L476.4 112.3 L549.1 106.0 L621.8 96.6 L694.5 73.0 L767.3 65.9 L840.0 58.2"/>
+      <circle cx="40.0" cy="200.3" r="4" style="--i:0"/><circle cx="112.7" cy="194.0" r="4" style="--i:1"/><circle cx="185.5" cy="196.4" r="4" style="--i:2"/><circle cx="258.2" cy="172.0" r="4" style="--i:3"/><circle cx="330.9" cy="159.4" r="4" style="--i:4"/><circle cx="403.6" cy="139.0" r="4" style="--i:5"/><circle cx="476.4" cy="112.3" r="4" style="--i:6"/><circle cx="549.1" cy="106.0" r="4" style="--i:7"/><circle cx="621.8" cy="96.6" r="4" style="--i:8"/><circle cx="694.5" cy="73.0" r="4" style="--i:9"/><circle cx="767.3" cy="65.9" r="4" style="--i:10"/><circle cx="840.0" cy="58.2" r="4" style="--i:11"/>
+    </svg>
+  </div>
+
+  <h2>When people ride</h2>
+  <p class="muted">Rides by hour of the day, averaged over weeks 9–12. Darker is busier.</p>
+  <div class="heat">
+    <div class="rows"><b>Mon</b><b>Tue</b><b>Wed</b><b>Thu</b><b>Fri</b><b>Sat</b><b>Sun</b></div>
+    <div class="cells"><i style="--v:0.07;--d:0ms" title="Mon 6:00"></i><i style="--v:0.51;--d:12ms" title="Mon 7:00"></i><i style="--v:1.00;--d:24ms" title="Mon 8:00"></i><i style="--v:0.50;--d:36ms" title="Mon 9:00"></i><i style="--v:0.10;--d:48ms" title="Mon 10:00"></i><i style="--v:0.04;--d:60ms" title="Mon 11:00"></i><i style="--v:0.04;--d:72ms" title="Mon 12:00"></i><i style="--v:0.04;--d:84ms" title="Mon 13:00"></i><i style="--v:0.04;--d:96ms" title="Mon 14:00"></i><i style="--v:0.07;--d:108ms" title="Mon 15:00"></i><i style="--v:0.32;--d:120ms" title="Mon 16:00"></i><i style="--v:0.77;--d:132ms" title="Mon 17:00"></i><i style="--v:0.81;--d:144ms" title="Mon 18:00"></i><i style="--v:0.41;--d:156ms" title="Mon 19:00"></i><i style="--v:0.04;--d:168ms" title="Mon 20:00"></i><i style="--v:0.04;--d:180ms" title="Mon 21:00"></i><i style="--v:0.04;--d:192ms" title="Mon 22:00"></i><i style="--v:0.05;--d:204ms" title="Mon 23:00"></i><i style="--v:0.10;--d:216ms" title="Tue 6:00"></i><i style="--v:0.54;--d:228ms" title="Tue 7:00"></i><i style="--v:1.00;--d:240ms" title="Tue 8:00"></i><i style="--v:0.50;--d:252ms" title="Tue 9:00"></i><i style="--v:0.14;--d:264ms" title="Tue 10:00"></i><i style="--v:0.04;--d:276ms" title="Tue 11:00"></i><i style="--v:0.04;--d:288ms" title="Tue 12:00"></i><i style="--v:0.04;--d:300ms" title="Tue 13:00"></i><i style="--v:0.04;--d:312ms" title="Tue 14:00"></i><i style="--v:0.12;--d:324ms" title="Tue 15:00"></i><i style="--v:0.34;--d:336ms" title="Tue 16:00"></i><i style="--v:0.83;--d:348ms" title="Tue 17:00"></i><i style="--v:0.83;--d:360ms" title="Tue 18:00"></i><i style="--v:0.36;--d:372ms" title="Tue 19:00"></i><i style="--v:0.08;--d:384ms" title="Tue 20:00"></i><i style="--v:0.04;--d:396ms" title="Tue 21:00"></i><i style="--v:0.04;--d:408ms" title="Tue 22:00"></i><i style="--v:0.04;--d:420ms" title="Tue 23:00"></i><i style="--v:0.12;--d:432ms" title="Wed 6:00"></i><i style="--v:0.54;--d:444ms" title="Wed 7:00"></i><i style="--v:0.98;--d:456ms" title="Wed 8:00"></i><i style="--v:0.56;--d:468ms" title="Wed 9:00"></i><i style="--v:0.09;--d:480ms" title="Wed 10:00"></i><i style="--v:0.04;--d:492ms" title="Wed 11:00"></i><i style="--v:0.04;--d:504ms" title="Wed 12:00"></i><i style="--v:0.04;--d:516ms" title="Wed 13:00"></i><i style="--v:0.04;--d:528ms" title="Wed 14:00"></i><i style="--v:0.09;--d:540ms" title="Wed 15:00"></i><i style="--v:0.38;--d:552ms" title="Wed 16:00"></i><i style="--v:0.86;--d:564ms" title="Wed 17:00"></i><i style="--v:0.84;--d:576ms" title="Wed 18:00"></i><i style="--v:0.35;--d:588ms" title="Wed 19:00"></i><i style="--v:0.14;--d:600ms" title="Wed 20:00"></i><i style="--v:0.04;--d:612ms" title="Wed 21:00"></i><i style="--v:0.04;--d:624ms" title="Wed 22:00"></i><i style="--v:0.04;--d:636ms" title="Wed 23:00"></i><i style="--v:0.05;--d:648ms" title="Thu 6:00"></i><i style="--v:0.55;--d:660ms" title="Thu 7:00"></i><i style="--v:0.94;--d:672ms" title="Thu 8:00"></i><i style="--v:0.57;--d:684ms" title="Thu 9:00"></i><i style="--v:0.13;--d:696ms" title="Thu 10:00"></i><i style="--v:0.04;--d:708ms" title="Thu 11:00"></i><i style="--v:0.05;--d:720ms" title="Thu 12:00"></i><i style="--v:0.04;--d:732ms" title="Thu 13:00"></i><i style="--v:0.04;--d:744ms" title="Thu 14:00"></i><i style="--v:0.09;--d:756ms" title="Thu 15:00"></i><i style="--v:0.38;--d:768ms" title="Thu 16:00"></i><i style="--v:0.81;--d:780ms" title="Thu 17:00"></i><i style="--v:0.86;--d:792ms" title="Thu 18:00"></i><i style="--v:0.43;--d:804ms" title="Thu 19:00"></i><i style="--v:0.08;--d:816ms" title="Thu 20:00"></i><i style="--v:0.04;--d:828ms" title="Thu 21:00"></i><i style="--v:0.04;--d:840ms" title="Thu 22:00"></i><i style="--v:0.04;--d:852ms" title="Thu 23:00"></i><i style="--v:0.11;--d:864ms" title="Fri 6:00"></i><i style="--v:0.61;--d:876ms" title="Fri 7:00"></i><i style="--v:1.00;--d:888ms" title="Fri 8:00"></i><i style="--v:0.53;--d:900ms" title="Fri 9:00"></i><i style="--v:0.08;--d:912ms" title="Fri 10:00"></i><i style="--v:0.04;--d:924ms" title="Fri 11:00"></i><i style="--v:0.04;--d:936ms" title="Fri 12:00"></i><i style="--v:0.04;--d:948ms" title="Fri 13:00"></i><i style="--v:0.04;--d:960ms" title="Fri 14:00"></i><i style="--v:0.04;--d:972ms" title="Fri 15:00"></i><i style="--v:0.32;--d:984ms" title="Fri 16:00"></i><i style="--v:0.85;--d:996ms" title="Fri 17:00"></i><i style="--v:0.77;--d:1008ms" title="Fri 18:00"></i><i style="--v:0.34;--d:1020ms" title="Fri 19:00"></i><i style="--v:0.07;--d:1032ms" title="Fri 20:00"></i><i style="--v:0.05;--d:1044ms" title="Fri 21:00"></i><i style="--v:0.04;--d:1056ms" title="Fri 22:00"></i><i style="--v:0.04;--d:1068ms" title="Fri 23:00"></i><i style="--v:0.04;--d:1080ms" title="Sat 6:00"></i><i style="--v:0.07;--d:1092ms" title="Sat 7:00"></i><i style="--v:0.11;--d:1104ms" title="Sat 8:00"></i><i style="--v:0.22;--d:1116ms" title="Sat 9:00"></i><i style="--v:0.33;--d:1128ms" title="Sat 10:00"></i><i style="--v:0.56;--d:1140ms" title="Sat 11:00"></i><i style="--v:0.75;--d:1152ms" title="Sat 12:00"></i><i style="--v:0.90;--d:1164ms" title="Sat 13:00"></i><i style="--v:0.83;--d:1176ms" title="Sat 14:00"></i><i style="--v:0.53;--d:1188ms" title="Sat 15:00"></i><i style="--v:0.31;--d:1200ms" title="Sat 16:00"></i><i style="--v:0.15;--d:1212ms" title="Sat 17:00"></i><i style="--v:0.04;--d:1224ms" title="Sat 18:00"></i><i style="--v:0.04;--d:1236ms" title="Sat 19:00"></i><i style="--v:0.04;--d:1248ms" title="Sat 20:00"></i><i style="--v:0.04;--d:1260ms" title="Sat 21:00"></i><i style="--v:0.04;--d:1272ms" title="Sat 22:00"></i><i style="--v:0.04;--d:1284ms" title="Sat 23:00"></i><i style="--v:0.04;--d:1296ms" title="Sun 6:00"></i><i style="--v:0.04;--d:1308ms" title="Sun 7:00"></i><i style="--v:0.13;--d:1320ms" title="Sun 8:00"></i><i style="--v:0.20;--d:1332ms" title="Sun 9:00"></i><i style="--v:0.35;--d:1344ms" title="Sun 10:00"></i><i style="--v:0.59;--d:1356ms" title="Sun 11:00"></i><i style="--v:0.79;--d:1368ms" title="Sun 12:00"></i><i style="--v:0.80;--d:1380ms" title="Sun 13:00"></i><i style="--v:0.82;--d:1392ms" title="Sun 14:00"></i><i style="--v:0.61;--d:1404ms" title="Sun 15:00"></i><i style="--v:0.40;--d:1416ms" title="Sun 16:00"></i><i style="--v:0.21;--d:1428ms" title="Sun 17:00"></i><i style="--v:0.06;--d:1440ms" title="Sun 18:00"></i><i style="--v:0.04;--d:1452ms" title="Sun 19:00"></i><i style="--v:0.04;--d:1464ms" title="Sun 20:00"></i><i style="--v:0.04;--d:1476ms" title="Sun 21:00"></i><i style="--v:0.04;--d:1488ms" title="Sun 22:00"></i><i style="--v:0.04;--d:1500ms" title="Sun 23:00"></i></div>
+    <div class="hours"><span>6</span><span></span><span></span><span>9</span><span></span><span></span><span>12</span><span></span><span></span><span>15</span><span></span><span></span><span>18</span><span></span><span></span><span>21</span><span></span><span></span></div>
+  </div>
+
+  <footer>Lantern is a made-up product and these numbers are invented, to demonstrate the artefacts viewer · 2026-12-10</footer>
+</main>
+</body>
+</html>

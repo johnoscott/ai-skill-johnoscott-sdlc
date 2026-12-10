@@ -1,0 +1,90 @@
+/* House style: the project's look for artefacts made from a template.
+ *
+ * This file is the project's own (artefacts/house.css): change the tokens below to the project's
+ * colours and type, and every new artefact made from a template takes a copy. A copy, so a
+ * published page keeps the look it was made with; `artefacts.py restyle <id>` takes the current one.
+ *
+ * Light and dark: the system's preference, unless the page (or the viewer showing it) sets
+ * data-theme="light" | "dark" on <html>.
+ *
+ * Thumbnails: the publisher loads a page as index.html?thumbnail with reduced motion. house.js puts
+ * data-thumbnail on <html>; style [data-thumbnail] to show the state to remember the page by.
+ */
+
+:root {
+  color-scheme: light;
+  --bg: #fbfaf7;
+  --surface: #ffffff;
+  --sunk: #f1efe9;
+  --fg: #1d1c19;
+  --muted: #6b6860;
+  --line: #e2dfd6;
+  --accent: #2f6fde;
+  --accent-fg: #ffffff;
+  --accent-soft: #e5edfb;
+  --good: #2e8b57;
+  --warn: #c98a12;
+  --bad: #c8443a;
+  --shadow: 0 1px 2px rgb(0 0 0 / .06), 0 6px 24px rgb(0 0 0 / .06);
+
+  --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-display: var(--font);
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --radius: 10px;
+  --radius-lg: 16px;
+  --measure: 68ch;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #161614; --surface: #1f1e1b; --sunk: #121210; --fg: #ecebe6; --muted: #9c998f; --line: #34322d;
+    --accent: #7aa7ff; --accent-fg: #0c1424; --accent-soft: #1d2a44;
+    --good: #5cc28a; --warn: #e3b04b; --bad: #ef7a70;
+    --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 8px 28px rgb(0 0 0 / .35);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #161614; --surface: #1f1e1b; --sunk: #121210; --fg: #ecebe6; --muted: #9c998f; --line: #34322d;
+  --accent: #7aa7ff; --accent-fg: #0c1424; --accent-soft: #1d2a44;
+  --good: #5cc28a; --warn: #e3b04b; --bad: #ef7a70;
+  --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 8px 28px rgb(0 0 0 / .35);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 var(--font); }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.2; letter-spacing: -.01em; }
+h1 { font-size: clamp(1.9rem, 4vw, 2.8rem); margin: 0 0 .4em; }
+h2 { font-size: 1.45rem; margin: 2em 0 .5em; }
+h3 { font-size: 1.1rem; margin: 1.6em 0 .4em; }
+p, ul, ol { max-width: var(--measure); }
+a { color: var(--accent); }
+code, pre { font-family: var(--font-mono); font-size: .9em; }
+code { background: var(--sunk); padding: .1em .35em; border-radius: 5px; }
+pre { background: var(--sunk); padding: 1em; border-radius: var(--radius); overflow: auto; }
+pre code { background: none; padding: 0; }
+img { max-width: 100%; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 2.5em 0; }
+table { border-collapse: collapse; }
+th, td { text-align: left; padding: .45em .8em; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 600; font-size: .9em; }
+
+.muted { color: var(--muted); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow); padding: 1.25rem 1.4rem; }
+.pill { display: inline-block; font-size: .78rem; padding: .15em .65em; border-radius: 99px; background: var(--accent-soft); color: var(--accent); }
+.btn { font: inherit; font-size: .9rem; border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 8px; padding: .4em .8em; cursor: pointer; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+
+/* The theme button house.js adds (top right); hidden in a thumbnail and in print. */
+.house-theme { position: fixed; top: 12px; right: 12px; z-index: 50; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: 50%; }
+.house-theme svg { width: 18px; height: 18px; }
+[data-thumbnail] .house-theme, [data-thumbnail] .no-thumb { display: none !important; }
+[data-thumbnail] *, [data-thumbnail] *::before, [data-thumbnail] *::after { transition: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; }
+}
+@media print { .house-theme, .no-print { display: none !important; } body { background: #fff; } }

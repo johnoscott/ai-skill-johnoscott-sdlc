@@ -521,3 +521,70 @@ artefacts:
     created: '2026-12-09T23:11:14Z'
     tags:
     - test
+  demo-lantern-launch-plan:
+    title: 'Lantern: launch plan'
+    source: artefacts/demo/lantern-launch-plan
+    kind: html
+    created: '2026-12-10T00:10:10Z'
+    template: page
+    tags:
+    - demo
+    - lantern
+    - plan
+    description: 'A demo: the launch plan for Lantern, a made-up neighbourhood bike
+      share. Its chart grows in; the thumbnail shows it grown.'
+  demo-lantern-app:
+    title: 'Lantern: app mockups'
+    source: artefacts/demo/lantern-app
+    kind: html
+    created: '2026-12-10T00:10:10Z'
+    template: mockup-hifi
+    tags:
+    - demo
+    - lantern
+    - mockup
+    description: 'A demo: hi-fi mockups of Lantern''s app (find a bike, riding) and
+      its operations dashboard, light and dark.'
+  demo-lantern-wireframes:
+    title: 'Lantern: onboarding wireframes'
+    source: artefacts/demo/lantern-wireframes
+    kind: html
+    created: '2026-12-10T00:10:10Z'
+    template: mockup-lofi
+    tags:
+    - demo
+    - lantern
+    - mockup
+    description: 'A demo: lo-fi wireframes of Lantern''s onboarding, from welcome
+      to the first unlock.'
+  demo-lantern-release-notes:
+    title: 'Lantern: release notes'
+    source: artefacts/demo/lantern-release-notes
+    kind: md
+    created: '2026-12-10T00:10:10Z'
+    tags:
+    - demo
+    - lantern
+    description: 'A demo: Lantern''s release notes in Markdown, one version per release.'
+  demo-lantern-ridership:
+    title: 'Lantern: ridership in motion'
+    source: artefacts/demo/lantern-ridership
+    kind: html
+    created: '2026-12-10T00:10:11Z'
+    template: page
+    tags:
+    - chart
+    - demo
+    - lantern
+    description: 'A demo: an animated chart of Lantern''s weekly rides and an hour-by-day
+      heat map; the thumbnail shows the drawn end state.'
+  test-027-sharing-slide-shows:
+    title: 'Test 027: sharing slide shows'
+    source: artefacts/test-027-sharing-slide-shows
+    kind: md
+    created: '2026-12-10T00:46:24Z'
+    tags:
+    - test
+    description: 'Test record for 027: slide-show shares (live, snapshot, people),
+      pins, the recipient''s read-only view and the slides CLI; automated and in-browser
+      results.'

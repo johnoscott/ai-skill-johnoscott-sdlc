@@ -4123,7 +4123,52 @@ def share_root(rec: dict) -> str:
     sc = rec["scope"]
     if sc["type"] == "artefact":
         return sc["address"] + "/"
+    if sc["type"] == "collection":
+        return "_/"
     return key(sc.get("node") or "", "_") + "/"
+
+
+# ---- Slide shows (026, 027): kept by the viewer in the owner's store on the target, read here (never written)
+
+COLLECTIONS_KEY = "_owner/collections.json"
+
+
+def read_collections(b) -> dict:
+    """The owner's slide shows on the target: id → record (tombstones included). Fail when the store is damaged."""
+    raw = b.get(COLLECTIONS_KEY)
+    if raw is None:
+        return {}
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        doc = None
+    if not isinstance(doc, dict) or not isinstance(doc.get("collections"), dict):
+        raise Fail(f"{COLLECTIONS_KEY} on the target is damaged: fix it by hand")
+    return doc["collections"]
+
+
+def _live_show(colls: dict, cid: str) -> dict | None:
+    r = colls.get(cid)
+    return r if isinstance(r, dict) and not r.get("deleted") and r.get("kind") == "slides" else None
+
+
+def _find_show(colls: dict, ref: str) -> tuple[str, dict]:
+    """A slide show by its id (c_…) or its exact title."""
+    if _live_show(colls, ref):
+        return ref, colls[ref]
+    hits = [(i, r) for i, r in colls.items() if _live_show(colls, i) and r.get("title") == ref]
+    if len(hits) == 1:
+        return hits[0]
+    known = ", ".join(f"{i} “{r.get('title')}”" for i, r in colls.items() if _live_show(colls, i)) or "none"
+    if hits:
+        raise Fail(f"{len(hits)} slide shows are called {ref!r}: use the id ({', '.join(i for i, _ in hits)})")
+    raise Fail(f"no slide show {ref!r} on the target (known: {known}); a show made in the viewer is saved to the site "
+               "once the viewer is signed in as the owner")
+
+
+def _show_source(rec: dict, colls: dict | None) -> dict | None:
+    """What a slide-show share shows: its snapshot copy, or the live show (None when it was deleted)."""
+    return rec.get("collection") or _live_show(colls or {}, rec["scope"].get("id", ""))
 
 
 def people_ready(tcfg: dict) -> bool:
@@ -4162,11 +4207,14 @@ def _end(ttl: str, people: bool) -> str | None:
 
 
 def share_link(tcfg: dict, rec: dict, key_: str) -> str:
+    # a slide show's link opens the Slides view on it (027)
+    view = {"view": "slides", "show": rec["scope"]["id"]} if rec["scope"]["type"] == "collection" else {}
     if rec.get("kind") == "people":  # no token: Access asks who they are, and the record says what they may see
-        return f"{tcfg['base_url'].rstrip('/')}/_for/{share_root(rec)}"
+        q = urllib.parse.urlencode(view)
+        return f"{tcfg['base_url'].rstrip('/')}/_for/{share_root(rec)}" + (f"?{q}" if q else "")
     # the token runs for the longest a share may; the record says when the share itself ends (and can move it)
     exp = int(time.time()) + SHARE_TTL_MAX
-    q = urllib.parse.urlencode({"t": mint_v2(key_, rec["id"], int(rec.get("gen", 1)), exp)})
+    q = urllib.parse.urlencode({**view, "t": mint_v2(key_, rec["id"], int(rec.get("gen", 1)), exp)})
     return f"{tcfg['base_url'].rstrip('/')}/_share/{rec['id']}/{share_root(rec)}?{q}"
 
 
@@ -4178,8 +4226,9 @@ def _hidden(rec: dict, addr: str, loc: str | None) -> bool:
     return any(_in_folder(loc, h[9:]) if h.startswith("location:") else h == addr for h in rec.get("hide") or [])
 
 
-def visible_set(b, rec: dict, ignore_hide: bool = False) -> dict[str, dict]:
-    """The artefacts a share shows: address → its entry in its node's index (mirrors the Worker's visibleSet)."""
+def visible_set(b, rec: dict, ignore_hide: bool = False, colls: dict | None = None) -> dict[str, dict]:
+    """The artefacts a share shows: address → its entry in its node's index (mirrors the Worker's visibleSet); for a
+    slide show, its published slides in the show's order."""
     sc, out = rec.get("scope") or {}, {}
 
     def ok(c):
@@ -4202,7 +4251,28 @@ def visible_set(b, rec: dict, ignore_hide: bool = False) -> dict[str, dict]:
                         and (ignore_hide or not _hidden(rec, a, c.get("location"))) \
                         and (not isinstance(sc.get("only"), list) or a in sc["only"]):
                     out[a] = c
+    elif sc.get("type") == "collection":
+        if colls is None and not rec.get("collection"):
+            colls = read_collections(b)
+        src, idx = _show_source(rec, colls), {}
+        for it in (src or {}).get("items") or []:
+            a = it.get("a") if isinstance(it, dict) else None
+            if not isinstance(a, str) or "/" not in a or a in out:
+                continue
+            parent, _, name = a.rpartition("/")
+            if parent not in idx:
+                idx[parent] = (read_json(b, node_key(parent)) or {}).get("children") or {}
+            if ok(idx[parent].get(name)):
+                out[a] = idx[parent][name]
     return out
+
+
+def _pins(rec: dict, colls: dict | None) -> dict[str, str]:
+    """A slide-show share's pinned slides: address → commit."""
+    if (rec.get("scope") or {}).get("type") != "collection":
+        return {}
+    return {it["a"]: it["v"] for it in (_show_source(rec, colls) or {}).get("items") or []
+            if isinstance(it, dict) and it.get("a") and it.get("v")}
 
 
 def _status(rec: dict) -> str:
@@ -4221,17 +4291,27 @@ def _expires(ttl: str) -> str:
         .isoformat().replace("+00:00", "Z")
 
 
-def _shown(rec: dict, vis: dict | None = None) -> dict:
-    sc = rec["scope"]
-    what = sc["address"] if sc["type"] == "artefact" else \
-        (sc.get("node") or "(everything)") + (f" · folder {sc['location']}" if sc.get("location") else "") + \
-        (" · snapshot" if isinstance(sc.get("only"), list) else "")
+def _shown(rec: dict, vis: dict | None = None, colls: dict | None = None) -> dict:
+    sc, gone = rec["scope"], False
+    if sc["type"] == "collection":
+        src = _show_source(rec, colls)
+        gone = src is None
+        what = f"slides “{(src or {}).get('title') or rec.get('label') or sc.get('id')}”" + \
+            (" · snapshot" if rec.get("collection") else " · show deleted" if gone else "")
+    else:
+        what = sc["address"] if sc["type"] == "artefact" else \
+            (sc.get("node") or "(everything)") + (f" · folder {sc['location']}" if sc.get("location") else "") + \
+            (" · snapshot" if isinstance(sc.get("only"), list) else "")
     out = {"share": rec["id"], "label": rec.get("label", ""), "kind": rec.get("kind", "link"), "what": what,
+           **({"gone": True} if gone else {}),
            "people": rec.get("people") or [],
            "hidden": len(rec.get("hide") or []), "versions": bool((rec.get("allow") or {}).get("versions")),
            "expires": rec.get("expires"), "status": _status(rec), "created": rec.get("created")}
     if vis is not None:
-        out["visible"] = sorted(vis)
+        out["visible"] = list(vis) if sc["type"] == "collection" else sorted(vis)
+        pins = _pins(rec, colls)
+        if pins:
+            out["pinned"] = {a: v for a, v in pins.items() if a in vis}
     return out
 
 
@@ -4248,7 +4328,7 @@ def _hide_ref(repo: Repo, cfg: dict, tcfg: dict, ref: str) -> str:
 
 def share(repo: Repo, aid: str | None = None, ttl: str | None = None, target: str | None = None, path: str | None = None,
           everything: bool = False, versions: bool = False, label: str | None = None, hide: list[str] | None = None,
-          snapshot: bool = False, dry_run: bool = False, to: list[str] | None = None) -> dict:
+          snapshot: bool = False, dry_run: bool = False, to: list[str] | None = None, slides: str | None = None) -> dict:
     """Share one artefact (`aid`), a folder (`path`: a repo folder of this project, or a group/project address), or
     `everything`: a recorded link that can be revoked, with what it shows listed. With `to` (emails), a people share
     instead: only those people, each signing in with a code emailed to them; it may last `never` (until revoked)."""
@@ -4260,9 +4340,15 @@ def share(repo: Repo, aid: str | None = None, ttl: str | None = None, target: st
         raise Fail(f"people shares aren't set up on {tname} yet: `setup people` makes their sign-in (a Cloudflare "
                    "Access application for /_for), then try again")
     ttl = ttl or ("30d" if people else "7d")
-    if sum(bool(x) for x in (aid, path, everything)) != 1:
-        raise Fail("share one thing: an artefact id, --path <folder>, or --everything")
-    if aid:
+    if sum(bool(x) for x in (aid, path, everything, slides)) != 1:
+        raise Fail("share one thing: an artefact id, --path <folder>, --slides <slide show>, or --everything")
+    colls = None
+    if slides:  # a slide show (027): live, or with --snapshot the slides it shows now
+        colls = read_collections(b)
+        cid, show = _find_show(colls, slides)
+        scope = {"type": "collection", "id": cid, "live": not snapshot}
+        label = label or show.get("title") or cid
+    elif aid:
         _c, art, _t, _tc, _src, addr = resolve(repo, aid, target)
         scope = {"type": "artefact", "address": addr}
         label = label or art.get("title") or aid
@@ -4277,13 +4363,19 @@ def share(repo: Repo, aid: str | None = None, ttl: str | None = None, target: st
     rec = {"id": "s_" + secrets.token_urlsafe(6).replace("-", "x").replace("_", "y"), "label": label,
            "kind": "people" if people else "link", "scope": scope, "hide": [], "allow": {"versions": bool(versions)},
            "people": people, "gen": 1, "created": now(), "by": "cli", "expires": _end(ttl, bool(people)), "revoked": None}
+    if slides and hide:
+        raise Fail("--hide is for a folder share: take the slide out of the show instead")
     rec["hide"] = [_hide_ref(repo, cfg, tcfg, h) for h in hide or []]
-    vis = visible_set(b, rec)
-    if snapshot:
+    vis = visible_set(b, rec, colls=colls)
+    if snapshot and slides:  # the slides it shows now, in order, with their pins; never the unpublished ones
+        rec["collection"] = {"title": show.get("title"), "opts": show.get("opts") or {},
+                             "items": [it for it in show.get("items") or [] if isinstance(it, dict) and it.get("a") in vis]}
+    elif snapshot:
         rec["scope"]["only"] = sorted(vis)
     if not vis:
-        raise Fail("nothing to share: no published artefact matches (unpublished and deleted ones are never shared)")
-    out = {"target": tname, **_shown(rec, vis), "count": len(vis)}
+        raise Fail("nothing to share: none of its slides is published" if slides else
+                   "nothing to share: no published artefact matches (unpublished and deleted ones are never shared)")
+    out = {"target": tname, **_shown(rec, vis, colls), "count": len(vis)}
     if dry_run:
         return {**out, "action": "would-share", "next": "show the list; share it on the user's yes (without --dry-run)"}
     reg = read_registry(b)
@@ -4320,15 +4412,17 @@ def shares(repo: Repo, action: str = "list", sid: str | None = None, refs: list[
     that ends the old ones), revoke, delete (a revoked one), log (who opened what, newest first)."""
     cfg, tname, tcfg, b, k = _share_target(repo, target)
     reg = read_registry(b)
+    colls = read_collections(b) if any((r.get("scope") or {}).get("type") == "collection" and not r.get("collection")
+                                       for r in reg["shares"].values()) else {}
     if action == "list":
-        rows = [{**_shown(r), **_opened(read_share_log(b, r["id"]))}
+        rows = [{**_shown(r, None, colls), **_opened(read_share_log(b, r["id"]))}
                 for r in sorted(reg["shares"].values(), key=lambda r: r.get("created") or "", reverse=True)]
         return {"target": tname, "shares": rows, "count": len(rows)}
     if not sid or sid not in reg["shares"]:
         raise Fail(f"no share {sid!r} (known: {', '.join(reg['shares']) or 'none'})")
     rec, rev = reg["shares"][sid], reg.get("rev", 0)
     if action == "show":
-        return {"target": tname, **_shown(rec, visible_set(b, rec)), **_opened(read_share_log(b, sid)),
+        return {"target": tname, **_shown(rec, visible_set(b, rec, colls=colls), colls), **_opened(read_share_log(b, sid)),
                 "hide": rec.get("hide") or [], "scope": rec["scope"]}
     if action == "log":
         log = read_share_log(b, sid)
@@ -4381,7 +4475,8 @@ def shares(repo: Repo, action: str = "list", sid: str | None = None, refs: list[
         raise Fail(f"unknown shares action {action!r}")
     reg["shares"][sid] = rec
     write_registry(b, reg, rev)
-    out = {"target": tname, **_shown(rec, visible_set(b, rec)), "action": action + ("d" if action.endswith("e") else "ed")}
+    out = {"target": tname, **_shown(rec, visible_set(b, rec, colls=colls), colls),
+           "action": action + ("d" if action.endswith("e") else "ed")}
     if action == "invite":
         out["url"] = share_link(tcfg, rec, k)
         out["note"] = "send them this address; they sign in with a code emailed to them"
@@ -4389,6 +4484,52 @@ def shares(repo: Repo, action: str = "list", sid: str | None = None, refs: list[
         out["url"] = share_link(tcfg, rec, k)
         out["note"] = "the earlier links to this share no longer work"
     return out
+
+
+def _ms_iso(x) -> str | None:
+    try:
+        return dt.datetime.fromtimestamp(int(x) / 1000, dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def slide_shows(repo: Repo, action: str = "list", ref: str | None = None, target: str | None = None) -> dict:
+    """The owner's slide shows on the target (read-only): `list`, or `show` one (by id or exact title) with each
+    slide's title and state and the shares that use it. The viewer makes and edits them; nothing here writes."""
+    tname, tcfg = target_for(repo.config(), target)
+    b = backend(tcfg)
+    colls = read_collections(b)
+    if action == "list":
+        rows = sorted(({"id": i, "title": r.get("title", ""), "slides": len(r.get("items") or []),
+                        "pinned": sum(1 for it in r.get("items") or [] if isinstance(it, dict) and it.get("v")),
+                        "updated": _ms_iso(r.get("updated")), "created": r.get("created")}
+                       for i, r in colls.items() if _live_show(colls, i)), key=lambda x: x["updated"] or "", reverse=True)
+        out = {"target": tname, "slide_shows": rows, "count": len(rows)}
+        if not rows:
+            out["note"] = ("no slide shows on the target yet: the viewer keeps them in the browser until it is signed in "
+                           "as the owner on the site, then saves them there")
+        return out
+    if action != "show":
+        raise Fail(f"unknown slides action {action!r}: list or show")
+    if not ref:
+        raise Fail("slides show <id or exact title>")
+    cid, show = _find_show(colls, ref)
+    idx, slides = {}, []
+    for n, it in enumerate(show.get("items") or [], 1):
+        a = it.get("a", "")
+        parent, _, name = a.rpartition("/")
+        if parent not in idx:
+            idx[parent] = (read_json(b, node_key(parent)) or {}).get("children") or {}
+        c = idx[parent].get(name)
+        state = "missing" if not c else "deleted" if c.get("deleted") else "unpublished" if c.get("unpublished") else "published"
+        slides.append({"n": n, "address": a, "title": (c or {}).get("title") or name, "state": state,
+                       "version": it.get("v") or (c or {}).get("current"), "pinned": bool(it.get("v"))})
+    reg = read_registry(b)
+    used = [{"share": r["id"], "kind": r.get("kind", "link"), "status": _status(r), "live": not r.get("collection"),
+             "label": r.get("label", "")}
+            for r in reg["shares"].values() if (r.get("scope") or {}).get("type") == "collection" and r["scope"].get("id") == cid]
+    return {"target": tname, "id": cid, "title": show.get("title", ""), "opts": show.get("opts") or {},
+            "created": show.get("created"), "updated": _ms_iso(show.get("updated")), "slides": slides, "shares": used}
 
 
 WORKER_SRC = HERE / "artefacts_worker" / "index.js"
@@ -5050,8 +5191,15 @@ def main(argv: list[str] | None = None) -> int:
                    "may say never")
     s.add_argument("--to", action="append", help="only these people (emails; repeat, or comma-separated): each signs in "
                    "with a code emailed to them")
+    s.add_argument("--slides", metavar="SHOW", help="a slide show instead (its id, c_…, or exact title): its published "
+                   "slides in order, following later edits unless --snapshot")
     s.add_argument("--dry-run", action="store_true", help="list what it would show; share nothing")
     s.add_argument("--target")
+    s = sub.add_parser("slides", help="the owner's slide shows on the target, made in the viewer: list, show (read-only)")
+    s.add_argument("action", nargs="?", default="list", choices=["list", "show"])
+    s.add_argument("ref", nargs="?", help="for show: the slide show's id (c_…) or exact title")
+    s.add_argument("--target")
+    s.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="machine-readable output")
     s = sub.add_parser("shares", help="list and manage shares: show, hide, unhide, extend, link, relink, revoke, delete, log")
     s.add_argument("action", nargs="?", default="list",
                    choices=["list", "show", "hide", "unhide", "extend", "link", "relink", "revoke", "delete", "log",
@@ -5200,7 +5348,9 @@ def dispatch(a):
     repo = Repo(ledger_root(a.repo))
     if a.cmd == "share":
         return share(repo, a.id, a.ttl, a.target, a.path, a.everything, a.versions, a.label, a.hide, a.snapshot, a.dry_run,
-                     a.to)
+                     a.to, a.slides)
+    if a.cmd == "slides":
+        return slide_shows(repo, a.action, a.ref, a.target)
     if a.cmd == "shares":
         return shares(repo, a.action, a.sid, a.refs, a.ttl, a.target, a.purge_log, a.limit)
     if a.cmd == "init":

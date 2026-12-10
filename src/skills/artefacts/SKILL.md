@@ -50,6 +50,7 @@ pages or `artefacts/publish-log.jsonl` any other way.
 | it gone | `SCRIPT delete <id>` (`--dry-run` first; run it when the user asked to delete that artefact, else ask): off the site and out of the registry, into the viewer's Deleted area, versions kept; its files in git stay (ask before `git rm`). `SCRIPT restore <id>` undoes it |
 | to find one | `SCRIPT search '<words or fields>'` (below) |
 | to let someone see an artefact or a folder | `SCRIPT share <id>` or `SCRIPT share --path <folder> --dry-run`, then share on a yes; `shares revoke <s_id>` to end it (section 5) |
+| to know what slide shows there are, or share one | `SCRIPT slides` / `SCRIPT slides show <c_id>`; `SCRIPT share --slides <c_id> --dry-run`, then share on a yes (section 5) |
 | to see who opened a share | `SCRIPT --json shares log <s_id>` (section 5) |
 | to share with named people only | `SCRIPT share <id> --to <email>` (needs `setup people` once; section 5) |
 | banners on the user's devices, also with the viewer closed | `SCRIPT setup push` (says what first; `--yes` on a yes), then Settings → Notification banners on each device; `SCRIPT --json push status` lists them |
@@ -483,7 +484,7 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     shape 16:9 / 4:3 / Page, Live / Picture); the numbered slides down the left (their width on the size slider;
     a grid button shows them all; both fold away, remembered); the current slide large in the middle, the live
     page laid out at 1280×720 (or 1280×960) and scaled to fit, or its thumbnail with **Picture**; tools down the
-    right (Add, its page, open, Quick Look, star, remove). Without a show chosen it lists them, with a card to make
+    right (Add, its page, open, Quick Look, star, **Pin**, remove). Without a show chosen it lists them, with a card to make
     one; the side bar has a **Slide shows** section. Search and the folder don't narrow it.
     - **Adding**: the ▭ button on a card, a List row, Quick Look, the Carousel, a tree row, a tree folder (the
       whole folder, in tree order) and an artefact's own page opens "Add to a slide show" (ticked where it's in
@@ -500,7 +501,17 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     - **Where they're kept**: in the browser, and, for the owner where the Worker has `/_owner/collections`
       (owner-only, like the Shares panel), once for the whole site in `_owner/collections.json` (never served as a
       file), merged on load, when the tab comes back and after each change, the later change winning per show. The
-      status bar (▭ n) and the view say which. A local preview keeps them in the browser only. Not under a share. The timeline is the default view. The view you choose is remembered per browser, and a link can pick one: `…/_/?view=timeline&dir=v`.
+      status bar (▭ n) and the view say which. A local preview keeps them in the browser only.
+    - **Pin this version** (the rail) fixes a slide to the version it is at now: a pin on its thumbnail, "pinned
+      abc1234" under it, and "newer: …" once there is a later one. Presenting and anyone it's shared with see that
+      version. **Unpin** follows the newest again.
+    - **Sharing** (027): **Share**, right of Slideshow, once the show is kept on the site, opens the Shares panel on
+      it: a link or named people, **live** (your edits, order and name reach them) or "only the slides there now" (a
+      snapshot of the list; a slide still shows its newest version unless pinned). The link opens the show in the
+      Slides view, **view only**: step through, the grid, zoom, shape, Picture/Live (theirs alone) and present; no
+      adding, removing, moving, pinning, starring or sharing. They see only the show's published slides, and a
+      pinned slide's one version. Deleting the show ends its live shares (Undo brings them back; snapshots go on);
+      an unpublished slide drops out. Revoking ends a presentation within a step or two. The timeline is the default view. The view you choose is remembered per browser, and a link can pick one: `…/_/?view=timeline&dir=v`.
 - **An artefact's own page** keeps its one-column layout (title, description, the live preview, files,
   versions, compare) in the same VS Code style: a top bar with **Back** (to the index page and view it was
   opened from; opened directly, to its folder's page) and the breadcrumbs, and the status bar (its path,
@@ -663,6 +674,13 @@ totals (artefacts, files, bytes): with retention on, everything published is kep
     <id|folder>…`, `shares extend <s_id> --ttl 14d`, `shares link <s_id>` (the link again), `shares relink
     <s_id>` (a new link; the old ones stop), `shares revoke <s_id>` (ends it at once), `shares delete <s_id>`
     (forgets a revoked one; `--purge-log` drops its access log too).
+  - **A slide show** (027): `SCRIPT --json share --slides <c_id or exact title> [--snapshot] [--to <email>] --dry-run`
+    lists its published slides in order (with any pins); share on a yes. Live by default: the owner's later edits
+    reach the recipient; `--snapshot` keeps the list as it is now. The link opens the show read-only in the Slides
+    view. Deleting the show ends its live shares (`shares` marks them "show deleted"; the viewer's Undo brings
+    them back). `SCRIPT slides` lists the slide shows on the target (made in the viewer, read-only here);
+    `SCRIPT --json slides show <c_id>` gives each slide's title, state (published, unpublished, deleted, missing)
+    and pin, and the shares that use it.
   - **Who opened it:** the site logs each share's use: opening the link and each page or PDF viewed, with the
     time, the page, the country, a short browser and OS and a cut-down IP (never the full IP or browser string);
     the same viewer on the same page within 15 minutes counts once. `shares log <s_id>` shows it, newest first

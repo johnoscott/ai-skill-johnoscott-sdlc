@@ -68,6 +68,8 @@
     user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
     "share-2": '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>',
     "link": '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+    "pin-off": '<path d="M12 17v5"/><path d="M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89"/><path d="m2 2 20 20"/><path d="M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"/>',
     presentation: '<path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/>',
     "undo-2": '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
     "redo-2": '<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/>',
@@ -307,7 +309,8 @@
   const VIEWS = ["home", "feed", "grid", "list", "carousel", "timeline", "slides"];  // 020: the Feed is second (⌘2); 026: Slides last (⌘7)
   const URLQ = new URLSearchParams(location.search);  // ?view=timeline&dir=v: a link can pick the view
   const getView = () => {
-    const ok = (v) => VIEWS.includes(v) && !(v === "slides" && SHARED);  // 026: no slide shows under a share (yet)
+    // under a share, Slides only for a slide show shared with them (027): its link names it
+    const ok = (v) => VIEWS.includes(v) && !(v === "slides" && SHARED && !URLQ.get("show"));
     if (ok(URLQ.get("view"))) return URLQ.get("view");
     try { const v = localStorage.getItem(VIEW_KEY); return ok(v) ? v : "home"; } catch { return "home"; }
   };
@@ -1985,7 +1988,7 @@
     const tabs = el("div", { class: "tabs", role: "tablist", "aria-label": "View" }, ...Object.entries(TABS).map(([k, [label, g]]) =>
       (buttons[k] = el("button", { type: "button", role: "tab", class: "tab", title: `${TIPS[k] || label}  ${MOD}${VIEWS.indexOf(k) + 1}`, onclick: () => show(k) },
         el("span", { class: "tg", "aria-hidden": "true" }, ico(g, 16)), el("span", { class: "vl" }, label), kbd(`${MOD}${VIEWS.indexOf(k) + 1}`)))));
-    if (SHARED) buttons.slides.hidden = true;
+    if (SHARED) buttons.slides.hidden = !URLQ.get("show");  // 027: shown once a slide show is shared with them
     const search = el("input", { type: "search", class: "search", placeholder: `Search artefacts (${MOD}F)`, role: "combobox",
       "aria-label": "Search everything below this folder; name:, tag:, folder:, kind:, text:, is:starred and more",
       "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": "sdrop", autocomplete: "off", spellcheck: "false" });
@@ -2149,10 +2152,27 @@
       } catch { /* file: pages */ }
     };
     openSlideShow = (id) => { curShow = id; slideIdx = 0; if (narrow()) setNav(false); show("slides"); };
-    const recsOf = (s) => s.items.map((it) => slideRec(it.a, all));
+    // a slide pinned to a version (027): that version's page, and its picture from the artefact's own record
+    const pinMetas = new Map();
+    function pinnedRec(r, v) {
+      const m = pinMetas.get(r.bpath);
+      if (m === undefined) {
+        pinMetas.set(r.bpath, null);
+        fetch(at(r.bpath, "_", "index.json"), { cache: "no-store" }).then((x) => (x.ok ? x.json() : null)).catch(() => null)
+          .then((d) => { pinMetas.set(r.bpath, d || false); if (view === "slides") { slStageKey = ""; paintSlides(); } });
+      }
+      const ver = m && (m.versions || []).find((x) => x.commit === v);
+      return { ...r, pin: v, c: ver ? { ...r.c, ...thumbFields(ver) } : r.c };
+    }
+    const recsOf = (s) => s.items.map((it) => { const r = slideRec(it.a, all); return r && it.v ? pinnedRec(r, it.v) : r; });
     const slTitle = (r, it) => (r ? r.c.title || r.name : it.a.split("/").pop());
-    const aspectOf = (s) => (s.opts && s.opts.aspect) || "16:9";
-    const modeOf = (s) => (s.opts && s.opts.show) || "live";
+    // a recipient (027) can't change the show: zoom, shape and Picture/Live are theirs alone, kept in this browser
+    const localOpts = (s) => (SHARED && slUi.local && slUi.local[s.id]) || {};
+    const aspectOf = (s) => localOpts(s).aspect || (s.opts && s.opts.aspect) || "16:9";
+    const modeOf = (s) => localOpts(s).show || (s.opts && s.opts.show) || "live";
+    const setOpts = (s, o) => {
+      if (SHARED) { slUi.local = { ...(slUi.local || {}), [s.id]: { ...localOpts(s), ...o } }; saveSlUi(); } else setShowOpts(s.id, o);
+    };
     const ASPECT_WH = { "16:9": [1280, 720], "4:3": [1280, 960] };
     // the parts, made once
     const slRoot = el("section", { class: "slides" });
@@ -2180,17 +2200,17 @@
     };
     if (typeof ResizeObserver === "function") new ResizeObserver(() => fitSlide()).observe(slCanvas);
     function paintStage(s) {
-      const it = s.items[slideIdx], r = it && slideRec(it.a, all), asp = aspectOf(s), mode = modeOf(s);
-      const key = it ? `${it.a}|${asp}|${mode}|${r ? (r.c.current || "") + (r.c.unpublished ? "u" : "") : r === null ? "missing" : "loading"}` : "empty";
+      const it = s.items[slideIdx], r = it && recsOf(s)[slideIdx], asp = aspectOf(s), mode = modeOf(s);
+      const key = it ? `${it.a}@${it.v || ""}|${asp}|${mode}|${r ? (r.c.current || "") + (r.c.unpublished ? "u" : "") : r === null ? "missing" : "loading"}` : "empty";
       if (key === slStageKey) { fitSlide(); return; }
       slStageKey = key;
       let inner;
-      if (!it) inner = el("div", { class: "sl-empty" }, el("p", {}, "No slides yet."),
+      if (!it) inner = slRO ? el("div", { class: "sl-empty muted" }, el("p", {}, "No slides here.")) : el("div", { class: "sl-empty" }, el("p", {}, "No slides yet."),
         el("button", { type: "button", onclick: () => addSlidesPicker(s) }, ico("plus", 14), " Add slides"),
         el("p", { class: "muted small" }, "Or use ", ico("presentation", 12), " on any artefact (a card, a row, Quick Look, a folder in the side bar)."));
       else if (r === undefined) inner = el("div", { class: "sl-empty muted" }, "Loading…");
       else if (r === null) inner = el("div", { class: "sl-empty muted" }, el("p", {}, `Not found: ${it.a}`), el("p", { class: "small" }, "It may have been removed from the site."),
-        el("button", { type: "button", onclick: () => {
+        slRO ? null : el("button", { type: "button", onclick: () => {
           const gone = s.items.map((x, i) => (slideRec(x.a, all) === null ? i : -1)).filter((i) => i >= 0);
           removeSlides(s.id, gone); slideIdx = 0; paintSlides();
           toast(`Removed ${gone.length} missing slide${gone.length === 1 ? "" : "s"}`, "Undo", () => { undoShow(s.id); paintSlides(); });
@@ -2212,7 +2232,8 @@
         "aria-label": `Slide ${i + 1}: ${slTitle(r, it)}`, "aria-current": i === slideIdx ? "true" : null,
         onclick: () => { if (b.dragged) return; selectSlide(i); if (slUi.grid) { slUi.grid = false; saveSlUi(); paintSlides(); } },
         ondblclick: () => { if (slUi.grid) return; presentFrom(i); } },
-        el("div", { class: "fthumb" }, r ? picture(r.c, "fpic") : el("div", { class: "fph muted" }, r === null ? "Not found" : "…")),
+        el("div", { class: "fthumb" }, r ? picture(r.c, "fpic") : el("div", { class: "fph muted" }, r === null ? "Not found" : "…"),
+          it.v ? el("span", { class: "fpin", title: `Pinned to ${it.v.slice(0, 7)}` }, ico("pin", 11)) : null),
         slUi.grid ? el("span", { class: "fcap" }, slTitle(r, it)) : null);
       return el("div", { class: "frow" }, slNum(i), b);
     }
@@ -2289,7 +2310,8 @@
       const s = getShow(curShow); if (!s) return;
       presentSlides(recsOf(s), i, s.title, (j) => { slideIdx = j; paintSlides(); });
     };
-    const slRO = false;  // read-only (a share's slide show): Phase 2
+    const slRO = !!SHARED;  // read-only: a slide show shared with them (027)
+    document.body.classList.toggle("slides-ro", slRO);
     const tbtn = (iconName, label, onclick, opts = {}) => el("button", { type: "button", class: `tbtn${opts.on ? " on" : ""}${opts.cls ? " " + opts.cls : ""}`, title: label + (opts.keys ? `  ${opts.keys}` : ""),
       "aria-label": label, "aria-pressed": opts.on != null ? String(!!opts.on) : null, disabled: opts.disabled || null, onclick },
       ico(iconName, 16), opts.text ? el("span", { class: "tl" }, opts.text) : null);
@@ -2312,29 +2334,35 @@
     }
     function slideGallery() {
       const shows = slideShows();
-      const newCard = el("button", { type: "button", class: "card sl-card sl-new", onclick: () => { const s = newShow(""); openSlideShow(s.id); requestAnimationFrame(() => { const t = slRoot.querySelector(".sl-title"); if (t) { t.focus(); t.select(); } }); } },
+      const newCard = slRO ? null : el("button", { type: "button", class: "card sl-card sl-new", onclick: () => { const s = newShow(""); openSlideShow(s.id); requestAnimationFrame(() => { const t = slRoot.querySelector(".sl-title"); if (t) { t.focus(); t.select(); } }); } },
         el("div", { class: "thumb sl-newpic" }, ico("plus", 36)), el("div", { class: "meta" }, el("strong", {}, "New slide show")));
       const need = shows.flatMap((s) => s.items.slice(0, 1).map((it) => it.a));
       loadSlides(need, all, () => { if (view === "slides" && !getShow(curShow)) paintSlides(); });
       return [el("div", { class: "sl-gallery" },
         el("div", { class: "sl-ghead" }, el("h2", {}, "Slide shows"),
-          el("span", { class: "muted" }, collSynced ? "Kept on the site, for every device you sign in on" : "Kept in this browser")),
-        el("div", { class: "cards" }, newCard, ...shows.map((s) => {
+          el("span", { class: "muted" }, slRO ? "Shared with you" : collSynced ? "Kept on the site, for every device you sign in on" : "Kept in this browser")),
+        el("div", { class: "cards" }, ...[newCard, ...shows.map((s) => {
           const it = s.items[0], r = it && slideRec(it.a, all);
           return el("div", { class: "card sl-card", role: "link", tabindex: "0", onclick: (e) => { if (!e.target.closest("button")) openSlideShow(s.id); },
             onkeydown: (e) => { if (e.key === "Enter") openSlideShow(s.id); } },
             el("div", { class: "pic" }, r ? picture(r.c) : el("div", { class: "thumb" }, el("div", { class: "icon" }, ico("presentation", 40))),
-              el("button", { type: "button", class: "sl-del", title: "Delete this slide show", "aria-label": `Delete ${s.title}`, onclick: () => {
-                const was = deleteShow(s.id); paintSlides(); toast(`Deleted “${s.title}”`, "Undo", () => { restoreShow(was); paintSlides(); });
+              slRO ? null : el("button", { type: "button", class: "sl-del", title: "Delete this slide show", "aria-label": `Delete ${s.title}`, onclick: () => {
+                const was = deleteShow(s.id); paintSlides(); deletedToast(was, () => { restoreShow(was); paintSlides(); });
               } }, ico("trash-2", 14))),
             el("div", { class: "meta" }, el("strong", {}, s.title),
-              el("div", { class: "line muted" }, `${s.items.length} slide${s.items.length === 1 ? "" : "s"} · changed ${ago(new Date(s.updated).toISOString()) || when(new Date(s.updated).toISOString())}`)));
-        })))];
+              el("div", { class: "line muted" }, `${s.items.length} slide${s.items.length === 1 ? "" : "s"}` + (slRO ? "" : ` · changed ${ago(new Date(s.updated).toISOString()) || when(new Date(s.updated).toISOString())}`))));
+        })].filter(Boolean)))];
     }
     function paintSlides() {
       if (view !== "slides") return;
       const s = getShow(curShow);
       document.body.classList.toggle("sl-editing", !!s);
+      if (!s && SHARED && curShow) {  // the show the link names: still loading, or not (or no longer) shared with them
+        slShownId = null; slStageKey = ""; slCanvas.replaceChildren();
+        slRoot.replaceChildren(el("div", { class: "sl-gallery" }, el("p", { class: "sl-wait muted" },
+          shareSeen ? "This slide show isn't shared with you, or is no longer shared." : "Loading the slide show…")));
+        paintSlideShows(); return;
+      }
       if (!s) { if (slShownId || curShow) slAddr(null); slShownId = null; slStageKey = ""; slCanvas.replaceChildren(); slRoot.replaceChildren(...slideGallery()); paintSlideShows(); return; }
       if (slRoot.firstChild !== slHead) { slRoot.replaceChildren(slHead, slTools, slMain); slStageKey = ""; }
       const fresh = slShownId !== s.id;
@@ -2345,35 +2373,42 @@
       loadSlides(s.items.map((it) => it.a), all, () => { if (view === "slides" && curShow === s.id) { slStageKey = ""; paintSlides(); } });
       const asp = aspectOf(s), mode = modeOf(s), it = s.items[slideIdx], r = recs[slideIdx];
       // the head
-      const title = el("input", { type: "text", class: "sl-title", value: s.title, "aria-label": "The slide show's name", maxlength: "200",
+      const title = slRO ? el("h2", { class: "sl-title ro" }, s.title) : el("input", { type: "text", class: "sl-title", value: s.title, "aria-label": "The slide show's name", maxlength: "200",
         onkeydown: (e) => { if (e.key === "Enter") e.target.blur(); if (e.key === "Escape") { e.target.value = s.title; e.target.blur(); } },
         onchange: (e) => { renameShow(s.id, e.target.value); paintSlideShows(); } });
       slFill(slHead, 
         el("button", { type: "button", class: "tbtn", title: "Every slide show", "aria-label": "Every slide show", onclick: () => { curShow = null; slAddr(null); paintSlides(); } }, ico("chevron-left", 18)),
         el("div", { class: "sl-name" }, title,
           el("div", { class: "muted small" }, `${s.items.length} slide${s.items.length === 1 ? "" : "s"} · `,
-            el("span", { title: collSynced ? "Kept on the site: on every device you sign in on" : "Kept in this browser only" }, collSynced ? "saved to the site" : "saved in this browser"))),
+            slRO ? el("span", {}, "shared with you · view only")
+              : el("span", { title: collSynced ? "Kept on the site: on every device you sign in on" : "Kept in this browser only" }, collSynced ? "saved to the site" : "saved in this browser"))),
         el("span", { class: "grow" }),
-        tbtn("trash-2", "Delete this slide show", () => {
+        slRO ? null : tbtn("trash-2", "Delete this slide show", () => {
           const was = deleteShow(s.id); curShow = null; slAddr(null); paintSlides();
-          toast(`Deleted “${s.title}”`, "Undo", () => { restoreShow(was); openSlideShow(was.id); });
+          deletedToast(was, () => { restoreShow(was); openSlideShow(was.id); });
         }),
-        slideshowBtn(s));
+        slideshowBtn(s),
+        // 027: share it, once it is kept on the site (the Worker shares what it can see)
+        !slRO && collSynced ? el("button", { type: "button", class: "sl-share", title: "Share this slide show: a link, or with named people",
+          onclick: async () => {
+            try { await flushColls(); } catch (e) { toast(`Couldn't save it to the site first: ${e.message}`); return; }
+            const p = showPreset(getShow(s.id) || s); sharesPanel().open(p, [p]);
+          } }, ico("share-2", 15), el("span", {}, "Share")) : null);
       // the toolbar
       const seg = (label, opts, cur, set) => el("div", { class: "tseg", role: "group", "aria-label": label },
         ...opts.map(([k, t, tip]) => el("button", { type: "button", class: `tsb${k === cur ? " on" : ""}`, "aria-pressed": String(k === cur), title: tip || t, onclick: () => set(k) }, t)));
       slTools.classList.toggle("folded", !slUi.tools);
       slFill(slTools, 
-        tbtn("plus", "Add slides", () => addSlidesPicker(s), { text: "Add" }),
-        el("span", { class: "tsep" }),
-        tbtn("undo-2", "Undo", () => { undoShow(s.id); paintSlides(); }, { keys: `${MOD}Z`, disabled: !canUndo(s.id) }),
-        tbtn("redo-2", "Redo", () => { undoShow(s.id, true); paintSlides(); }, { keys: `${MOD}⇧Z`, disabled: !canUndo(s.id, true) }),
-        el("span", { class: "tsep" }),
+        ...(slRO ? [] : [tbtn("plus", "Add slides", () => addSlidesPicker(s), { text: "Add" }),
+          el("span", { class: "tsep" }),
+          tbtn("undo-2", "Undo", () => { undoShow(s.id); paintSlides(); }, { keys: `${MOD}Z`, disabled: !canUndo(s.id) }),
+          tbtn("redo-2", "Redo", () => { undoShow(s.id, true); paintSlides(); }, { keys: `${MOD}⇧Z`, disabled: !canUndo(s.id, true) }),
+          el("span", { class: "tsep" })]),
         seg("Zoom", [["fit", "Fit"], ["0.5", "50%"], ["1", "100%"]], slUi.zoom, (k) => { slUi.zoom = k; saveSlUi(); slStageKey = ""; paintSlides(); }),
         el("span", { class: "tsep" }),
-        seg("Shape", [["16:9", "16:9", "Widescreen, as a projector"], ["4:3", "4:3"], ["page", "Page", "Fill the space"]], asp, (k) => { setShowOpts(s.id, { aspect: k }); paintSlides(); }),
+        seg("Shape", [["16:9", "16:9", "Widescreen, as a projector"], ["4:3", "4:3"], ["page", "Page", "Fill the space"]], asp, (k) => { setOpts(s, { aspect: k }); paintSlides(); }),
         el("span", { class: "tsep" }),
-        seg("Show", [["live", "Live", "The page itself"], ["picture", "Picture", "Its thumbnail: quick to flick through"]], mode, (k) => { setShowOpts(s.id, { show: k }); paintSlides(); }),
+        seg("Show", [["live", "Live", "The page itself"], ["picture", "Picture", "Its thumbnail: quick to flick through"]], mode, (k) => { setOpts(s, { show: k }); paintSlides(); }),
         el("span", { class: "grow" }),
         tbtn(slUi.tools ? "chevron-up" : "chevron-down", slUi.tools ? "Hide the toolbar" : "Show the toolbar", () => { slUi.tools = !slUi.tools; saveSlUi(); paintSlides(); }, { cls: "tfold" }));
       // the filmstrip (or the grid)
@@ -2389,7 +2424,9 @@
       slCap.replaceChildren(...(it ? [
         el("span", { class: "fnum" }, String(slideIdx + 1)),
         r ? [r.folder ? el("span", { class: "muted" }, `${r.folder} / `) : null, el("strong", {}, slTitle(r, it)), " ", suffix(r.c),
-          el("span", { class: "muted" }, r.c.deleted ? " · deleted" : r.c.unpublished ? " · unpublished" : r.c.current ? ` · ${r.c.current.slice(0, 7)} · ${when(r.c.updated)}` : "")]
+          el("span", { class: "muted" }, r.c.deleted ? " · deleted" : r.c.unpublished ? " · unpublished"
+            : it.v ? ` · pinned ${it.v.slice(0, 7)}` + (!slRO && r.c.current && r.c.current !== it.v ? ` · newer: ${r.c.current.slice(0, 7)} (${when(r.c.updated)})` : "")
+            : r.c.current ? ` · ${r.c.current.slice(0, 7)} · ${when(r.c.updated)}` : "")]
           : el("span", { class: "muted" }, it.a)].flat(2).filter(Boolean) : []));
       slStart.replaceChildren(...(askPresent && s.items.length ? [el("button", { type: "button", class: "sl-start", onclick: () => { askPresent = false; slStart.replaceChildren(); presentFrom(slideIdx); } },
         ico("play", 18), " Start slide show")] : []));
@@ -2397,12 +2434,20 @@
       const inAll = r && all.some((x) => x.bpath === r.bpath);
       slRail.classList.toggle("folded", !slUi.rail);
       slFill(slRail, 
-        railBtn("plus", "Add slides", () => addSlidesPicker(s), { short: "Add" }),
+        slRO ? null : railBtn("plus", "Add slides", () => addSlidesPicker(s), { short: "Add" }),
         railBtn("arrow-up-right", "Its own page", null, { href: r ? viewerOf(r.bpath) : null, short: "Its page", disabled: !r }),
         railBtn("external-link", "Open the page in a new tab", null, { href: r && playable(r) ? slideUrl(r) : null, blank: true, short: "Open", disabled: !r || !playable(r) }),
         railBtn("eye", "Quick Look", () => openLook(r.bpath), { short: "Look", disabled: !inAll }),
-        r ? el("div", { class: "rstar" }, starBtn(r.bpath), el("span", {}, "Star")) : null,
-        railBtn("trash-2", "Remove this slide (Delete)", () => removeAt(slideIdx), { short: "Remove", disabled: !it }),
+        r && !slRO ? el("div", { class: "rstar" }, starBtn(r.bpath), el("span", {}, "Star")) : null,
+        // 027: pin a slide to the version it is at now (a recipient then sees that one), or follow new ones again
+        slRO || !it ? null : railBtn(it.v ? "pin-off" : "pin", it.v ? `Unpin: follow new versions (pinned to ${it.v.slice(0, 7)})` : "Pin this version: later publishes won't change this slide",
+          () => {
+            const was = it.v, v = was ? null : r && r.c.current;
+            if (!was && !v) return;
+            pinSlide(s.id, slideIdx, v); paintSlides();
+            toast(was ? "Unpinned: it follows new versions" : `Pinned to ${v.slice(0, 7)}`, "Undo", () => { undoShow(s.id); paintSlides(); });
+          }, { short: it.v ? "Unpin" : "Pin", disabled: !it.v && !(r && r.c.current) }),
+        slRO ? null : railBtn("trash-2", "Remove this slide (Delete)", () => removeAt(slideIdx), { short: "Remove", disabled: !it }),
         el("span", { class: "grow" }),
         el("button", { type: "button", class: "rfold", title: slUi.rail ? "Hide the tools" : "Show the tools", "aria-label": slUi.rail ? "Hide the tools" : "Show the tools",
           onclick: () => { slUi.rail = !slUi.rail; saveSlUi(); paintSlides(); } }, ico(slUi.rail ? "panel-right-close" : "panel-right-open", 16)));
@@ -2471,6 +2516,7 @@
       const cmd = e.metaKey || e.ctrlKey, n = s.items.length;
       const k = e.key;
       if (cmd && k === "Enter") { e.preventDefault(); presentFrom(e.shiftKey ? 0 : slideIdx); return; }
+      if (slRO && ((cmd && /^(z|Z|ArrowUp|ArrowDown)$/.test(k)) || (!cmd && (k === "Delete" || k === "Backspace")))) { e.preventDefault(); return; }  // a recipient changes nothing
       if (cmd && (k === "z" || k === "Z")) { e.preventDefault(); undoShow(s.id, e.shiftKey); paintSlides(); return; }
       if (cmd && (k === "ArrowUp" || k === "ArrowDown")) {
         e.preventDefault();
@@ -2485,7 +2531,7 @@
       else if (k === "End") { e.preventDefault(); selectSlide(n - 1); }
       else if ((k === "Delete" || k === "Backspace") && n) { e.preventDefault(); removeAt(slideIdx); }
     });
-    collWatch.add(() => { paintSlideShows(); if (view === "slides" && !(document.activeElement && document.activeElement.classList.contains("sl-title"))) paintSlides(); paintSlSync(); });
+    collWatch.add(() => { if (SHARED) buttons.slides.hidden = !slideShows().length && !URLQ.get("show"); paintSlideShows(); if (view === "slides" && !(document.activeElement && document.activeElement.classList.contains("sl-title"))) paintSlides(); paintSlSync(); });
     // the side bar's Slide shows section
     const slList = el("div", { class: "slist" });
     const slSec = section("Slide shows", slList);
@@ -2495,7 +2541,8 @@
       ico("plus", 15)), slSec.querySelector("summary .n"));
     function paintSlideShows() {
       const shows = slideShows();
-      slSec.hidden = !!SHARED;
+      slSec.hidden = !!SHARED && !shows.length;
+      slSec.querySelector(".secact").hidden = slRO;
       slSec.querySelector(".n").textContent = shows.length ? String(shows.length) : "";
       slList.replaceChildren(...(shows.length ? shows.map((s) => el("div", { class: `nrow srow${view === "slides" && curShow === s.id ? " sel" : ""}`, style: "--d:0" },
         el("button", { type: "button", class: "nlabel", title: s.title, "aria-current": view === "slides" && curShow === s.id ? "true" : null, onclick: () => openSlideShow(s.id) },
@@ -3149,6 +3196,8 @@
   const SHARED = /\/_share\/(s_[A-Za-z0-9_-]+)\//.exec(location.pathname) || /^\/_for\//.exec(location.pathname);
   const FOR = !!SHARED && SHARED[0] === "/_for/";  // a people share: signed in by email, no link token
   const OWNER_API = (p) => at("_owner", p);
+  // 027: what the share's _info says is handed to the slide shows (set below), and a check while presenting
+  let shareInfoHook = null, shareCheck = () => null;
   let ownerP = null, ownerMe = null;
   const isOwner = () => ownerP || (ownerP = (SHARED || location.protocol === "file:") ? Promise.resolve(false)
     : fetch(OWNER_API("me"), { cache: "no-store", credentials: "same-origin", headers: { accept: "application/json" } })
@@ -3224,7 +3273,8 @@
       const path = s.scope.type === "path";
       const sec = (t, ...kids) => el("section", { class: "shsec" }, el("h3", {}, t), ...kids);
       fill(
-        el("div", { class: "shtop" }, el("div", { class: "l1" }, el("span", { class: "shlabel big" }, s.label || s.share), chip(s.status)),
+        el("div", { class: "shtop" }, el("div", { class: "l1" }, el("span", { class: "shlabel big" }, s.label || s.share), chip(s.status),
+          s.gone ? el("span", { class: "shchip gone" }, "show deleted") : null),
           el("div", { class: "l2" }, s.what), el("div", { class: "l2" }, `made ${when(s.created)}${s.by && s.by !== "cli" ? ` by ${s.by}` : ""} · ${s.versions ? "every version" : "current versions only"}`)),
         active && !people ? sec("Link", linkBox,
           el("div", { class: "shacts" },
@@ -3253,8 +3303,12 @@
             el("button", { type: "button", class: "shbtn", onclick: () => act(async () => { await api("PATCH", `shares/${sid}`, { ttl: ext.value }); detail(sid); }) }, "from now")) : null),
         sec(`What it shows (${items.items.filter((x) => !x.hidden).length} of ${items.items.length})`,
           path ? el("p", { class: "shp muted" }, s.scope.live === false ? "A snapshot: later publishes stay out." : "Later publishes into it appear too. The eye hides or shows one.") : null,
-          el("div", { class: "shitems" }, items.items.map((x) => el("div", { class: `shitem${x.hidden ? " off" : ""}` },
-            el("span", { class: "nl", title: x.address }, x.title), el("span", { class: "muted loc" }, x.location || ""),
+          s.scope.type === "collection" ? el("p", { class: "shp muted" }, s.gone ? "The slide show was deleted, so this share shows nothing until it is brought back (Undo)."
+            : s.scope.live === false ? "A snapshot: the slides it had when shared, in order. A slide shows its newest version unless it is pinned."
+              : "Follows the slide show: your edits, its order and its name reach them on their next load. Unpublished slides stay out.") : null,
+          el("div", { class: "shitems" }, items.items.map((x, i) => el("div", { class: `shitem${x.hidden ? " off" : ""}` },
+            el("span", { class: "nl", title: x.address }, s.scope.type === "collection" ? `${i + 1}. ${x.title}` : x.title),
+            el("span", { class: "muted loc" }, x.v ? `pinned ${x.v.slice(0, 7)}` : x.location || ""),
             path && active ? el("button", { type: "button", class: "shic", title: x.hidden ? "Show it" : "Hide it", "aria-label": `${x.hidden ? "Show" : "Hide"} ${x.title}`,
               onclick: () => act(async () => {
                 const byFolder = (s.hide || []).find((h) => h.startsWith("location:") && (x.location === h.slice(9) || x.location.startsWith(h.slice(9) + "/")));
@@ -3302,6 +3356,7 @@
         out.replaceChildren();
       };
       const vers = el("input", { type: "checkbox" }), snap = el("input", { type: "checkbox" });
+      const snapText = el("span", {});
       const out = el("div", { class: "shout" });
       const req = (dry) => {
         const p = choices[Number(what.value)];
@@ -3314,8 +3369,11 @@
         out.replaceChildren(note("Looking…"));
         try {
           const d = await api("POST", "shares", req(true));
-          out.replaceChildren(el("p", { class: "shp" }, `It would show ${d.count} artefact${d.count === 1 ? "" : "s"}:`),
-            el("div", { class: "shitems" }, d.items.slice(0, 60).map((x) => el("div", { class: "shitem" }, el("span", { class: "nl" }, x.title), el("span", { class: "muted loc" }, x.location)))),
+          const slides = d.scope.type === "collection";
+          out.replaceChildren(el("p", { class: "shp" }, slides ? `It would show ${d.count} slide${d.count === 1 ? "" : "s"}, in this order (unpublished ones stay out):`
+            : `It would show ${d.count} artefact${d.count === 1 ? "" : "s"}:`),
+            el("div", { class: "shitems" }, d.items.slice(0, 60).map((x, i) => el("div", { class: "shitem" },
+              el("span", { class: "nl" }, slides ? `${i + 1}. ${x.title}` : x.title), el("span", { class: "muted loc" }, x.v ? `pinned ${x.v.slice(0, 7)}` : x.location)))),
             ...(d.count > 60 ? [el("p", { class: "shp muted" }, `and ${d.count - 60} more`)] : []),
             el("div", { class: "shacts" }, el("button", { type: "button", class: "shbtn shgo", onclick: make }, ico("link", 14), " Make the link")));
         } catch (e) { out.replaceChildren(note(`Couldn't: ${e.message}`, true)); }
@@ -3332,7 +3390,12 @@
           box.querySelector("input").select();
         } catch (e) { out.replaceChildren(note(`Couldn't: ${e.message}`, true)); }
       };
-      const paintSnap = () => { snap.closest("label").hidden = choices[Number(what.value)].scope.type !== "path"; out.replaceChildren(); };
+      const paintSnap = () => {
+        const t = choices[Number(what.value)].scope.type;
+        snap.closest("label").hidden = t !== "path" && t !== "collection";
+        snapText.textContent = t === "collection" ? " Only the slides there now (later edits to the show stay out)" : " Only what's there now (later publishes stay out)";
+        out.replaceChildren();
+      };
       what.onchange = paintSnap;
       fill(
         el("label", { class: "shf" }, el("span", {}, "What"), what),
@@ -3341,7 +3404,7 @@
         el("label", { class: "shf" }, el("span", {}, "Name"), label),
         el("label", { class: "shf" }, el("span", {}, "For"), ttl),
         el("label", { class: "shck" }, vers, " Earlier versions too"),
-        el("label", { class: "shck" }, snap, " Only what's there now (later publishes stay out)"),
+        el("label", { class: "shck" }, snap, snapText),
         el("div", { class: "shacts" }, el("button", { type: "button", class: "shbtn", onclick: look }, "See what it shows")),
         out);
       paintSnap();
@@ -3371,6 +3434,7 @@
     return { label: loc ? `The folder ${loc}` : `Everything in ${nodes[0]}`, name: name || loc || nodes[0], scope: { type: "path", node: nodes[0], location: loc || null } };
   }
   const artPreset = (r) => ({ label: `The artefact “${r.c.title || r.name}”`, name: r.c.title || r.name, scope: { type: "artefact", address: r.bpath } });
+  const showPreset = (s) => ({ label: `The slide show “${s.title}”`, name: s.title, scope: { type: "collection", id: s.id } });
 
   // The recipient's side, under a share link
   if (SHARED) {
@@ -3378,11 +3442,15 @@
     const base = location.pathname.slice(0, location.pathname.indexOf(SHARED[0]) + SHARED[0].length);
     const ended = () => {
       if (document.querySelector(".shended")) return;
+      dispatchEvent(new Event("sdlc-share-ended"));
       document.body.append(el("div", { class: "shended", role: "alertdialog", "aria-label": "This share has ended" },
         el("div", {}, el("h2", {}, "This share has ended"), el("p", {}, "Ask whoever sent it for a new link."))));
     };
     const check = () => fetch(base + "_info", { cache: "no-store", credentials: "same-origin" })
-      .then((r) => { if (r.status === 401) { ended(); return null; } return r.ok ? r.json() : null; }).catch(() => null);
+      .then((r) => { if (r.status === 401) { ended(); return null; } return r.ok ? r.json() : null; }).catch(() => null)
+      .then((info) => { if (info && shareInfoHook) shareInfoHook(info); return info; });
+    let lastCheck = Date.now();
+    shareCheck = () => { if (Date.now() - lastCheck > 10000) { lastCheck = Date.now(); check(); } };  // at most every 10 s
     check().then((info) => {
       if (!info) return;
       // a link share has one root; a people share's page shows every share naming them, so one root each
@@ -3760,12 +3828,13 @@
   // deleted show is kept as {id, deleted} so a merge can't bring it back. `kind` leaves room for groups (025.B1).
   const COLL_KEY = "sdlc-artefacts-collections-v1";
   const coll = (() => {
+    if (SHARED) return {};  // 027: a recipient's slide shows come from the share (seedShared), never this browser's own
     try { const v = JSON.parse(localStorage.getItem(COLL_KEY) || "null"); if (v && typeof v === "object" && !Array.isArray(v)) return v; } catch { /* none */ }
     return {};
   })();
   const collWatch = new Set(), collDirty = new Set();
   let collSynced = false, collPushT = 0;
-  const saveColl = () => { try { localStorage.setItem(COLL_KEY, JSON.stringify(coll)); } catch { /* private mode */ } };
+  const saveColl = () => { if (SHARED) return; try { localStorage.setItem(COLL_KEY, JSON.stringify(coll)); } catch { /* private mode */ } };
   const collStamp = (r) => (r ? Number(r.deleted || r.updated || 0) : -1);
   const collChanged = () => { saveColl(); collWatch.forEach((f) => f()); };
   function mergeColls(remote) {  // returns whether anything here changed
@@ -3791,6 +3860,14 @@
       catch (e) { if (e.status === 404 || e.status === 401) setCollSynced(false); }
     }, 400);
   };
+  // send what's waiting now (before a share is made of a show only just changed); throws when the site refuses
+  async function flushColls() {
+    clearTimeout(collPushT);
+    if (!collSynced || !collDirty.size) return;
+    const send = {};
+    for (const id of collDirty) if (coll[id]) send[id] = coll[id];
+    mergeColls((await api("PUT", "collections", { collections: send })).collections);
+  }
   async function pullColls() {
     if (!(await isOwner())) return;
     try {
@@ -3847,6 +3924,40 @@
     return was;
   }
   const restoreShow = (rec) => putShow({ ...rec }, false);
+  // 027: a slide fixed to one version (a commit), or following new ones again (null)
+  function pinSlide(id, idx, v) {
+    const s = getShow(id); if (!s || !s.items[idx]) return s;
+    const items = [...s.items]; items[idx] = v ? { a: items[idx].a, v } : { a: items[idx].a };
+    return putShow({ ...s, items });
+  }
+  // Under a share (027): the slide shows shared with them, from the share's _info (a link share has one, a people
+  // share one per share naming them), read-only and in memory; each check (every minute) brings the owner's edits
+  let shareSeen = false;
+  shareInfoHook = (info) => {
+    shareSeen = true;
+    const list = info.kind === "people" ? info.shares || [] : [info];
+    const keep = new Set();
+    let changed = false;
+    for (const x of list) {
+      const c = x && x.collection;
+      if (!c || !c.id) continue;
+      keep.add(c.id);
+      const rec = { id: c.id, kind: "slides", title: c.title || "Slide show", items: Array.isArray(c.items) ? c.items : [], opts: c.opts || {}, created: "", updated: 0 };
+      if (JSON.stringify(coll[c.id]) !== JSON.stringify(rec)) { coll[c.id] = rec; changed = true; }
+    }
+    for (const id of Object.keys(coll)) if (!keep.has(id)) { delete coll[id]; changed = true; }
+    if (changed || !list.some((x) => x && x.collection)) collWatch.forEach((f) => f());
+  };
+  // "Deleted", with Undo; when the show has live shares, they end with it (until Undo brings it back)
+  function deletedToast(was, undo) {
+    const t = `Deleted “${was.title}”`;
+    toast(t, "Undo", undo);
+    if (collSynced) api("GET", "shares").then((d) => {
+      if ((d.shares || []).some((x) => x.status === "active" && x.scope.type === "collection" && x.scope.id === was.id && x.scope.live !== false)) {
+        toast(`${t}: its live shares end too, until you undo`, "Undo", undo);
+      }
+    }).catch(() => null);
+  }
   function undoShow(id, back = false) {
     const from = back ? redos : undos, to = back ? undos : redos;
     const s = getShow(id), st = stackOf(from, id);
@@ -3887,6 +3998,7 @@
   }
   const slideUrl = (r) => {
     const file = r.c.type === "pdf" && r.c.source ? r.c.source.split("/").pop() : "";
+    if (r.pin && r.pin !== r.c.current) return at("_v", r.bpath, r.pin) + "/" + file;  // 027: a pinned slide's version
     return file ? at(r.bpath, file) : at(r.bpath) + "/";
   };
   const playable = (r) => !!r && !r.c.unpublished && !r.c.deleted;
@@ -4008,7 +4120,7 @@
       const f = frames[1 - cur], want = src(nx);
       if (f.dataset.src !== want) { f.dataset.src = want; f.src = want; }
     }
-    function go(n) { if (n < 0 || n >= list.length) return; k = n; black.hidden = true; paint(); }
+    function go(n) { if (n < 0 || n >= list.length) return; k = n; black.hidden = true; paint(); shareCheck(); }
     function wake() {
       ov.classList.remove("idle"); clearTimeout(idleT);
       idleT = setTimeout(() => ov.classList.add("idle"), 2500);
@@ -4048,12 +4160,14 @@
     }
     const onFs = () => { if (fsEl() === ov) fs = true; else if (fs) leave(); };
     function leave() {
+      removeEventListener("sdlc-share-ended", leave);
       document.removeEventListener("keydown", onKey, true);
       document.removeEventListener("fullscreenchange", onFs); document.removeEventListener("webkitfullscreenchange", onFs);
       if (fsEl()) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch { /* gone */ } }
       ov.remove(); document.body.classList.remove("presenting");
       clearTimeout(idleT);
     }
+    addEventListener("sdlc-share-ended", leave);  // 027: revoked while presenting: out of full screen, to the notice
     document.addEventListener("keydown", onKey, true);
     document.addEventListener("fullscreenchange", onFs); document.addEventListener("webkitfullscreenchange", onFs);
     ov.addEventListener("mousemove", wake);

@@ -8,8 +8,14 @@
 //   whose repo location is in a folder, less those hidden. Everything a recipient fetches goes through one gate,
 //   `shareAccess`: pages and files of visible artefacts, the viewer's own files, and the indexes, feed and metadata
 //   cut down to the visible set. Anything else is refused, `_` keys it doesn't know included.
+// * A slide show (027): scope {type: "collection", id, live}. Its visible set is the show's slides that are still
+//   published, in the show's order; a live one reads the owner's store (_owner/collections.json) and follows edits
+//   at once (the store's etag is in the cache key), a snapshot reads the copy in rec.collection. A slide pinned to a
+//   version (`v`) opens that one version under _v/ too (vis.pins), without opening the artefact's other versions.
+//   A live share of a deleted show shows nothing (vis.gone): every request gets "This share has ended".
 // * The registry (_shares/) is never served as a file, to anyone.
 import { enc, unb64u, cookie } from "./auth.js";
+import { COLL_KEY, loadCollections, getShow } from "./collections.js";
 
 export const SHARES_KEY = "_shares/shares.json", SHARE_COOKIE = "sdlc_share";
 const MAX_NODES = 400, MAX_ARTS = 5000, CACHE_MS = 15000;
@@ -57,11 +63,16 @@ function hidden(rec, addr, loc) {
 // The artefacts a share shows, and every node above them (so the indexes on the way can be cut down to them)
 const cache = new Map();
 export async function visibleSet(env, rec, rev) {
-  const ck = `${rec.id}|${rev}|${rec.gen || 1}`;
+  const sc = rec.scope || {};
+  const liveShow = sc.type === "collection" && !rec.collection;
+  let tag = "";
+  if (liveShow) { const h = await env.BUCKET.head(COLL_KEY); tag = h ? h.etag : "none"; }
+  const ck = `${rec.id}|${rev}|${rec.gen || 1}|${tag}`;
   const hit = cache.get(ck);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.vis;
   const arts = new Map();  // address → its child entry in its node's index
-  const sc = rec.scope || {};
+  const pins = new Map();  // address → the commits pinned by a slide (027)
+  let order = null, items = null, show = null, gone = false;
   const ok = (c) => c && c.kind !== "node" && !c.deleted && !c.unpublished;
   if (sc.type === "artefact" && sc.address) {
     const i = sc.address.lastIndexOf("/");
@@ -82,13 +93,34 @@ export async function visibleSet(env, rec, rev) {
         arts.set(a, c);
       }
     }
+  } else if (sc.type === "collection") {
+    const src = rec.collection || (liveShow ? getShow((await loadCollections(env)).doc, sc.id) : null);
+    if (!src) gone = true;
+    else {
+      show = { id: sc.id, title: src.title || "Untitled slide show", opts: src.opts || {} };
+      order = []; items = [];
+      const idx = new Map();
+      for (const it of (Array.isArray(src.items) ? src.items : []).slice(0, MAX_ARTS)) {
+        const a = it && it.a;
+        if (typeof a !== "string" || arts.has(a)) continue;
+        const i = a.lastIndexOf("/");
+        if (i < 0) continue;
+        const parent = a.slice(0, i);
+        if (!idx.has(parent)) { if (idx.size >= MAX_NODES) break; idx.set(parent, await readJSON(env, nodeIndex(parent))); }
+        const c = ((idx.get(parent) || {}).children || {})[a.slice(i + 1)];
+        if (!ok(c)) continue;
+        arts.set(a, c); order.push(a);
+        items.push(it.v ? { a, v: it.v } : { a });
+        if (it.v) pins.set(a, new Set([it.v]));
+      }
+    }
   }
   const nodes = new Set();
   for (const a of arts.keys()) {
     const parts = a.split("/");
     for (let i = 0; i < parts.length; i++) nodes.add(parts.slice(0, i).join("/"));
   }
-  const vis = { arts, nodes };
+  const vis = { arts, nodes, pins, order, items, show, gone };
   cache.set(ck, { at: Date.now(), vis });
   if (cache.size > 200) cache.delete(cache.keys().next().value);
   return vis;
@@ -101,7 +133,7 @@ export function shareAccess(vis, rec, key) {
   if (key.startsWith("_v/")) {
     const rest = key.slice(3);
     const a = owner(vis, rest);
-    return a && rec.allow && rec.allow.versions ? { how: "allow", key } : { how: "deny" };
+    return a && ((rec.allow && rec.allow.versions) || pinned(vis, a, rest)) ? { how: "allow", key } : { how: "deny" };
   }
   const a = owner(vis, key);
   if (a) return key === `${a}/_/index.json` ? { how: "meta", key, addr: a } : { how: "allow", key };
@@ -112,6 +144,15 @@ export function shareAccess(vis, rec, key) {
     if (key === base + "index.html" || key === (n ? `${n}/index.html` : "index.html")) return { how: "allow", key };
   }
   return { how: "deny" };
+}
+// a version a slide pins: _v/<address>/<commit>/…
+function pinned(vis, a, rest) {
+  const set = vis.pins && vis.pins.get(a);
+  return !!set && set.has(rest.slice(a.length + 1).split("/")[0]);
+}
+// what a recipient's viewer is told about the slide show it may open (027), or null
+export function collectionOf(vis) {
+  return vis.show ? { ...vis.show, items: vis.items || [] } : null;
 }
 export function owner(vis, key) {
   let best = null;
@@ -145,7 +186,8 @@ export async function filtered(env, vis, rec, acc) {
   }
   if (acc.how === "meta") {
     if (versions) return doc;
-    const out = { ...doc, versions: (doc.versions || []).filter((v) => v.commit === doc.current) };
+    const pin = (vis.pins && vis.pins.get(acc.addr)) || new Set();
+    const out = { ...doc, versions: (doc.versions || []).filter((v) => v.commit === doc.current || pin.has(v.commit)) };
     delete out.moves;
     return out;
   }
@@ -232,7 +274,7 @@ export function sharesFor(reg, email) {
 }
 // the union of their visible sets; earlier versions only of artefacts a share allowing them shows
 export async function unionSet(env, recs, rev) {
-  const arts = new Map(), nodes = new Set(), versionsFor = new Set(), byArt = new Map();
+  const arts = new Map(), nodes = new Set(), versionsFor = new Set(), byArt = new Map(), pins = new Map();
   for (const r of recs) {
     const v = await visibleSet(env, r, rev);
     for (const [a, c] of v.arts) {
@@ -242,13 +284,14 @@ export async function unionSet(env, recs, rev) {
       byArt.get(a).push(r);
     }
     for (const n of v.nodes) nodes.add(n);
+    for (const [a, cs] of v.pins || []) { if (!pins.has(a)) pins.set(a, new Set()); for (const c of cs) pins.get(a).add(c); }
   }
-  return { arts, nodes, versionsFor, byArt };
+  return { arts, nodes, versionsFor, byArt, pins };
 }
 export function unionAccess(vis, key) {
   if (key.startsWith("_v/")) {
     const a = owner(vis, key.slice(3));
-    return a && vis.versionsFor.has(a) ? { how: "allow", key } : { how: "deny" };
+    return a && (vis.versionsFor.has(a) || pinned(vis, a, key.slice(3))) ? { how: "allow", key } : { how: "deny" };
   }
   return shareAccess(vis, { allow: { versions: false } }, key);
 }

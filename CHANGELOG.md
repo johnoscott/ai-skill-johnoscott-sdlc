@@ -2,6 +2,20 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 027 Sharing slide shows — 2026-12-10
+
+- **Share a slide show**: **Share**, beside Slideshow, sends a show as a link or to named people. **Live** by
+  default (your later edits, order and name reach them), or "only the slides there now" (a snapshot of the list).
+- **A view-only recipient**: the link opens the show in the Slides view — step through, the grid, zoom, shape,
+  Picture/Live (their own) and present — with no editing, adding, pinning or sharing, and nothing else on the site.
+- **Pin this version**: fixes a slide to the version it is at now, for presenting and for anyone it's shared with;
+  the caption says when there's a newer one.
+- **Ending it**: revoking ends a presentation within a step; deleting a show ends its live shares (Undo brings them
+  back; snapshots go on); an unpublished slide drops out.
+- **CLI**: `artefacts.py slides` / `slides show <id>`, and `share --slides <id or title> [--snapshot] [--to …]`.
+- **Fixed**: the Shares panel showed its Emails row for "Anyone with the link".
+- Five demo artefacts (Lantern, a made-up bike share) under `artefacts/demo/`.
+
 ## 026 Slides: slide shows of artefacts, and presenting — 2026-12-10
 
 - **A Slides view** (⌘7) in the artefacts viewer, laid out as Google Slides: the show's name and **Slideshow ▾**

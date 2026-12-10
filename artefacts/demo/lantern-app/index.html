@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern: app mockups</title>
+<link rel="stylesheet" href="house.css">
+<script src="house.js"></script>
+<style>
+  /* Hi-fi mockups in the house style: real type, colour and content, light and dark from house.css.
+     Each screen is a .screen in a device frame (phone or desktop), with numbered .note markers
+     matching the notes under it. Build screens from the house tokens (var(--accent) and so on), so a
+     change to the house style restyles the mockups too. */
+  body { background: var(--sunk); }
+  header { padding: 28px 32px 8px; }
+  header h1 { margin: 0; font-size: 1.5rem; }
+  header p { margin: .3em 0 0; color: var(--muted); }
+  .board { display: flex; flex-wrap: wrap; gap: 48px 40px; align-items: flex-start; padding: 24px 32px 64px; }
+  .shot { display: grid; gap: 10px; }
+  .shot > h2 { font-size: .95rem; margin: 0; }
+  .shot > h2 small { font-weight: 400; color: var(--muted); margin-left: .4em; }
+  .shot > ol { margin: 0; padding-left: 1.3em; font-size: .85rem; color: var(--muted); max-width: 36ch; }
+
+  .screen { position: relative; background: var(--bg); overflow: hidden; display: flex; flex-direction: column;
+            box-shadow: var(--shadow), 0 0 0 1px var(--line); font-size: 14px; line-height: 1.45; }
+  .phone { width: 320px; height: 660px; border-radius: 38px; border: 10px solid #0d0d0f; }
+  .phone::before { content: ""; position: absolute; top: 8px; left: 50%; translate: -50% 0; width: 92px; height: 24px; border-radius: 14px; background: #0d0d0f; z-index: 3; }
+  .desktop { width: 900px; height: 560px; border-radius: 10px; }
+  .chrome { height: 34px; flex: none; display: flex; align-items: center; gap: 7px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .chrome i { width: 11px; height: 11px; border-radius: 50%; background: var(--line); }
+  .chrome i:nth-child(1) { background: #ff5f57 } .chrome i:nth-child(2) { background: #febc2e } .chrome i:nth-child(3) { background: #28c840 }
+  .chrome span { margin-left: 14px; flex: 1; max-width: 360px; height: 22px; border-radius: 6px; background: var(--sunk); color: var(--muted); font-size: 12px; line-height: 22px; padding: 0 10px; }
+
+  .status { display: flex; justify-content: space-between; padding: 14px 22px 6px; font-size: 12px; font-weight: 600; }
+  .appbar { display: flex; align-items: center; justify-content: space-between; padding: 8px 18px 12px; }
+  .appbar h3 { margin: 0; font-size: 22px; }
+  .avatar { width: 34px; height: 34px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--good)); flex: none; }
+  .scroll { flex: 1; overflow: hidden; padding: 0 16px; display: flex; flex-direction: column; gap: 12px; }
+  .hero { border-radius: 18px; padding: 16px; color: var(--accent-fg); background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 60%, var(--good))); }
+  .hero b { display: block; font-size: 26px; margin: 4px 0 2px; }
+  .hero small { opacity: .85; }
+  .item { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+  .item .ic { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+  .item div { flex: 1; min-width: 0; } .item div small { display: block; color: var(--muted); }
+  .item .amt { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tabbar { display: flex; justify-content: space-around; padding: 10px 0 22px; border-top: 1px solid var(--line); background: var(--surface); font-size: 11px; color: var(--muted); }
+  .tabbar span { display: grid; justify-items: center; gap: 3px; } .tabbar span::before { content: ""; width: 20px; height: 20px; border-radius: 6px; background: currentColor; opacity: .5; }
+  .tabbar .on { color: var(--accent); } .tabbar .on::before { opacity: 1; }
+
+  .app { flex: 1; display: grid; grid-template-columns: 200px 1fr; min-height: 0; }
+  .nav { background: var(--surface); border-right: 1px solid var(--line); padding: 16px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .nav b { padding: 0 10px 12px; font-size: 15px; }
+  .nav a { padding: 7px 10px; border-radius: 8px; color: var(--muted); text-decoration: none; }
+  .nav a.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .content { padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .top { display: flex; align-items: center; gap: 10px; } .top h3 { margin: 0; font-size: 20px; flex: 1; }
+  .search { width: 220px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--muted); padding: 0 10px; line-height: 30px; font-size: 13px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .stat small { color: var(--muted); } .stat b { display: block; font-size: 24px; } .stat .up { color: var(--good); font-size: 12px; }
+  .chart { flex: 1; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; align-items: flex-end; gap: 8px; min-height: 0; }
+  .chart span { flex: 1; height: var(--h); border-radius: 5px 5px 2px 2px; background: color-mix(in srgb, var(--accent) 35%, var(--surface)); }
+  .chart span:last-child { background: var(--accent); }
+
+  .note { position: absolute; z-index: 4; width: 24px; height: 24px; border-radius: 50%; background: var(--bad); color: #fff;
+          font: 700 12px/24px var(--font); text-align: center; font-style: normal; box-shadow: 0 0 0 3px var(--bg); }
+  /* the thumbnail: every screen on one row, scaled to the 1200px-wide shot */
+  [data-thumbnail] .board { flex-wrap: nowrap; zoom: .66; }
+  [data-thumbnail] .note, [data-thumbnail] .shot > ol { display: none; }
+
+  /* Lantern: the map and the ride */
+  .map { position: relative; flex: 1; margin: 0 -16px; min-height: 0;
+         background:
+           linear-gradient(105deg, transparent 46%, color-mix(in srgb, var(--accent) 22%, var(--sunk)) 46% 52%, transparent 52%),
+           linear-gradient(15deg, transparent 60%, var(--line) 60% 61.5%, transparent 61.5%),
+           linear-gradient(170deg, transparent 30%, var(--line) 30% 31.5%, transparent 31.5%),
+           linear-gradient(80deg, transparent 72%, var(--line) 72% 73%, transparent 73%),
+           var(--sunk); }
+  .dock { position: absolute; translate: -50% -50%; min-width: 30px; height: 30px; border-radius: 15px; padding: 0 8px;
+          display: grid; place-items: center; font-weight: 700; font-size: 12px; color: var(--accent-fg);
+          background: var(--accent); box-shadow: 0 0 0 3px var(--bg), var(--shadow); }
+  .dock.low { background: var(--warn); } .dock.empty { background: var(--muted); }
+  .dock.me { min-width: 16px; height: 16px; padding: 0; background: var(--good); box-shadow: 0 0 0 6px color-mix(in srgb, var(--good) 25%, transparent); }
+  .sheet { margin: -18px -16px 0; position: relative; z-index: 2; background: var(--surface); border-radius: 20px 20px 0 0;
+           padding: 14px 18px 12px; box-shadow: 0 -6px 20px rgb(0 0 0 / .08); display: grid; gap: 8px; }
+  .sheet .grab { width: 36px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 4px; }
+  .sheet h4 { margin: 0; font-size: 17px; } .sheet small { color: var(--muted); }
+  .bikes { display: flex; gap: 6px; } .bikes i { flex: 1; height: 8px; border-radius: 4px; background: var(--accent); }
+  .bikes i.off { background: var(--line); }
+  .big { display: block; text-align: center; font: 700 56px/1 var(--font); font-variant-numeric: tabular-nums; letter-spacing: -.02em; margin-top: 18px; }
+  .sub { display: block; text-align: center; color: var(--muted); }
+  .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+  .trio div { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 4px; }
+  .trio b { display: block; font-size: 18px; } .trio small { color: var(--muted); font-size: 11px; }
+  .route { height: 150px; border-radius: 16px; border: 1px solid var(--line);
+           background: radial-gradient(circle at 18% 78%, var(--good) 6px, transparent 7px),
+                       radial-gradient(circle at 82% 22%, var(--accent) 6px, transparent 7px), var(--sunk); position: relative; overflow: hidden; }
+  .route svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .btn.block { display: block; width: 100%; text-align: center; padding: 12px; border-radius: 14px; font-weight: 600; }
+  .stations { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .stations div { display: grid; grid-template-columns: 1fr 140px 60px; gap: 12px; align-items: center; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 13px; }
+  .stations div:first-child { border-top: 0; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  .fillbar { display: block; height: 8px; border-radius: 4px; background: var(--sunk); overflow: hidden; }
+  .fillbar i { display: block; height: 100%; width: var(--f); background: var(--accent); }
+  .fillbar.low i { background: var(--warn); } .fillbar.high i { background: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Lantern: app mockups</h1>
+  <p>Hi-fi mockups · Lantern, a demo product · 2026-12-10</p>
+</header>
+
+<main class="board">
+  <section class="shot">
+    <h2>1 · Find a bike <small>phone</small></h2>
+    <div class="screen phone">
+      <div class="status"><span>8:12</span><span>●●● ▮</span></div>
+      <div class="appbar"><h3>Nearby</h3><div class="avatar"></div></div>
+      <div class="map">
+        <span class="dock" style="left:30%;top:24%">7</span>
+        <span class="dock low" style="left:72%;top:34%">2</span>
+        <span class="dock" style="left:58%;top:62%">11</span>
+        <span class="dock empty" style="left:20%;top:70%">0</span>
+        <span class="dock me" style="left:44%;top:46%"></span>
+      </div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div class="row" style="display:flex;justify-content:space-between;align-items:baseline"><h4>Market Square</h4><small>3 min walk</small></div>
+        <div class="bikes"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="off"></i><i class="off"></i></div>
+        <small>7 bikes · 2 free docks · updated just now</small>
+        <button class="btn primary block">Scan to unlock</button>
+      </div>
+      <i class="note" style="top:168px;left:70px">1</i>
+      <i class="note" style="bottom:150px;right:20px">2</i>
+    </div>
+    <ol><li>Each dock shows its bike count; amber when two or fewer, grey when empty.</li>
+        <li>The nearest dock with bikes opens by itself, one tap from unlocking.</li></ol>
+  </section>
+
+  <section class="shot">
+    <h2>2 · Riding <small>phone</small></h2>
+    <div class="screen phone">
+      <div class="status"><span>8:31</span><span>●●● ▮</span></div>
+      <div class="appbar"><h3>Riding</h3><span class="pill">Bike 214</span></div>
+      <div class="scroll">
+        <span class="big">18:42</span><span class="sub">free for the first 30 minutes</span>
+        <div class="trio"><div><b>4.1 km</b><small>distance</small></div><div><b>13 km/h</b><small>average</small></div><div><b>0.6 kg</b><small>CO₂ saved</small></div></div>
+        <div class="route"><svg viewBox="0 0 280 150" preserveAspectRatio="none"><path d="M50 117 C 90 110, 80 70, 130 66 S 190 60, 200 40 S 220 34, 230 33" fill="none" stroke="var(--accent)" stroke-width="4" stroke-linecap="round" stroke-dasharray="1 9"/></svg></div>
+        <div class="item"><span class="ic">M</span><div>Mill Lane<small>Ends here · 10 free docks</small></div><span class="amt">6 min</span></div>
+      </div>
+      <div style="padding:10px 16px 22px"><button class="btn block" style="border:1px solid var(--line)">End ride at a dock</button></div>
+      <i class="note" style="top:110px;right:24px">3</i>
+    </div>
+    <ol start="3"><li>The time is the biggest thing on the screen, with what it costs next to it.</li></ol>
+  </section>
+
+  <section class="shot">
+    <h2>3 · Fleet <small>desktop, operations</small></h2>
+    <div class="screen desktop">
+      <div class="chrome"><i></i><i></i><i></i><span>ops.lantern.example/fleet</span></div>
+      <div class="app">
+        <nav class="nav"><b>Lantern ops</b><a class="on">Fleet</a><a>Stations</a><a>Rebalancing</a><a>Repairs</a><a>Reports</a></nav>
+        <div class="content">
+          <div class="top"><h3>Fleet · this morning</h3><span class="search">Find a station or bike…</span><button class="btn primary">Send the van</button></div>
+          <div class="stats">
+            <div class="stat"><small>Bikes out now</small><b>71%</b><span class="up">▲ 6 pts on last week</span></div>
+            <div class="stat"><small>Rides today</small><b>1,284</b><span class="up">▲ 14%</span></div>
+            <div class="stat"><small>Stations needing a visit</small><b>3</b><span class="up" style="color:var(--warn)">before 9 am</span></div>
+          </div>
+          <div class="stations">
+            <div><span>Station</span><span>Full</span><span>Bikes</span></div>
+            <div><span>Station Road</span><span class="fillbar high"><i style="--f:94%"></i></span><span>19 / 20</span></div>
+            <div><span>Market Square</span><span class="fillbar"><i style="--f:44%"></i></span><span>7 / 16</span></div>
+            <div><span>Library Green</span><span class="fillbar low"><i style="--f:17%"></i></span><span>2 / 12</span></div>
+            <div><span>Mill Lane</span><span class="fillbar low"><i style="--f:0%"></i></span><span>0 / 10</span></div>
+          </div>
+        </div>
+      </div>
+      <i class="note" style="top:118px;left:420px">4</i>
+      <i class="note" style="bottom:64px;right:40px">5</i>
+    </div>
+    <ol start="4"><li>Three numbers for the morning briefing.</li><li>Stations sorted by how far they are from half full: red to empty some, amber to fill.</li></ol>
+  </section>
+</main>
+</body>
+</html>
