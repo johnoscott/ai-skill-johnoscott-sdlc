@@ -48,6 +48,14 @@ command.
 | `tests/test_install_records.py` (8): Codex at both scopes; an old Codex install moved with an edit kept; hook-only with no skills folder; an old hook-only record moved and the empty folder removed; Codex beside agy's hook-only install; the agy plugin, Codex and the hook with no conflicts; doctor's pointer | pass |
 | Full suite, ruff | 327 passed; clean |
 
-## 5. Clone G (deck-factory)
+## 5. Clone G (deck-factory), from commit 9b080ae
 
-Waiting: the re-installs from commit 9b080ae, then `codex exec` and agy in clone G.
+The deck-factory clone G session installed from a detached worktree of the pack (later removed).
+
+| Check | Result |
+|---|---|
+| `sdlc install -v codex --scope user` | Moved the pack's skills and record from `~/.agents/skills/` to `~/.codex/skills/`; `~/.agents/skills/` keeps only the user's own three |
+| `sdlc install -v antigravity --scope project --hook --no-skills` | The record moved to `.agents/hooks/sdlc/.sdlc-manifest.json`; `.agents/skills/` keeps the workspace's own fleet, graduate and promote. deck-factory committed the move and dropped its `make doctor` skip |
+| `codex exec` | Lists the pack's skills and the workspace's own; `$quick` loads `~/.codex/skills/quick/SKILL.md` |
+| `agy -p`, every skill | 89 skills, no name twice |
+| deck-factory's `make doctor` | Green |
