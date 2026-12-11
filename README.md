@@ -14,7 +14,7 @@ start with the welcome page, then the feed, the timeline and the sample slide sh
 | vendor | invoke | user scope | project scope |
 |---|---|---|---|
 | **Claude Code** | `/feature` | `~/.claude/skills/` · hook in `~/.claude/settings.json` | `.claude/skills/` · `.claude/settings.json` |
-| **OpenAI Codex** | `$feature` | `~/.agents/skills/` · `~/.codex/hooks.json` | `.agents/skills/` · `.codex/hooks.json` |
+| **OpenAI Codex** | `$feature` | `~/.codex/skills/` · `~/.codex/hooks.json` | `.codex/skills/` · `.codex/hooks.json` |
 | **Cursor** | `/feature` | `~/.cursor/skills/` · `~/.cursor/hooks.json` | `.cursor/skills/` · `.cursor/hooks.json` |
 | **Claude Code plugin** | `/sdlc:feature` | `~/.claude/skills/<namespace>/` (hook inside the plugin) | — |
 | **Google Antigravity** | `/feature` | `~/.gemini/config/skills/` · `~/.gemini/config/hooks.json` | `.agents/skills/` · `.agents/hooks.json` |
@@ -94,8 +94,9 @@ agy's own `/plan` (Planning Mode) wins over a plain skill called `plan`, so for 
 recommended install. It goes to `~/.gemini/config/plugins/<namespace>/`, is switched on in
 `~/.gemini/config/config.json`, carries the pack's agy rules in `rules/AGENTS.md`, and passes
 `agy plugin validate --strict`. It carries no hook, because a plugin's hook would fire in every agy session on the
-machine. `--no-skills` installs only the history hook, into one repo's `.agents/hooks.json` (the same works for
-Claude Code: `-v claude --scope project --hook --no-skills`). Run agy from the project folder:
+machine. `--no-skills` installs only the history hook, into one repo's `.agents/hooks.json`, with its install
+record beside the hook script and no skills folder (the same works for Claude Code:
+`-v claude --scope project --hook --no-skills`). Run agy from the project folder:
 `agy --dangerously-skip-permissions --settings '{"enableTerminalSandbox":false}'`.
 
 **Claude Code and agy in one project:** install both plugins at user scope and both history hooks in the project
@@ -245,10 +246,14 @@ That manifest drives four behaviours:
 - **Hook config** is *merged*: our entry is found by the `sdlc/log_history.py` marker and
   replaced in place, and every other hook in the file is kept. Uninstall removes only our entry,
   and deletes the file only if ours was all it held.
-- **Directory conflicts.** Codex and Antigravity both use `<project>/.agents/skills/`, and their
-  builds differ (`$x` vs `/x`), so the second install refuses unless `--force`. Cursor *also*
-  reads `.agents/skills`, `.claude/skills` and `.codex/skills`, so installing Cursor beside
-  another vendor in one project warns that every skill will appear twice.
+- **Directory conflicts.** Codex installs into `.codex/skills/`, which Codex reads and Antigravity
+  doesn't. Both agents also read `.agents/skills/`, where an install for one would show up in the other.
+  A Codex install made in `.agents/skills/` before 032 is moved by re-installing it. An install never
+  replaces another vendor's in one folder unless `--force`. Cursor *also* reads `.agents/skills`,
+  `.claude/skills` and `.codex/skills`, so installing Cursor beside another vendor in one project warns
+  that every skill will appear twice.
+- **Install records.** Each install records its files in `.sdlc-manifest.json`, in its skills folder; a
+  hook-only install (`--no-skills`) keeps it beside the hook script and makes no skills folder.
 
 The hook's de-dupe state now lives in `.git/sdlc-history-state.json`, which can't be committed.
 The old hook wrote `.claude/hooks/.history-state.json` and needed `.gitignore` lines.
@@ -279,7 +284,7 @@ an `sdlc.yaml` that names its own scripts as hooks, and keeps its app-specific s
 ## Vendor reference (checked 2026-11)
 
 - Claude Code: skills in `~/.claude/skills` / `.claude/skills`; hooks in `settings.json`.
-- Codex: [skills](https://developers.openai.com/codex/skills) (`$HOME/.agents/skills`, `.agents/skills` up to the repo root) · [hooks](https://developers.openai.com/codex/hooks) (`~/.codex/hooks.json`, `<repo>/.codex/hooks.json`; project hooks need a trusted workspace).
+- Codex: [skills](https://developers.openai.com/codex/skills) (`$HOME/.agents/skills`, `.agents/skills` up to the repo root; Codex 0.160.1 also reads `~/.codex/skills` and a project's `.codex/skills`, where the pack installs it, checked 2026-12-11) · [hooks](https://developers.openai.com/codex/hooks) (`~/.codex/hooks.json`, `<repo>/.codex/hooks.json`; project hooks need a trusted workspace).
 - Cursor: [skills](https://cursor.com/docs/skills) (`.cursor/skills`, `~/.cursor/skills`; also reads `.agents`, `.claude`, `.codex` skill dirs; `name` must equal the folder) · [hooks](https://cursor.com/docs/hooks) (`hooks.json` with `"version": 1`, event `stop`; project hooks run from the project root).
 - Antigravity: [skills](https://antigravity.google/docs/skills) (`.agents/skills`, global `~/.gemini/config/skills`) · [hooks](https://antigravity.google/docs/hooks) (`.agents/hooks.json`, `~/.gemini/config/hooks.json`; named hook objects with a `Stop` list).
 
