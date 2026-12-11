@@ -84,9 +84,10 @@ uv run sdlc install -v antigravity --scope project --project-dir . --hook --no-s
 - **Project instructions belong in both rules files.** Claude Code reads `CLAUDE.md` and agy reads `AGENTS.md`.
   Keep the rules in `AGENTS.md` and have `CLAUDE.md` import them with a line holding `@AGENTS.md`, so they are
   written once.
-- **Codex as well?** Codex and agy both read a project's `.agents/skills/`, and each writes its commands
-  differently (`$plan` and `/plan`). `sdlc install` refuses to replace one with the other. `sdlc doctor` warns when
-  agy would load Codex's copy. With the agy plugin, Codex can keep `.agents/skills/` to itself.
+- **Codex as well?** The pack installs Codex into `.codex/skills/` (`~/.codex/skills/` for every project), which
+  Codex reads and agy doesn't. agy never sees Codex's copy, with its `$plan` commands. Both agents also read
+  `.agents/skills/`, so keep the pack out of there. A Codex install made there before feature 032 is moved by
+  running `sdlc install -v codex` again, and `sdlc doctor` warns about one that hasn't been moved.
 
 ## How agy compares with Claude Code
 

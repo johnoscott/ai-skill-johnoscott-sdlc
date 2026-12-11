@@ -678,3 +678,13 @@ artefacts:
     created: '2026-12-10T22:04:47Z'
     tags:
     - test
+  test-032-install-records:
+    title: 'Test 032: install records, and Codex out of agy''s sight'
+    source: artefacts/test-032-install-records
+    kind: md
+    created: '2026-12-11T01:08:06Z'
+    tags:
+    - agent-trial
+    - antigravity
+    - codex
+    - test

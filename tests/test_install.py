@@ -100,8 +100,10 @@ def test_existing_hooks_are_preserved(tmp_path, built):
     assert json.loads(cfg.read_text()) == theirs
 
 
-def test_codex_and_antigravity_share_agents_skills_so_one_refuses(tmp_path, built):
-    installer.install(VENDORS["codex"], "project", tmp_path, build_dir=built("codex"))
+def test_another_vendors_record_in_the_folder_refuses(tmp_path, built):
+    skills = tmp_path / ".agents" / "skills"
+    skills.mkdir(parents=True)
+    (skills / installer.MANIFEST).write_text(json.dumps({"vendor": "codex", "files": {}}))
     with pytest.raises(installer.InstallError, match="already holds the codex build"):
         installer.install(VENDORS["antigravity"], "project", tmp_path, build_dir=built("antigravity"))
 

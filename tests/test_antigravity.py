@@ -151,10 +151,13 @@ def test_plain_and_plugin_together_warn(tmp_path, built):
     assert any("plain Antigravity install is also" in w for w in report.warnings)
 
 
-def test_codex_and_antigravity_never_replace_each_other_silently(tmp_path, built):
+def test_codex_and_antigravity_no_longer_share_a_folder(tmp_path, built):
+    """032: Codex installs into .codex/skills, which agy never reads."""
     installer.install(VENDORS["antigravity"], "project", tmp_path, build_dir=built("antigravity"))
-    with pytest.raises(installer.InstallError, match="already holds the antigravity build"):
-        installer.install(VENDORS["codex"], "project", tmp_path, build_dir=built("codex"))
+    installer.install(VENDORS["codex"], "project", tmp_path, build_dir=built("codex"))
+    assert (tmp_path / ".codex" / "skills" / "plan" / "SKILL.md").exists()
+    assert "$plan" in (tmp_path / ".codex" / "skills" / "feature" / "SKILL.md").read_text()
+    assert "/plan" in (tmp_path / ".agents" / "skills" / "feature" / "SKILL.md").read_text()
 
 
 def test_claude_and_agy_plugins_side_by_side(tmp_path, built):
@@ -174,7 +177,7 @@ def test_claude_and_agy_plugins_side_by_side(tmp_path, built):
     assert conflicts == [], conflicts
 
 
-def test_doctor_flags_a_switched_off_plugin_and_codex_in_agents_skills(tmp_path, built):
+def test_doctor_flags_a_switched_off_plugin(tmp_path, built):
     home, project = tmp_path / "home", tmp_path / "project"
     project.mkdir()
     subprocess.run(["git", "init", "-q", str(project)], check=True)
@@ -184,7 +187,7 @@ def test_doctor_flags_a_switched_off_plugin_and_codex_in_agents_skills(tmp_path,
     cfg.write_text(json.dumps({"plugins": {"sdlc": {"enabled": False}}}))
     msgs = [f.message for f in doctor.diagnose(project, home).findings]
     assert any("switched off" in m for m in msgs)
-    assert any("holds the Codex install, and agy loads that folder" in m for m in msgs)
+    assert not any("holds the Codex install" in m for m in msgs)  # 032: Codex is in .codex/skills now
 
 
 @pytest.mark.skipif(not shutil.which("agy"), reason="agy is not installed")

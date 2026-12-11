@@ -2,6 +2,15 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 032 Install records, and Codex out of agy's sight — 2026-12-11
+
+- **Codex installs into `.codex/skills/`** (`~/.codex/skills/` at user scope), which Codex reads and Antigravity
+  doesn't, so agy never shows the pack twice beside its plugin. A re-install moves a Codex install made in
+  `.agents/skills/`, keeping locally edited files; `doctor` points to it.
+- **A hook-only install makes no skills folder**: its record sits beside the hook script. A re-install moves an old
+  record and removes the empty folder, so it no longer blocks a Codex install or trips skill-folder checks.
+- `status`, `doctor` and `uninstall` find an install's record wherever it is.
+
 ## 031 Fixes — 2026-12-11
 
 - **The artefacts viewer:** clicking a notification while an artefact's own page was open no longer opens the whole

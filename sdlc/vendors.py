@@ -43,6 +43,8 @@ class Vendor:
     emits_openai_yaml: bool = False
     # other directories this vendor ALSO scans for skills (duplicate-detection warnings)
     also_reads: tuple = ()
+    # where earlier versions of the pack installed this vendor's skills: an install found there is moved
+    legacy_skills_dirs: tuple = ()
     notes: tuple = field(default_factory=tuple)
     # a PLUGIN target builds one self-contained Claude Code plugin named by the namespace: it
     # installs as a directory <skills-dir>/<namespace>/ (Claude Code loads it as
@@ -275,8 +277,13 @@ VENDORS: dict[str, Vendor] = {
             label="OpenAI Codex",
             invoke_prefix="$",
             rules_file="AGENTS.md",
-            project_skills_dir=".agents/skills",
-            user_skills_dir=".agents/skills",
+            # .codex/skills, which Codex reads and Antigravity doesn't (checked: Codex 0.160.1, agy 1.5.28).
+            # Codex also reads .agents/skills, but so does agy, which would show every skill twice beside its
+            # plugin; installs made there before 032 are moved
+            project_skills_dir=".codex/skills",
+            user_skills_dir=".codex/skills",
+            legacy_skills_dirs=(".agents/skills",),
+            also_reads=(".agents/skills",),
             project_hook_config=".codex/hooks.json",
             user_hook_config=".codex/hooks.json",
             project_hook_script=".codex/hooks/sdlc/log_history.py",

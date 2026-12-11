@@ -83,6 +83,7 @@ class Install:
     root: Path
     namespace: str
     manifest: dict
+    record: Path | None = None
 
     @property
     def hook(self) -> bool:
@@ -119,15 +120,9 @@ def find_installs(project: Path, home: Path) -> list[Install]:
             else:
                 namespaces = [""]
             for ns in namespaces:
-                mpath = installer.manifest_path(v, scope, root, ns)
-                if not mpath.exists():
-                    continue
-                try:
-                    manifest = installer._read_json(mpath)
-                except installer.InstallError:
-                    manifest = {"vendor": "?"}
-                if manifest.get("vendor") == v.key:
-                    found.append(Install(v, scope, root, ns, manifest))
+                mpath, manifest = installer.find_record(v, scope, root, ns)
+                if mpath is not None:
+                    found.append(Install(v, scope, root, ns, manifest, mpath))
     return found
 
 
@@ -217,13 +212,13 @@ def check_conflicts(report: Report, installs: list[Install], project: Path, home
                    + ", ".join(_label(i) for i in hooked) + "). Claude Code runs them in parallel, so a "
                    "turn can be logged twice", "Keep one: re-install the others with --no-hook")
     agy = [i for i in installs if i.vendor.family_key == "antigravity"]
-    codex_here = [i for i in installs if i.vendor.key == "codex" and i.scope == "project"]
-    if agy and codex_here:
-        # both read a project's .agents/skills: agy would load Codex's copy, written for $skill
-        report.add(sec, WARN, f"{codex_here[0].where} holds the Codex install, and agy loads that folder "
+    # a Codex install made before 032 is still in .agents/skills, which agy loads too
+    codex_old = [i for i in installs if i.vendor.key == "codex" and i.record is not None
+                 and i.record.parent.relative_to(i.root).as_posix() in i.vendor.legacy_skills_dirs]
+    if agy and codex_old:
+        report.add(sec, WARN, f"{codex_old[0].record.parent} holds the Codex install, and agy loads that folder "
                    "too: its skills say $skill, which agy doesn't understand",
-                   "Use the agy plugin (uv run sdlc install -v antigravity-plugin --scope user) and keep "
-                   "Codex's copy, or uninstall one of them")
+                   codex_old[0].install_cmd() + "   # moves it to .codex/skills, which agy doesn't read")
     for i in installs:
         for w in installer._duplicate_warnings(i.vendor, i.scope, i.root):
             report.add(sec, WARN, w, "Keep one install per directory the vendor reads")

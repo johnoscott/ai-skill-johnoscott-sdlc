@@ -73,8 +73,33 @@ def _prune(path: Path, stop: Path, dry_run: bool) -> None:
         d = d.parent
 
 
-def manifest_path(vendor: Vendor, scope: str, root: Path, namespace: str = "") -> Path:
+def manifest_path(vendor: Vendor, scope: str, root: Path, namespace: str = "", skills: bool = True) -> Path:
+    """Where an install keeps its record: in its skills folder, or for a hook-only install (--no-skills) beside
+    the hook script, so no skills folder is made for it (032)."""
+    if not skills and not vendor.plugin:
+        return vendor.hook_script_path(scope, root).parent / MANIFEST
     return vendor.skills_dir(scope, root, namespace) / MANIFEST
+
+
+def record_paths(vendor: Vendor, scope: str, root: Path, namespace: str = "") -> list[Path]:
+    """Every place an install of this vendor may have its record: the skills folder, beside the hook, and the
+    folders earlier versions of the pack used."""
+    paths = [manifest_path(vendor, scope, root, namespace), manifest_path(vendor, scope, root, namespace, False)]
+    paths += [root / d / MANIFEST for d in vendor.legacy_skills_dirs]
+    return list(dict.fromkeys(paths))
+
+
+def find_record(vendor: Vendor, scope: str, root: Path, namespace: str = "") -> tuple[Path | None, dict]:
+    """This vendor's install record in one scope, wherever it is: ``(path, record)``, or ``(None, {})``."""
+    for path in record_paths(vendor, scope, root, namespace):
+        if path.exists():
+            try:
+                record = _read_json(path)
+            except InstallError:
+                continue
+            if record.get("vendor") == vendor.key:
+                return path, record
+    return None, {}
 
 
 def load_build(vendor: Vendor, build_dir: Path | None = None) -> tuple[Path, dict]:
@@ -144,8 +169,17 @@ def install(
     report = Report()
     namespace = build.get("namespace") or ""
     skills_dir = vendor.skills_dir(scope, root, namespace)
-    mpath = skills_dir / MANIFEST
+    mpath = manifest_path(vendor, scope, root, namespace, skills)
     old = _read_json(mpath)
+    moved_from = None
+    if not old or old.get("vendor") != vendor.key:
+        # this vendor's record somewhere else: a hook-only record from before 032, a Codex install in
+        # .agents/skills, or a hook-only install becoming a full one (and back). The install moves here.
+        found, record = find_record(vendor, scope, root, namespace)
+        if found and found != mpath:
+            moved_from, old = found, record
+            report.warnings.append(f"Moved this install's record from {found} to {mpath}; files it no longer "
+                                   "ships there are removed unless edited locally.")
 
     if vendor.plugin and not old and skills_dir.exists() and any(skills_dir.iterdir()):
         msg = (f"{skills_dir} already exists and was not installed by sdlc — the namespace "
@@ -155,7 +189,7 @@ def install(
         report.warnings.append(msg + " Installing into it anyway (--force).")
 
     if old and old.get("vendor") != vendor.key:
-        msg = (f"{skills_dir} already holds the {old.get('vendor')} build of these skills — "
+        msg = (f"{mpath.parent} already holds the {old.get('vendor')} build of these skills — "
                f"{vendor.label} reads the same directory, and the two builds differ (e.g. "
                f"invocation syntax).")
         if not force:
@@ -250,6 +284,11 @@ def install(
         "files": installed,
     }
     _write(mpath, (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode(), dry_run)
+    if moved_from is not None:
+        if not dry_run:
+            moved_from.unlink()
+        _prune(moved_from, root, dry_run)
+        report.add("-", moved_from, "(the old record, moved)")
 
     report.warnings.extend(_duplicate_warnings(vendor, scope, root))
     if skills:
@@ -406,11 +445,10 @@ def uninstall(vendor: Vendor, scope: str, root: Path, *, namespace: str = "", fo
               dry_run: bool = False) -> Report:
     root = root.resolve()
     report = Report()
-    mpath = manifest_path(vendor, scope, root, namespace)
-    manifest = _read_json(mpath)
+    mpath, manifest = find_record(vendor, scope, root, namespace)
     if not manifest:
         what = f"{vendor.key} namespace {namespace!r}" if vendor.plugin else vendor.key
-        raise InstallError(f"nothing installed for {what} ({scope}) — no {mpath}")
+        raise InstallError(f"nothing installed for {what} ({scope}) — no {manifest_path(vendor, scope, root, namespace)}")
     if manifest.get("vendor") != vendor.key:
         raise InstallError(f"{mpath} belongs to the {manifest.get('vendor')} install, not {vendor.key}")
 
@@ -450,11 +488,8 @@ def plugin_namespaces(vendor: Vendor, scope: str, root: Path) -> list[str]:
 
 
 def status(vendor: Vendor, scope: str, root: Path, namespace: str = "") -> str | None:
-    mpath = manifest_path(vendor, scope, root.resolve(), namespace)
-    if not mpath.exists():
-        return None
-    m = _read_json(mpath)
-    if m.get("vendor") != vendor.key:
+    _, m = find_record(vendor, scope, root.resolve(), namespace)
+    if not m:
         return None
     files = m.get("files", {})
     edited = sum(
@@ -463,7 +498,8 @@ def status(vendor: Vendor, scope: str, root: Path, namespace: str = "") -> str |
     )
     missing = sum(1 for rel in files if not (root / rel).exists())
     skills = sum(1 for rel in files if rel.endswith("/SKILL.md"))
-    bits = [f"v{m.get('version')} ({m.get('source')})", f"{skills} skills"]
+    bits = [f"v{m.get('version')} ({m.get('source')})",
+            "the Stop hook only" if m.get("skills") is False else f"{skills} skills"]
     if m.get("namespace"):
         bits.append(f"/{m['namespace']}:<skill>")
     if m.get("prefix"):
