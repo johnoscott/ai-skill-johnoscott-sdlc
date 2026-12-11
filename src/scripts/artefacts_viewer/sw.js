@@ -39,7 +39,11 @@ self.addEventListener("notificationclick", (e) => {
   const url = (e.notification.data && e.notification.data.url) || self.registration.scope;
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const here = wins.find((c) => new URL(c.url).origin === new URL(url).origin);
+    // only a whole tab or window: an artefact's own page shows the artefact in an <iframe> on this origin, and that
+    // frame is a window client too; navigating it put the whole viewer inside the page's preview. Prefer the
+    // window in front, then one showing the viewer
+    const tops = wins.filter((c) => c.frameType !== "nested" && new URL(c.url).origin === new URL(url).origin);
+    const here = tops.find((c) => c.focused) || tops.find((c) => new URL(c.url).pathname.includes("/_/")) || tops[0];
     if (here) {
       await here.focus();
       try { await here.navigate(url); return; } catch { /* not controlled by this worker: open one instead */ }
