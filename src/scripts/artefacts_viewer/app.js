@@ -723,9 +723,26 @@
       const file = r.c.type === "pdf" && r.c.source ? r.c.source.split("/").pop() : "";
       return file ? at(r.bpath, file) : at(r.bpath) + "/";
     };
+    // 036: its context is what the views show (everything on the page, or the chosen folder, the search, Starred
+    // or Deleted). A new context opens on its newest artefact (by created date); the one shown is kept in the
+    // address (?at=<artefact>), so a reload or a link comes back to it while it is in the context.
+    let carCtx = null;
+    const carKey = () => [inDir.join("|"), q, starOnly, delOnly, flat.length].join("\u0001");
+    const newestIn = (list) => list.reduce((b, r, i) => (bornOf(r.c) > bornOf(list[b].c) ? i : b), 0);
     const carousel = () => {
       if (!flat.length) return [];
+      const key = carKey();
+      if (key !== carCtx) {
+        const want = carCtx === null ? URLQ.get("at") : null;  // the address only on opening
+        const i = want ? flat.findIndex((x) => x.bpath === want) : -1;
+        pos = i >= 0 ? i : newestIn(flat);
+        carCtx = key;
+      }
       pos = Math.min(Math.max(pos, 0), flat.length - 1);
+      try {
+        const u = new URL(location.href);
+        if (u.searchParams.get("at") !== flat[pos].bpath) { u.searchParams.set("at", flat[pos].bpath); history.replaceState(history.state, "", u); }
+      } catch { /* file: pages */ }
       const r = flat[pos], c = r.c;
       if (picked) picked = r.bpath;
       const go = (d) => { pos = (pos + d + flat.length) % flat.length; show(); };
@@ -1799,6 +1816,9 @@
       view = v;
       setView(v);
       paintPills();
+      if (v !== "carousel" && location.search.includes("at=")) {  // 036: ?at= is the carousel's alone
+        try { const u = new URL(location.href); if (u.searchParams.has("at")) { u.searchParams.delete("at"); history.replaceState(history.state, "", u); } } catch { /* file: pages */ }
+      }
       for (const k of VIEWS) document.body.classList.toggle(`v-${k}`, k === v);
       document.body.classList.toggle("tl-wide", v === "timeline");
       const ts = terms();
