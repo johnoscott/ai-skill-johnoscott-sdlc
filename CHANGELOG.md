@@ -2,6 +2,10 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 034 Fixes — 2026-12-13
+
+- An artefact's page shows no document-width grabbers in its top bar while the preview is at full width.
+
 ## 033 Artefact page redesign — 2026-12-12
 
 - **An artefact's own page is a full-height preview**, with everything else (description, files, versions, compare,
