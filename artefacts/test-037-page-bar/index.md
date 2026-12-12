@@ -6,7 +6,7 @@ Two faults the owner saw on the live site: "nullnullnullnull" in the top bar of 
 ## How it was run
 
 The local preview (`make dev`) in the headless shell, closed after each run; an artefact's page opened from the List,
-at 1700 and 1300 wide, and at 1700 with Share shown (as for the owner). The viewer tests (44 pass, one new).
+at 1700 and 1300 wide, and at 1700 with Share shown (as for the owner). The viewer tests (44 pass, one new; one older check updated for the new line).
 
 ## Results
 
