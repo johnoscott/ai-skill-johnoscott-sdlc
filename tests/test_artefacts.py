@@ -667,3 +667,14 @@ def test_the_artefact_pages_bar_never_shows_null_and_keeps_room_for_its_buttons(
     assert 'topBar.style.setProperty("--side"' in js
     css = (art.VIEWER_SRC / "app.css").read_text()
     assert "calc(100% - 2 * var(--side, 300px))" in css and ".pagebar .steppos { white-space: nowrap;" in css
+
+
+def test_hovering_the_page_count_shows_a_strip_of_the_views_artefacts():
+    """038: the trail keeps each artefact's thumbnail fields; hovering (or focusing) ‹ n / N › shows them as a strip
+    of tiny thumbnails under the bar, the current one marked, and a click jumps there in place."""
+    js = (art.VIEWER_SRC / "app.js").read_text()
+    assert "type: r.c.type, t: thumbFields(r.c) }" in js
+    page = js[js.index("function renderArtefact"):js.index("const VIEWER_INFO")]
+    assert 'class: "pstrip"' in page and "stepPage(t.href)" in page and 'count.addEventListener("pointerenter"' in page
+    css = (art.VIEWER_SRC / "app.css").read_text()
+    assert ".pstrip { position: fixed; top: 35px;" in css

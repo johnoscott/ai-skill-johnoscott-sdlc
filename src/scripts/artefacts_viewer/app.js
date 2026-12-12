@@ -2805,7 +2805,7 @@
       for (const x of contentEl.querySelectorAll("a[href]")) {
         const p = pathOf(x.href);
         if (!pages.has(p) || seen.has(p)) continue;
-        seen.add(p); const r = pages.get(p); items.push({ href: p, title: r.c.title || r.name });
+        seen.add(p); const r = pages.get(p); items.push({ href: p, title: r.c.title || r.name, type: r.c.type, t: thumbFields(r.c) });  // 038: t for the strip
       }
       saveTrail({ from: location.href, label: (TABS[view] || [view])[0], items });
     }, true);
@@ -3692,8 +3692,41 @@
         title: t ? `${what} in ${trail.label} (${d < 0 ? "←" : "→"}): ${t.title}` : `No ${what.toLowerCase()} artefact in ${trail.label}`,
         onclick: () => stepTo(d) }, ico(d < 0 ? "chevron-left" : "chevron-right", 16));
     };
-    const stepper = pos < 0 ? null : el("span", { class: "stepper", title: `${pos + 1} of ${trail.items.length} in ${trail.label}` },
-      stepBtn(-1), el("span", { class: "steppos" }, `${pos + 1} / ${trail.items.length}`), stepBtn(1));
+    const stepper = pos < 0 ? null : el("span", { class: "stepper" },
+      stepBtn(-1), el("span", { class: "steppos", tabindex: "0", "aria-haspopup": "true" }, `${pos + 1} / ${trail.items.length}`), stepBtn(1));
+    // 038: hovering the count (or focusing it) shows the view's artefacts as a strip of tiny thumbnails under the
+    // bar, this one marked and centred; a click jumps there (in place, as ‹ › do). Built on first show.
+    if (stepper) {
+      const count = stepper.querySelector(".steppos");
+      let strip = null, showT = 0, hideT = 0;
+      const build = () => {
+        const row = el("div", { class: "pstrip-row" }, trail.items.map((t, i) => el("button", {
+          type: "button", class: `pstrip-i${i === pos ? " on" : ""}`, title: `${i + 1}. ${t.title}`, "aria-label": `Open ${t.title}`,
+          "aria-current": i === pos ? "true" : null, onclick: () => { hide(true); if (i !== pos) stepPage(t.href); } },
+          picture({ ...(t.t || {}), type: t.type, kind: "artefact" }, "tiny"))));
+        strip = el("div", { class: "pstrip", role: "dialog", "aria-label": `The artefacts in ${trail.label}`, hidden: "" },
+          el("div", { class: "pstrip-head" }, `${trail.label} · ${pos + 1} of ${trail.items.length}`), row);
+        strip.addEventListener("pointerenter", () => clearTimeout(hideT));
+        strip.addEventListener("pointerleave", () => hide());
+        strip.addEventListener("keydown", (e) => { if (e.key === "Escape") { hide(true); count.focus(); } });
+        document.body.append(strip);
+        const mo = new MutationObserver(() => { if (!count.isConnected) { strip.remove(); mo.disconnect(); } });  // a step re-renders
+        mo.observe(app, { childList: true });
+      };
+      const show = () => {
+        clearTimeout(hideT);
+        if (!strip) build();
+        if (!strip.hidden) return;
+        strip.hidden = false;
+        const on = strip.querySelector(".pstrip-i.on"), row = strip.querySelector(".pstrip-row");
+        if (on) row.scrollLeft = on.offsetLeft - (row.clientWidth - on.offsetWidth) / 2;
+      };
+      const hide = (now) => { clearTimeout(showT); clearTimeout(hideT); if (!strip) return; if (now) strip.hidden = true; else hideT = setTimeout(() => { strip.hidden = true; }, 300); };
+      count.addEventListener("pointerenter", () => { clearTimeout(hideT); showT = setTimeout(show, 150); });
+      count.addEventListener("pointerleave", () => hide());
+      count.addEventListener("focus", show);
+      count.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); show(); const on = strip.querySelector(".pstrip-i.on"); if (on) on.focus(); } if (e.key === "Escape") hide(true); });
+    }
     pageStep = stepper ? stepTo : null;
     if (cameFromHere() && trail) back.title = `Back to ${trail.label}`;
     const tabSlot = el("div", { class: "ptabs", role: "tablist", "aria-label": "Preview or details" });
