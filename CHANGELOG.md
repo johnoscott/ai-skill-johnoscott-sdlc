@@ -2,6 +2,12 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 036 Carousel start and place — 2026-12-13
+
+- The carousel opens on the **newest** artefact of its context (the page, or the chosen folder, search, Starred or
+  Deleted) instead of the first in folder order, and keeps the one shown in the address (`?at=`), so a reload or
+  a link comes back to it.
+
 ## 035 Scope pills — 2026-12-13
 
 - **What narrows the views shows in the search box**: the page (a project or folder that isn't the site's root)
