@@ -35,6 +35,33 @@ These are the builder's checks before the owner's review, on the local preview (
 
 ![A phone](4-phone.png)
 
+## Round 2: the owner's tweaks
+
+The title at the left of a centred document column, the tabs and expand in the top bar, no flash on ‹ ›, and the
+preview's own light/dark and width. Checked the same way (1400×900 dark, 1200 and 1100 light, 390 phone).
+
+| Check | Got | |
+|---|---|---|
+| The title and Details' text line up | the title's left edge 306px and Details' 306px at 1400; 81 and 81 at 1100 | pass |
+| ‹ › swaps in place | a marker set on the page survived the step (no reload); the address and 6 / 55 updated | pass |
+| No flash | the new preview is hidden until its page is themed, then shown | pass |
+| The preview in the other mode | the viewer light, the preview's page dark (background 22,22,20); its `prefers-color-scheme` inside is dark | pass |
+| The width at the document column | the preview 786px wide at 306px, the title's edge; kept across a step | pass |
+| Tests | 328 pass, ruff clean | pass |
+
+Note: with dark mode emulated for the whole browser, Chrome's headless shell forces every frame dark, so the preview's
+own light mode can only be checked with the system in light mode, as above.
+
+A test flake found on the way, not from this change: with uncommitted edits under the viewer folder, a build stamps
+the viewer with the time to the second, so two installs a second apart differ and two install tests fail at random.
+It stops once the change is committed.
+
+![Details lined up with the title](5-details-aligned.png)
+
+![The preview at the document's width](6-preview-doc-width.png)
+
+![The viewer light, the preview dark](7-preview-own-dark.png)
+
 ## What it led to
 
 Ready for the owner's look on the local preview. Not live: the viewer goes to the site only when the owner asks.
