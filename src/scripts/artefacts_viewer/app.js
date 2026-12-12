@@ -3780,11 +3780,18 @@
     // and at the preview's sides, when it is at the document's width (shown while the pointer is over the margin)
     if (previewPane) {
       const pgL = grabber("l", frame), pgR = grabber("r", frame);
+      // shown only once the pointer has rested on an edge for 300 ms (and while dragging it)
+      for (const g of [pgL, pgR]) {
+        let t = 0;
+        g.addEventListener("pointerenter", () => { clearTimeout(t); t = setTimeout(() => g.classList.add("show"), 300); });
+        g.addEventListener("pointerleave", () => { clearTimeout(t); if (!document.body.classList.contains("docgrabbing")) g.classList.remove("show"); });
+        g.addEventListener("lostpointercapture", () => { if (!g.matches(":hover")) g.classList.remove("show"); });
+      }
       previewPane.append(pgL, pgR);
       const ro = new ResizeObserver(() => {
         const f = frame.getBoundingClientRect(), p = previewPane.getBoundingClientRect(), show = f.width < p.width - 20;
         pgL.hidden = pgR.hidden = !show;
-        pgL.style.left = `${Math.round(f.left - p.left) - 11}px`; pgR.style.left = `${Math.round(f.right - p.left) + 2}px`;
+        pgL.style.left = `${Math.round(f.left - p.left) - 14}px`; pgR.style.left = `${Math.round(f.right - p.left) - 2}px`;  // 16px, over the edge
       });
       ro.observe(frame); ro.observe(previewPane);  // the frame moves without resizing when the window does
     }

@@ -85,6 +85,14 @@ the window is wider. Now it is at most 900px and centred, and the whole window b
 | Double-click a grabber | the next preset | pass |
 | The viewer tests | 41 pass | pass |
 
+## Round 5: the preview's grabbers wait 300 ms
+
+| Check | Got | |
+|---|---|---|
+| The pointer arrives on the preview's left edge | hidden at once and after 150 ms; shown after 300 ms | pass |
+| It leaves | hidden again | pass |
+| Drag that edge 50px out | the preview 900 → 1000px | pass |
+
 ## What it led to
 
 Ready for the owner's look on the local preview. Not live: the viewer goes to the site only when the owner asks.
