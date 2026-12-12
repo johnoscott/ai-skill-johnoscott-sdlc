@@ -2,6 +2,14 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 035 Scope pills — 2026-12-13
+
+- **What narrows the views shows in the search box**: the page (a project or folder that isn't the site's root)
+  and the chosen folder as orange pills, All Starred and All Deleted as accent pills; each pill's × clears it (the
+  page's × opens the whole site in the same view).
+- A project's folder tree starts "Everything in <project>", and a page with none of your stars says how many are
+  starred elsewhere on the site, with a link to them.
+
 ## 034 Fixes — 2026-12-13
 
 - An artefact's page shows no document-width grabbers in its top bar while the preview is at full width.
