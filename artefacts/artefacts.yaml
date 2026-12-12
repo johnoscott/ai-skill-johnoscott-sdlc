@@ -715,3 +715,12 @@ artefacts:
     - agent-trial
     - test
     - viewer
+  test-036-carousel-start:
+    title: 'Test: the carousel''s start and place (036), locally'
+    source: artefacts/test-036-carousel-start
+    kind: md
+    created: '2026-12-12T20:58:37Z'
+    tags:
+    - agent-trial
+    - test
+    - viewer

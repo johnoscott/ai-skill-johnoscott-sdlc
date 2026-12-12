@@ -647,3 +647,13 @@ def test_what_narrows_the_views_shows_as_pills_in_the_search_box():
     assert "`Everything in ${" in js and "starred elsewhere on the site" in js
     css = (art.VIEWER_SRC / "app.css").read_text()
     assert ".spill { --pc: #d97706;" in css
+
+
+def test_the_carousel_opens_on_the_newest_in_its_context_and_keeps_its_place():
+    """036: a new context (everything, a folder, a search, Starred, Deleted) opens on its newest artefact, not the
+    first in folder order; the one shown is kept in the address (?at=), which only the carousel uses."""
+    js = (art.VIEWER_SRC / "app.js").read_text()
+    car = js[js.index("let carCtx = null"):js.index("document.addEventListener(\"keydown\", (e) => {\n      if (view !== \"carousel\"")]
+    assert "newestIn(flat)" in car and 'URLQ.get("at")' in car and 'u.searchParams.set("at", flat[pos].bpath)' in car
+    assert "inDir.join" in car and "starOnly" in car  # the context is what the views show
+    assert 'v !== "carousel" && location.search.includes("at=")' in js
