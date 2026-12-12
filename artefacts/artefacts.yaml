@@ -733,3 +733,12 @@ artefacts:
     - agent-trial
     - test
     - viewer
+  test-038-page-count-strip:
+    title: 'Test: the page count''s strip of thumbnails (038), locally'
+    source: artefacts/test-038-page-count-strip
+    kind: md
+    created: '2026-12-12T21:26:45Z'
+    tags:
+    - agent-trial
+    - test
+    - viewer

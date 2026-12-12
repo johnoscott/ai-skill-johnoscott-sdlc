@@ -2,6 +2,11 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 038 Page count strip — 2026-12-13
+
+- On an artefact's page, resting on the ‹ n / N › count shows a strip of tiny thumbnails of every artefact in the
+  view it was opened from, the current one marked; a click jumps there.
+
 ## 037 Artefact page bar fixes — 2026-12-13
 
 - An unpublished artefact's page no longer shows "nullnullnullnull" in its top bar.
