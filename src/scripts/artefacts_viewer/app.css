@@ -783,7 +783,7 @@ body.docgrabbing iframe { pointer-events: none; }
 @media (max-width: 1100px), (hover: none) { .docgrab { display: none !important; } }
 .pagebar { position: sticky; top: 0; z-index: 30; display: grid;
   /* a document column in the middle, as wide as Details' text, centred; the sides share what is left equally */
-  grid-template-columns: minmax(0, 1fr) minmax(0, min(var(--docw), calc(100% - 2 * 300px))) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(var(--docw), calc(100% - 2 * var(--side, 300px)))) minmax(0, 1fr);
   align-items: center; gap: 8px; height: 35px; padding: 0 8px 0 6px; background: var(--tabs); border-bottom: 1px solid var(--line); }
 .pagebar .pb-left, .pagebar .pb-right { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .pagebar .pb-right { justify-content: flex-end; }
@@ -791,12 +791,13 @@ body.docgrabbing iframe { pointer-events: none; }
 body.page .pagebar h1 { display: inline-flex; align-items: center; gap: 2px; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; }
 .pagebar h1 .pt { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 body.page .pagebar h1.with-star .star { flex: none; font-size: 14px; width: 22px; height: 22px; }
-.pagebar .stepper { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; }
+.pagebar .stepper { flex: none; display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; }
+.pagebar .pb-right > * { flex: none; }
 body.page .pagebar .stepbtn { display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 3px;
   background: none; color: var(--fg); }
 body.page .pagebar .stepbtn:hover:not(:disabled) { background: var(--hover); }
 body.page .pagebar .stepbtn:disabled { opacity: .35; }
-.pagebar .steppos { min-width: 3.2em; text-align: center; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pagebar .steppos { white-space: nowrap; min-width: 3.2em; text-align: center; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 @media (max-width: 1500px) { .pagebar .shbtn .lbl { display: none; } }
 @media (max-width: 1100px) { body.page .pagebar { grid-template-columns: auto minmax(0, 1fr) auto; } .pagebar .crumbs { display: none; } }
 @media (max-width: 900px) {

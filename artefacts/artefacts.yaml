@@ -724,3 +724,12 @@ artefacts:
     - agent-trial
     - test
     - viewer
+  test-037-page-bar:
+    title: 'Test: the artefact page''s bar fixes (037), locally'
+    source: artefacts/test-037-page-bar
+    kind: md
+    created: '2026-12-12T21:10:07Z'
+    tags:
+    - agent-trial
+    - test
+    - viewer
