@@ -688,3 +688,12 @@ artefacts:
     - antigravity
     - codex
     - test
+  test-033-artefact-page:
+    title: 'Test: the artefact page redesign (033), locally'
+    source: artefacts/test-033-artefact-page
+    kind: md
+    created: '2026-12-12T09:47:14Z'
+    tags:
+    - agent-trial
+    - test
+    - viewer

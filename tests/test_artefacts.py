@@ -612,3 +612,17 @@ def test_a_notification_click_never_navigates_an_artefacts_frame():
     sw = (art.VIEWER_SRC / "sw.js").read_text()
     click = sw[sw.index('"notificationclick"'):]
     assert 'c.frameType !== "nested"' in click and "tops.find" in click and "wins.find" not in click
+
+
+def test_an_artefacts_page_has_preview_and_details_tabs_and_steps_through_its_view():
+    """033: the page is a full-height preview with the details in a second tab, the title centred in the top bar,
+    and ‹ › that step through the artefacts of the view it was opened from (kept for the tab in sessionStorage)."""
+    js = (art.VIEWER_SRC / "app.js").read_text()
+    page = js[js.index("function renderArtefact"):js.index("const VIEWER_INFO")]
+    assert 'role: "tablist"' in page and '"ptab-preview"' in js and '"#details"' in page
+    assert 'class: "pb-title"' in page and 'class: "pb-right" }, stepper' in page
+    assert "readTrail()" in page and "location.replace(t.href)" in page  # a step never piles up history
+    node = js[js.index("async function renderNode"):js.index("function renderArtefact")]
+    assert "saveTrail({" in node and "sessionStorage" in js
+    css = (art.VIEWER_SRC / "app.css").read_text()
+    assert "body.page.ptab-preview .pageshell { height: 100vh;" in css

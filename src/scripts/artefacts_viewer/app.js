@@ -2742,6 +2742,23 @@
     const contentEl = el("main", { class: "content" },
       el("div", { class: "crumbbar" }, where, titleEl, sizeBox),
       body);
+    // 033: opening an artefact's own page from a view remembers that view's artefacts, in the order shown, so the
+    // page's ‹ › step through them. Read from what's on screen, so it is whatever the view shows (its sort, search,
+    // folder and tags); kept for this tab only.
+    contentEl.addEventListener("click", (e) => {
+      const a = e.target.closest && e.target.closest("a[href]");
+      if (!a) return;
+      const pathOf = (href) => { try { return new URL(href, location.href).pathname; } catch { return ""; } };
+      const pages = new Map(all.map((r) => [pathOf(viewerOf(r.bpath)), r]));
+      if (!pages.has(pathOf(a.href))) return;
+      const seen = new Set(), items = [];
+      for (const x of contentEl.querySelectorAll("a[href]")) {
+        const p = pathOf(x.href);
+        if (!pages.has(p) || seen.has(p)) continue;
+        seen.add(p); const r = pages.get(p); items.push({ href: p, title: r.c.title || r.name });
+      }
+      saveTrail({ from: location.href, label: (TABS[view] || [view])[0], items });
+    }, true);
     search.addEventListener("input", () => {
       q = search.value.trim(); pos = 0; show(); hi = -1; paintRecent();
       clearTimeout(rememberT); rememberT = setTimeout(() => remember(), 2500);  // a search left standing is remembered
@@ -3512,6 +3529,11 @@
     return btn;
   }
 
+  // 033: the view an artefact's page was opened from (see renderNode), for its ‹ › buttons
+  const TRAIL_KEY = "sdlc-artefacts-trail";
+  const saveTrail = (t) => { try { sessionStorage.setItem(TRAIL_KEY, JSON.stringify(t)); } catch { /* private mode */ } };
+  const readTrail = () => { try { const t = JSON.parse(sessionStorage.getItem(TRAIL_KEY)); return t && Array.isArray(t.items) ? t : null; } catch { return null; } };
+
   function renderArtefact(a) {
     document.title = docTitle(a.title || a.id);
     const versions = [...(a.versions || [])].reverse().sort((x, y) => (y.at || "").localeCompare(x.at || "")); // newest first; ties keep publish order
@@ -3581,8 +3603,31 @@
       ico("share-2", 14), " Share…");
     if (!a.unpublished && !a.deleted) isOwner().then((ok) => { shareA.hidden = !ok; });
     const slideA = a.deleted ? null : slideBtn([a.path || PATH], `“${a.title || a.id}”`, "shbtn");
-    if (slideA) slideA.append(" Add to slide show");
-    const topBar = el("header", { class: "pagebar" }, back, crumbs(a.path), el("span", { class: "grow" }), slideA, shareA);
+    if (slideA) slideA.append(el("span", { class: "lbl" }, " Add to slide show"));
+    shareA.lastChild.replaceWith(el("span", { class: "lbl" }, " Share…"));
+    // 033: ‹ › step through the view this page was opened from (its artefacts, in the order it showed them),
+    // replacing this page in the history so Back still returns to that view. None: opened some other way.
+    const trail = readTrail(), here = location.pathname;
+    const pos = trail ? trail.items.findIndex((t) => t.href === here) : -1;
+    const stepTo = (d) => { const t = pos >= 0 ? trail.items[pos + d] : null; if (t) location.replace(t.href); };
+    const stepBtn = (d) => {
+      const t = pos >= 0 ? trail.items[pos + d] : null, what = d < 0 ? "Previous" : "Next";
+      return el("button", { type: "button", class: "stepbtn", disabled: !t, "aria-label": `${what} artefact`,
+        title: t ? `${what} in ${trail.label} (${d < 0 ? "←" : "→"}): ${t.title}` : `No ${what.toLowerCase()} artefact in ${trail.label}`,
+        onclick: () => stepTo(d) }, ico(d < 0 ? "chevron-left" : "chevron-right", 16));
+    };
+    const stepper = pos < 0 ? null : el("span", { class: "stepper", title: `${pos + 1} of ${trail.items.length} in ${trail.label}` },
+      stepBtn(-1), el("span", { class: "steppos" }, `${pos + 1} / ${trail.items.length}`), stepBtn(1));
+    if (stepper) addEventListener("keydown", (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+      if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable], .tablewrap")) return;
+      e.preventDefault(); stepTo(e.key === "ArrowLeft" ? -1 : 1);
+    });
+    if (cameFromHere() && trail) back.title = `Back to ${trail.label}`;
+    const topBar = el("header", { class: "pagebar" },
+      el("div", { class: "pb-left" }, back, crumbs(a.path)),
+      el("div", { class: "pb-title" }, el("h1", { class: "with-star", title: a.title || a.id }, el("span", { class: "pt" }, a.title || a.id), starBtn(a.path || PATH))),
+      el("div", { class: "pb-right" }, stepper, slideA, shareA));
     const kind = typeOf({ type: a.artefact_kind, kind: "artefact" });
     const statusBar = el("footer", { class: "statusbar" },
       el("div", { class: "sb-left" },
@@ -3595,8 +3640,10 @@
     requestAnimationFrame(() => statusBar.querySelector(".sb-right").prepend(viewerChip()));
     requestAnimationFrame(() => statusBar.querySelector(".sb-right").append(themeBtn));
 
-    return el("div", { class: "pageshell" }, topBar, el("main", {},
-      el("h1", { class: "with-star" }, a.title || a.id, " ", starBtn(a.path || PATH)),
+    // 033: two tabs under the bar. Preview: the artefact, the full height of the window. Details: everything else.
+    // The tab is kept in the address (#details), so a reload or a link keeps it.
+    const canPreview = !a.unpublished;
+    const details = el("main", { class: "pdetails", id: "pdetails", role: "tabpanel", "aria-labelledby": "ptab-details" },
       a.description ? el("p", { class: "lede" }, a.description) : null,
       el("div", { class: "infoline" },
         el("p", { class: "muted" },
@@ -3608,9 +3655,7 @@
             href: `${viewerOf(a.path.split("/").slice(0, -1).join("/"))}?q=${encodeURIComponent("#" + t)}`,
             title: `Everything tagged #${t} in this folder` }, `#${t}`)),
           (a.moves || []).length ? el("span", { class: "moves", title: a.moves.map((m) => `${when(m.at)}: ${m.from} → ${m.to}`).join("\n") },
-            ` · moved ${a.moves.length}×, last ${when(a.moves[a.moves.length - 1].at)}`) : null),
-        a.unpublished ? null : el("a", { class: "expand", href: currentUrl, title: "Open the current version full page", "aria-label": "Open the current version full page" }, expandIcon())),
-      a.unpublished ? null : frame,
+            ` · moved ${a.moves.length}×, last ${when(a.moves[a.moves.length - 1].at)}`) : null)),
       a.unpublished ? null : el("p", { class: "files" }, "Files: ", (a.files || []).map((f) =>
         el("a", { href: at(a.path, f), target: "_blank" }, el("code", {}, f)))),
       el("h2", {}, "Versions"),
@@ -3619,7 +3664,28 @@
         el("tbody", {}, rows))),
       el("p", {}, cmp),
       compare,
-      inspector(a, versions)), statusBar);
+      inspector(a, versions));
+    const previewPane = canPreview ? el("main", { class: "ppreview", id: "ppreview", role: "tabpanel", "aria-labelledby": "ptab-preview" }, frame) : null;
+    const tabBtn = (key, label, panel) => el("button", { type: "button", class: "ptab", id: `ptab-${key}`, role: "tab",
+      "aria-controls": panel ? panel.id : null, disabled: !panel, onclick: () => pick(key, true) }, ...label);
+    const tPreview = tabBtn("preview", [ico("eye", 14), " Preview"], previewPane);
+    const tDetails = tabBtn("details", [ico("info", 14), " Details", el("span", { class: "ptn" }, String(versions.length))], details);
+    tDetails.title = `The description, files and ${versions.length} version${versions.length === 1 ? "" : "s"}`;
+    const shell = el("div", { class: "pageshell" });
+    function pick(key, user) {
+      const k = key === "details" || !canPreview ? "details" : "preview";
+      tPreview.setAttribute("aria-selected", String(k === "preview")); tDetails.setAttribute("aria-selected", String(k === "details"));
+      if (previewPane) previewPane.hidden = k !== "preview";
+      details.hidden = k !== "details";
+      document.body.classList.toggle("ptab-preview", k === "preview");
+      if (user) history.replaceState(history.state, "", k === "details" ? "#details" : location.pathname + location.search);
+    }
+    const tabStrip = el("div", { class: "ptabs", role: "tablist", "aria-label": "Preview or details" }, tPreview, tDetails,
+      el("span", { class: "grow" }),
+      a.unpublished ? null : el("a", { class: "expand", href: currentUrl, title: "Open the current version full page", "aria-label": "Open the current version full page" }, expandIcon()));
+    shell.append(topBar, tabStrip, ...[previewPane, details].filter(Boolean), statusBar);
+    pick(location.hash === "#details" ? "details" : "preview");
+    return shell;
   }
 
   // The viewer's version, in the status bar: the one this page loaded (the site's _viewer/version.json when it
