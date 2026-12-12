@@ -763,6 +763,7 @@ body.page { --docw: 900px; }
 .docgrab:hover::after, body.docgrabbing .docgrab::after { background: var(--accent); }
 .pagebar:hover .docgrab, body.docgrabbing .pagebar .docgrab, main.ppreview > .docgrab.show { opacity: 1; }
 .docgrab[hidden] { display: none; }
+.pagebar.nodocw .docgrab { display: none; }
 main.ppreview { position: relative; }
 main.ppreview > .docgrab { width: 16px; cursor: ew-resize; }  /* a resting pointer shows it (app.js) */
 main.ppreview > .docgrab::after { left: 6px; top: calc(50% - 24px); bottom: auto; height: 48px; }

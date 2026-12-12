@@ -633,3 +633,4 @@ def test_an_artefacts_page_has_preview_and_details_tabs_and_steps_through_its_vi
     css = (art.VIEWER_SRC / "app.css").read_text()
     assert "body.page.ptab-preview .pageshell { height: 100vh;" in css
     assert ".pagebar:hover .docgrab" in css
+    assert 'topBar.classList.toggle("nodocw", !pv.doc)' in page and ".pagebar.nodocw .docgrab { display: none; }" in css  # 034
