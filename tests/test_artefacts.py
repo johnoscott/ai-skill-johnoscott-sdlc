@@ -625,7 +625,11 @@ def test_an_artefacts_page_has_preview_and_details_tabs_and_steps_through_its_vi
     step = js[js.index("function stepPage"):js.index("function renderArtefact")]
     assert "history.replaceState" in step and "app.replaceChildren(renderArtefact(data))" in step  # in place: no reload, no flash
     assert '"sdlc-artefacts-preview"' in page and "f.dataset.theme ||" in js  # the preview's own theme and width
+    assert '"sdlc-artefacts-docw"' in page and 'class: `docgrab ${side}`' in page  # the document width's grabbers
+    assert 'grabber("l", frame)' in page and "cycleDocw" in page and "e.altKey" in page and "DOCW_PRESETS" in js
+
     node = js[js.index("async function renderNode"):js.index("function renderArtefact")]
     assert "saveTrail({" in node and "sessionStorage" in js
     css = (art.VIEWER_SRC / "app.css").read_text()
     assert "body.page.ptab-preview .pageshell { height: 100vh;" in css
+    assert ".pagebar:hover .docgrab" in css

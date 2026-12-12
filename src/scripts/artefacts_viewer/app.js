@@ -3531,6 +3531,7 @@
 
   // 033: the view an artefact's page was opened from (see renderNode), for its ‹ › buttons
   const TRAIL_KEY = "sdlc-artefacts-trail";
+  const DOCW_PRESETS = [720, 900, 1200];  // 033: the document widths ⌥-click and a grabber's double-click cycle through
   const saveTrail = (t) => { try { sessionStorage.setItem(TRAIL_KEY, JSON.stringify(t)); } catch { /* private mode */ } };
   const readTrail = () => { try { const t = JSON.parse(sessionStorage.getItem(TRAIL_KEY)); return t && Array.isArray(t.items) ? t : null; } catch { return null; } };
 
@@ -3711,7 +3712,10 @@
       if (pv.theme === (dark() ? "dark" : "light")) delete pv.theme;  // back to the viewer's: follow it again
       savePv(); paintPv();
     } });
-    const pvWidth = el("button", { type: "button", class: "pvbtn", onclick: () => { pv.doc = !pv.doc; savePv(); paintPv(); } });
+    const pvWidth = el("button", { type: "button", class: "pvbtn", onclick: (e) => {
+      if (e.altKey) { pv.doc = true; cycleDocw(); } else pv.doc = !pv.doc;  // ⌥-click: the next preset width
+      savePv(); paintPv();
+    } });
     function paintPv() {
       if (pv.theme) frame.dataset.theme = pv.theme; else delete frame.dataset.theme;
       themeFrame(frame);
@@ -3722,7 +3726,8 @@
         (own ? ` (it is in ${t} mode, not the viewer's; click again to follow the viewer)` : ` (it follows the viewer: ${t})`);
       if (previewPane) previewPane.classList.toggle("docw", !!pv.doc);
       pvWidth.replaceChildren(ico(pv.doc ? "move-horizontal" : "file-text", 15));
-      pvWidth.title = pvWidth.ariaLabel = pv.doc ? "Preview the full width of the window" : "Preview at the document's width";
+      pvWidth.title = pvWidth.ariaLabel = (pv.doc ? "Preview the full width of the window" : "Preview at the document's width") +
+        ` (${/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥" : "Alt"}-click: the next of ${DOCW_PRESETS.join(", ")}px)`;
     }
     if (previewPane) {
       paintPv();
@@ -3736,11 +3741,60 @@
     shell.append(topBar, ...[previewPane, details].filter(Boolean), statusBar);
     // Details' text lines up with the document column of the top bar (the title's left edge), where that is wide enough
     const docEl = topBar.querySelector(".pb-doc");
+    // 033: a grabber at each edge of the document column (shown while the pointer is over the bar) sets its width,
+    // both edges at once as it stays centred; Details and the preview's document width follow. Double-click resets.
+    const DOCW_KEY = "sdlc-artefacts-docw", DOCW = 900;
+    let docwNow = DOCW;  // what was asked for (the bar may show it narrower)
+    const setDocw = (w, save) => {
+      w = docwNow = Math.round(Math.max(480, Math.min(2400, w)));
+      document.body.style.setProperty("--docw", `${w}px`);
+      if (save) { try { if (w === DOCW) localStorage.removeItem(DOCW_KEY); else localStorage.setItem(DOCW_KEY, String(w)); } catch { /* private mode */ } }
+      return w;
+    };
+    try { const w = Number(localStorage.getItem(DOCW_KEY)); if (w) setDocw(w); } catch { /* none */ }
+    // ⌥-click on the width button or a double-click on a grabber: the next preset, round again after the widest
+    const cycleDocw = () => {
+      setDocw(DOCW_PRESETS.find((p) => p > docwNow + 4) || DOCW_PRESETS[0], true);
+    };
+    const grabber = (side, box) => {  // box: what it is the edge of (the bar's column, or the preview)
+      const g = el("div", { class: `docgrab ${side}`, role: "separator", "aria-orientation": "vertical", "aria-label": "Document width",
+        title: `Drag to change the document width (double-click: the next of ${DOCW_PRESETS.join(", ")}px)` });
+      g.addEventListener("pointerdown", (e) => {
+        e.preventDefault(); g.setPointerCapture(e.pointerId);
+        const x0 = e.clientX, w0 = box.getBoundingClientRect().width;
+        document.body.classList.add("docgrabbing");
+        let moved = false;
+        const move = (m) => { moved = true; setDocw(w0 + 2 * (side === "r" ? m.clientX - x0 : x0 - m.clientX), false); };
+        const up = (u) => {
+          g.removeEventListener("pointermove", move); g.removeEventListener("pointerup", up); g.removeEventListener("pointercancel", up);
+          document.body.classList.remove("docgrabbing");
+          if (moved) setDocw(box.getBoundingClientRect().width, true);  // what it came to (the window may hold it narrower)
+        };
+        g.addEventListener("pointermove", move); g.addEventListener("pointerup", up); g.addEventListener("pointercancel", up);
+      });
+      g.addEventListener("dblclick", cycleDocw);
+      return g;
+    };
+    const grabL = grabber("l", docEl), grabR = grabber("r", docEl);
+    topBar.append(grabL, grabR);
+    // and at the preview's sides, when it is at the document's width (shown while the pointer is over the margin)
+    if (previewPane) {
+      const pgL = grabber("l", frame), pgR = grabber("r", frame);
+      previewPane.append(pgL, pgR);
+      const ro = new ResizeObserver(() => {
+        const f = frame.getBoundingClientRect(), p = previewPane.getBoundingClientRect(), show = f.width < p.width - 20;
+        pgL.hidden = pgR.hidden = !show;
+        pgL.style.left = `${Math.round(f.left - p.left) - 11}px`; pgR.style.left = `${Math.round(f.right - p.left) + 2}px`;
+      });
+      ro.observe(frame); ro.observe(previewPane);  // the frame moves without resizing when the window does
+    }
     new ResizeObserver(() => {
       const r = docEl.getBoundingClientRect(), on = r.width >= 480;
       details.classList.toggle("aligned", on);
       shell.style.setProperty("--docl", `${Math.round(r.left)}px`);
       shell.style.setProperty("--docr", `${Math.round(r.width)}px`);
+      const b = topBar.getBoundingClientRect().left;
+      grabL.style.left = `${Math.round(r.left - b) - 11}px`; grabR.style.left = `${Math.round(r.right - b) + 2}px`;  // just outside it
     }).observe(docEl);
     pick(location.hash === "#details" ? "details" : "preview");
     return shell;

@@ -73,6 +73,18 @@ the window is wider. Now it is at most 900px and centred, and the whole window b
 | 1200px | 150, 900 | pass |
 | 800px | 0, 800 | pass |
 
+## Round 4: grabbers and preset widths
+
+| Check | Got | |
+|---|---|---|
+| The bar's grabbers | hidden (opacity 0) until the pointer is over the bar; the right one just outside the column's edge | pass |
+| Drag the bar's right grabber 50px out | the column 900 → 1000px (both edges), saved; after a reload 1000; Details 1000 | pass |
+| Drag the preview's left edge 50px out (at 1600 wide) | the preview 900 → 1000px, saved 1000; the bar's column shows 986, all it has room for | pass |
+| The preview's grabbers at full width | hidden | pass |
+| ⌥-click the width button, from 1000 | 1200 (the bar shows 1186, its room at 1800 wide), then 720, then 900 | pass |
+| Double-click a grabber | the next preset | pass |
+| The viewer tests | 41 pass | pass |
+
 ## What it led to
 
 Ready for the owner's look on the local preview. Not live: the viewer goes to the site only when the owner asks.

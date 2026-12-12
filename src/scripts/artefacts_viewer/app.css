@@ -757,6 +757,18 @@ main.ppreview.docw iframe.preview { flex: 0 1 var(--docw); max-width: var(--docw
 @media (min-width: 901px) { main.ppreview.docw iframe.preview { border-left: 1px solid var(--line); border-right: 1px solid var(--line); } }
 body.page > .theme { display: none; }  /* it moves into the status bar */
 body.page { --docw: 900px; }
+/* the document column's grabbers: shown while the pointer is over the bar (or one is being dragged) */
+.docgrab { position: absolute; top: 0; bottom: 0; width: 9px; cursor: ew-resize; touch-action: none; opacity: 0; transition: opacity .15s; z-index: 1; }
+.docgrab::after { content: ""; position: absolute; left: 3px; top: 7px; bottom: 7px; width: 3px; border-radius: 2px; background: var(--muted); }
+.docgrab:hover::after, body.docgrabbing .docgrab::after { background: var(--accent); }
+.pagebar:hover .docgrab, main.ppreview:hover > .docgrab, body.docgrabbing .docgrab { opacity: 1; }
+.docgrab[hidden] { display: none; }
+main.ppreview { position: relative; }
+main.ppreview > .docgrab { width: 9px; }
+main.ppreview > .docgrab::after { top: calc(50% - 24px); bottom: auto; height: 48px; }
+body.docgrabbing { cursor: ew-resize; user-select: none; }
+body.docgrabbing iframe { pointer-events: none; }
+@media (max-width: 1100px), (hover: none) { .docgrab { display: none !important; } }
 .pagebar { position: sticky; top: 0; z-index: 30; display: grid;
   /* a document column in the middle, as wide as Details' text, centred; the sides share what is left equally */
   grid-template-columns: minmax(0, 1fr) minmax(0, min(var(--docw), calc(100% - 2 * 300px))) minmax(0, 1fr);
