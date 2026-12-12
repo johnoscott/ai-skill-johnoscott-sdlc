@@ -2,6 +2,12 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 037 Artefact page bar fixes — 2026-12-13
+
+- An unpublished artefact's page no longer shows "nullnullnullnull" in its top bar.
+- The top bar keeps room for its right-hand buttons (‹ n / N ›, Add to slide show, Share…), so the count no longer
+  wraps or overlaps the document column.
+
 ## 036 Carousel start and place — 2026-12-13
 
 - The carousel opens on the **newest** artefact of its context (the page, or the chosen folder, search, Starred or

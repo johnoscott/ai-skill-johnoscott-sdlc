@@ -620,7 +620,7 @@ def test_an_artefacts_page_has_preview_and_details_tabs_and_steps_through_its_vi
     js = (art.VIEWER_SRC / "app.js").read_text()
     page = js[js.index("function renderArtefact"):js.index("const VIEWER_INFO")]
     assert 'role: "tablist"' in page and '"ptab-preview"' in js and '"#details"' in page
-    assert 'class: "pb-doc"' in page and 'class: "pb-right" }, stepper' in page and "tabSlot.append(tPreview, tDetails" in page
+    assert 'class: "pb-doc"' in page and 'class: "pb-right" }, stepper' in page and "tabSlot.append(...[tPreview, tDetails" in page
     assert "readTrail()" in page and "stepPage(t.href)" in page and "calmFrame(frame)" in page
     step = js[js.index("function stepPage"):js.index("function renderArtefact")]
     assert "history.replaceState" in step and "app.replaceChildren(renderArtefact(data))" in step  # in place: no reload, no flash
@@ -657,3 +657,13 @@ def test_the_carousel_opens_on_the_newest_in_its_context_and_keeps_its_place():
     assert "newestIn(flat)" in car and 'URLQ.get("at")' in car and 'u.searchParams.set("at", flat[pos].bpath)' in car
     assert "inDir.join" in car and "starOnly" in car  # the context is what the views show
     assert 'v !== "carousel" && location.search.includes("at=")' in js
+
+
+def test_the_artefact_pages_bar_never_shows_null_and_keeps_room_for_its_buttons():
+    """037: an unpublished artefact has no preview buttons, and DOM append writes a null as "null"; the right-hand
+    buttons (‹ n / N ›, slide show, Share) ran into the document column when wider than the 300px kept for them."""
+    js = (art.VIEWER_SRC / "app.js").read_text()
+    assert "expandIcon())].filter(Boolean));" in js
+    assert 'topBar.style.setProperty("--side"' in js
+    css = (art.VIEWER_SRC / "app.css").read_text()
+    assert "calc(100% - 2 * var(--side, 300px))" in css and ".pagebar .steppos { white-space: nowrap;" in css

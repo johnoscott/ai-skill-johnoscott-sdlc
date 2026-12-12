@@ -3786,12 +3786,20 @@
       new MutationObserver(() => frame.isConnected && paintPv()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
       matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => frame.isConnected && paintPv());
     }
-    tabSlot.append(tPreview, tDetails,
+    tabSlot.append(...[tPreview, tDetails,  // 037: DOM append writes a null as "null": leave the absent ones out
       previewPane ? el("span", { class: "pvsep" }) : null, previewPane ? pvTheme : null, previewPane ? pvWidth : null,
-      a.unpublished ? null : el("a", { class: "expand", href: currentUrl, title: "Open the current version full page", "aria-label": "Open the current version full page" }, expandIcon()));
+      a.unpublished ? null : el("a", { class: "expand", href: currentUrl, title: "Open the current version full page", "aria-label": "Open the current version full page" }, expandIcon())].filter(Boolean));
     shell.append(topBar, ...[previewPane, details].filter(Boolean), statusBar);
     // Details' text lines up with the document column of the top bar (the title's left edge), where that is wide enough
     const docEl = topBar.querySelector(".pb-doc");
+    // 037: both sides of the bar keep room for the right-hand buttons (at least 300px), so they never run into the
+    // document column, which stays centred (the left side's path shortens itself with "…")
+    const rightEnd = topBar.querySelector(".pb-right");
+    const fitSides = () => {
+      const need = [...rightEnd.children].reduce((w, c) => w + c.getBoundingClientRect().width + 4, 0) + 12;
+      topBar.style.setProperty("--side", `${Math.ceil(Math.max(300, need))}px`);
+    };
+    for (const e of rightEnd.children) new ResizeObserver(fitSides).observe(e);
     // 033: a grabber at each edge of the document column (shown while the pointer is over the bar) sets its width,
     // both edges at once as it stays centred; Details and the preview's document width follow. Double-click resets.
     const DOCW_KEY = "sdlc-artefacts-docw", DOCW = 900;
