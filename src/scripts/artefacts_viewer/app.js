@@ -3534,6 +3534,30 @@
   const saveTrail = (t) => { try { sessionStorage.setItem(TRAIL_KEY, JSON.stringify(t)); } catch { /* private mode */ } };
   const readTrail = () => { try { const t = JSON.parse(sessionStorage.getItem(TRAIL_KEY)); return t && Array.isArray(t.items) ? t : null; } catch { return null; } };
 
+  // 033: ‹ › swap the page in place (its index.json, then a new render) instead of loading a new one, so the
+  // bars stay put and nothing repaints in the default theme. Another depth of address: a plain load.
+  let pageStep = null;
+  addEventListener("keydown", (e) => {
+    if (!pageStep || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable], .tablewrap, .shpanel, [role=dialog]")) return;
+    e.preventDefault(); pageStep(e.key === "ArrowLeft" ? -1 : 1);
+  });
+  let stepping = 0;
+  function stepPage(href) {
+    const depth = (p) => p.split("/").filter(Boolean).length;
+    if (depth(href) !== depth(location.pathname)) { location.replace(href); return; }
+    const n = ++stepping;
+    fetch(href + "index.json", { cache: "no-store" })
+      .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+      .then((data) => {
+        if (n !== stepping || data.kind !== "artefact") { if (n === stepping) location.replace(href); return; }
+        const tab = location.hash === "#details" ? "#details" : "";
+        history.replaceState(history.state, "", href + tab);
+        app.replaceChildren(renderArtefact(data));
+      })
+      .catch(() => { if (n === stepping) location.replace(href); });
+  }
+
   function renderArtefact(a) {
     document.title = docTitle(a.title || a.id);
     const versions = [...(a.versions || [])].reverse().sort((x, y) => (y.at || "").localeCompare(x.at || "")); // newest first; ties keep publish order
@@ -3544,6 +3568,7 @@
     const pdf = pdfOf(a.files);
     const currentUrl = pdf ? at(a.path, pdf) : at(a.path) + "/";
     const frame = el("iframe", { class: `preview${pdf ? " pdf" : ""}`, src: a.unpublished ? "about:blank" : currentUrl, title: "preview" });
+    if (!a.unpublished) calmFrame(frame);  // 033: hidden until themed, so a step never flashes light
     const compare = el("section", { class: "compare", hidden: true });
     const picked = new Set();
 
@@ -3609,7 +3634,7 @@
     // replacing this page in the history so Back still returns to that view. None: opened some other way.
     const trail = readTrail(), here = location.pathname;
     const pos = trail ? trail.items.findIndex((t) => t.href === here) : -1;
-    const stepTo = (d) => { const t = pos >= 0 ? trail.items[pos + d] : null; if (t) location.replace(t.href); };
+    const stepTo = (d) => { const t = pos >= 0 ? trail.items[pos + d] : null; if (t) stepPage(t.href); };
     const stepBtn = (d) => {
       const t = pos >= 0 ? trail.items[pos + d] : null, what = d < 0 ? "Previous" : "Next";
       return el("button", { type: "button", class: "stepbtn", disabled: !t, "aria-label": `${what} artefact`,
@@ -3618,15 +3643,12 @@
     };
     const stepper = pos < 0 ? null : el("span", { class: "stepper", title: `${pos + 1} of ${trail.items.length} in ${trail.label}` },
       stepBtn(-1), el("span", { class: "steppos" }, `${pos + 1} / ${trail.items.length}`), stepBtn(1));
-    if (stepper) addEventListener("keydown", (e) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
-      if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable], .tablewrap")) return;
-      e.preventDefault(); stepTo(e.key === "ArrowLeft" ? -1 : 1);
-    });
+    pageStep = stepper ? stepTo : null;
     if (cameFromHere() && trail) back.title = `Back to ${trail.label}`;
+    const tabSlot = el("div", { class: "ptabs", role: "tablist", "aria-label": "Preview or details" });
     const topBar = el("header", { class: "pagebar" },
       el("div", { class: "pb-left" }, back, crumbs(a.path)),
-      el("div", { class: "pb-title" }, el("h1", { class: "with-star", title: a.title || a.id }, el("span", { class: "pt" }, a.title || a.id), starBtn(a.path || PATH))),
+      el("div", { class: "pb-doc" }, el("h1", { class: "with-star", title: a.title || a.id }, el("span", { class: "pt" }, a.title || a.id), starBtn(a.path || PATH)), tabSlot),
       el("div", { class: "pb-right" }, stepper, slideA, shareA));
     const kind = typeOf({ type: a.artefact_kind, kind: "artefact" });
     const statusBar = el("footer", { class: "statusbar" },
@@ -3668,8 +3690,8 @@
     const previewPane = canPreview ? el("main", { class: "ppreview", id: "ppreview", role: "tabpanel", "aria-labelledby": "ptab-preview" }, frame) : null;
     const tabBtn = (key, label, panel) => el("button", { type: "button", class: "ptab", id: `ptab-${key}`, role: "tab",
       "aria-controls": panel ? panel.id : null, disabled: !panel, onclick: () => pick(key, true) }, ...label);
-    const tPreview = tabBtn("preview", [ico("eye", 14), " Preview"], previewPane);
-    const tDetails = tabBtn("details", [ico("info", 14), " Details", el("span", { class: "ptn" }, String(versions.length))], details);
+    const tPreview = tabBtn("preview", [ico("eye", 14), el("span", { class: "lbl" }, " Preview")], previewPane);
+    const tDetails = tabBtn("details", [ico("info", 14), el("span", { class: "lbl" }, " Details"), el("span", { class: "ptn" }, String(versions.length))], details);
     tDetails.title = `The description, files and ${versions.length} version${versions.length === 1 ? "" : "s"}`;
     const shell = el("div", { class: "pageshell" });
     function pick(key, user) {
@@ -3680,10 +3702,47 @@
       document.body.classList.toggle("ptab-preview", k === "preview");
       if (user) history.replaceState(history.state, "", k === "details" ? "#details" : location.pathname + location.search);
     }
-    const tabStrip = el("div", { class: "ptabs", role: "tablist", "aria-label": "Preview or details" }, tPreview, tDetails,
-      el("span", { class: "grow" }),
+    // 033: the preview's own light / dark, and its width (the window, or the document column), both remembered
+    const PV_KEY = "sdlc-artefacts-preview";
+    let pv = {}; try { pv = JSON.parse(localStorage.getItem(PV_KEY)) || {}; } catch { /* none */ }
+    const savePv = () => { try { localStorage.setItem(PV_KEY, JSON.stringify(pv)); } catch { /* private mode */ } };
+    const pvTheme = el("button", { type: "button", class: "pvbtn", onclick: () => {
+      pv.theme = (frame.dataset.theme || (dark() ? "dark" : "light")) === "dark" ? "light" : "dark";
+      if (pv.theme === (dark() ? "dark" : "light")) delete pv.theme;  // back to the viewer's: follow it again
+      savePv(); paintPv();
+    } });
+    const pvWidth = el("button", { type: "button", class: "pvbtn", onclick: () => { pv.doc = !pv.doc; savePv(); paintPv(); } });
+    function paintPv() {
+      if (pv.theme) frame.dataset.theme = pv.theme; else delete frame.dataset.theme;
+      themeFrame(frame);
+      const t = frame.dataset.theme || (dark() ? "dark" : "light"), own = !!pv.theme;
+      pvTheme.replaceChildren(ico(t === "dark" ? "moon" : "sun", 15));
+      pvTheme.classList.toggle("on", own);
+      pvTheme.title = pvTheme.ariaLabel = `Preview in ${t === "dark" ? "light" : "dark"} mode` +
+        (own ? ` (it is in ${t} mode, not the viewer's; click again to follow the viewer)` : ` (it follows the viewer: ${t})`);
+      if (previewPane) previewPane.classList.toggle("docw", !!pv.doc);
+      pvWidth.replaceChildren(ico(pv.doc ? "move-horizontal" : "file-text", 15));
+      pvWidth.title = pvWidth.ariaLabel = pv.doc ? "Preview the full width of the window" : "Preview at the document's width";
+    }
+    if (previewPane) {
+      paintPv();
+      // the viewer's own theme button, or the system's, changes what "following the viewer" means
+      new MutationObserver(() => frame.isConnected && paintPv()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+      matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => frame.isConnected && paintPv());
+    }
+    tabSlot.append(tPreview, tDetails,
+      previewPane ? el("span", { class: "pvsep" }) : null, previewPane ? pvTheme : null, previewPane ? pvWidth : null,
       a.unpublished ? null : el("a", { class: "expand", href: currentUrl, title: "Open the current version full page", "aria-label": "Open the current version full page" }, expandIcon()));
-    shell.append(topBar, tabStrip, ...[previewPane, details].filter(Boolean), statusBar);
+    shell.append(topBar, ...[previewPane, details].filter(Boolean), statusBar);
+    // Details' text lines up with the document column of the top bar (the title's left edge), where that is wide enough
+    const docEl = topBar.querySelector(".pb-doc");
+    new ResizeObserver(() => {
+      const r = docEl.getBoundingClientRect(), on = r.width >= 480;
+      details.classList.toggle("aligned", on);
+      shell.style.setProperty("--docl", `${Math.round(r.left)}px`);
+      shell.style.setProperty("--docr", `${Math.round(r.width)}px`);
+      shell.classList.toggle("doc-wide", on);
+    }).observe(docEl);
     pick(location.hash === "#details" ? "details" : "preview");
     return shell;
   }
@@ -3851,7 +3910,7 @@
   // (set here, and inherited from :root), and the page inside gets data-theme + color-scheme too, for
   // pages that key their colours off either. Same origin, so the viewer can reach in.
   const themeFrame = (f) => {
-    const t = dark() ? "dark" : "light";
+    const t = f.dataset.theme || (dark() ? "dark" : "light");  // 033: a page's preview can have its own
     f.style.colorScheme = t;
     try {
       const root = f.contentDocument && f.contentDocument.documentElement;

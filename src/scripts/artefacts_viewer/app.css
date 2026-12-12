@@ -733,26 +733,39 @@ body.page .pageshell > main { flex: 1; width: 100%; max-width: 1100px; padding: 
 body.page.ptab-preview .pageshell { height: 100vh; height: 100dvh; }
 body.page .pageshell > main.ppreview { max-width: none; padding: 0; display: flex; min-height: 0; }
 body.page .pageshell > main[hidden] { display: none; }
-body.page .pageshell > main.pdetails { margin: 0 auto; }
+body.page .pageshell > main.pdetails { margin: 0 auto; max-width: calc(var(--docw) + 48px); }
+body.page .pageshell > main.pdetails.aligned { margin: 0 0 0 var(--docl); padding-left: 0; padding-right: 0; width: var(--docr); max-width: none; }
 main.ppreview iframe.preview { flex: 1; width: 100%; height: auto; min-height: 0; margin: 0; border: 0; }
 main.ppreview iframe.preview.pdf { height: auto; }
-.ptabs { position: sticky; top: 35px; z-index: 29; display: flex; align-items: center; gap: 2px; height: 33px; padding: 0 8px;
-  background: var(--bg); border-bottom: 1px solid var(--line); }
-body.page .ptabs .ptab { display: inline-flex; align-items: center; gap: 6px; height: 33px; padding: 0 12px; border: 0; border-radius: 0;
+/* the tabs and the expand button sit in the top bar, at the right of the document column */
+.ptabs { display: flex; align-items: stretch; gap: 0; flex: none; height: 35px; margin-left: auto; }
+body.page .ptabs .ptab { display: inline-flex; align-items: center; gap: 6px; height: 35px; padding: 0 10px; border: 0; border-radius: 0;
   border-bottom: 2px solid transparent; background: none; color: var(--muted); font-size: 12px; }
 body.page .ptabs .ptab:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
 body.page .ptabs .ptab[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
 body.page .ptabs .ptab:disabled { opacity: .45; }
 .ptabs .ptn { font-size: 10px; padding: 0 5px; border-radius: 8px; background: var(--hover); color: var(--muted); }
-.ptabs .grow { flex: 1; }
-.ptabs .expand { width: 26px; height: 26px; }
+body.page .ptabs .expand { align-self: center; width: 26px; height: 26px; margin-left: 6px; border: 0; }
+body.page .ptabs .expand:hover { background: var(--hover); }
+.ptabs .pvsep { align-self: center; width: 1px; height: 16px; margin: 0 4px 0 8px; background: var(--line); }
+body.page .ptabs .pvbtn { align-self: center; display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0;
+  border-radius: 3px; background: none; color: var(--muted); }
+body.page .ptabs .pvbtn:hover { background: var(--hover); color: var(--fg); }
+body.page .ptabs .pvbtn.on { color: var(--accent); }
+/* the preview at the document's width: the column of the top bar, the window's background either side */
+.pageshell.doc-wide main.ppreview.docw { padding-left: var(--docl); }
+.pageshell.doc-wide main.ppreview.docw iframe.preview { flex: 0 0 var(--docr); width: var(--docr); max-width: none; margin: 0; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+main.ppreview.docw iframe.preview { max-width: calc(var(--docw) + 48px); margin: 0 auto; }
 body.page > .theme { display: none; }  /* it moves into the status bar */
-.pagebar { position: sticky; top: 0; z-index: 30; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+body.page { --docw: 900px; }
+.pagebar { position: sticky; top: 0; z-index: 30; display: grid;
+  /* a document column in the middle, as wide as Details' text, centred; the sides share what is left equally */
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(var(--docw), calc(100% - 2 * 300px))) minmax(0, 1fr);
   align-items: center; gap: 8px; height: 35px; padding: 0 8px 0 6px; background: var(--tabs); border-bottom: 1px solid var(--line); }
 .pagebar .pb-left, .pagebar .pb-right { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .pagebar .pb-right { justify-content: flex-end; }
-.pagebar .pb-title { min-width: 0; max-width: 46vw; text-align: center; }
-body.page .pagebar h1 { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; margin: 0; font-size: 13px; font-weight: 600; }
+.pagebar .pb-doc { min-width: 0; display: flex; align-items: center; gap: 12px; }
+body.page .pagebar h1 { display: inline-flex; align-items: center; gap: 2px; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; }
 .pagebar h1 .pt { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 body.page .pagebar h1.with-star .star { flex: none; font-size: 14px; width: 22px; height: 22px; }
 .pagebar .stepper { display: inline-flex; align-items: center; gap: 2px; margin-right: 6px; }
@@ -761,9 +774,14 @@ body.page .pagebar .stepbtn { display: inline-grid; place-items: center; width: 
 body.page .pagebar .stepbtn:hover:not(:disabled) { background: var(--hover); }
 body.page .pagebar .stepbtn:disabled { opacity: .35; }
 .pagebar .steppos { min-width: 3.2em; text-align: center; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (max-width: 1500px) { .pagebar .shbtn .lbl { display: none; } }
+@media (max-width: 1100px) { body.page .pagebar { grid-template-columns: auto minmax(0, 1fr) auto; } .pagebar .crumbs { display: none; } }
 @media (max-width: 900px) {
-  .pagebar .crumbs { display: none; }
   .pagebar .shbtn .lbl, .pagebar .steppos { display: none; }
+}
+@media (max-width: 640px) {
+  .pagebar .ptab .lbl, .pagebar .ptn { display: none; }
+  body.page .ptabs .ptab { padding: 0 8px; }
 }
 .pagebar .back { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border-radius: 3px; text-decoration: none;
   color: var(--fg); font-size: 13px; flex: none; }

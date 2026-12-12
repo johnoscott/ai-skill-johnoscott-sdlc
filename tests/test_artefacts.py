@@ -620,8 +620,11 @@ def test_an_artefacts_page_has_preview_and_details_tabs_and_steps_through_its_vi
     js = (art.VIEWER_SRC / "app.js").read_text()
     page = js[js.index("function renderArtefact"):js.index("const VIEWER_INFO")]
     assert 'role: "tablist"' in page and '"ptab-preview"' in js and '"#details"' in page
-    assert 'class: "pb-title"' in page and 'class: "pb-right" }, stepper' in page
-    assert "readTrail()" in page and "location.replace(t.href)" in page  # a step never piles up history
+    assert 'class: "pb-doc"' in page and 'class: "pb-right" }, stepper' in page and "tabSlot.append(tPreview, tDetails" in page
+    assert "readTrail()" in page and "stepPage(t.href)" in page and "calmFrame(frame)" in page
+    step = js[js.index("function stepPage"):js.index("function renderArtefact")]
+    assert "history.replaceState" in step and "app.replaceChildren(renderArtefact(data))" in step  # in place: no reload, no flash
+    assert '"sdlc-artefacts-preview"' in page and "f.dataset.theme ||" in js  # the preview's own theme and width
     node = js[js.index("async function renderNode"):js.index("function renderArtefact")]
     assert "saveTrail({" in node and "sessionStorage" in js
     css = (art.VIEWER_SRC / "app.css").read_text()
