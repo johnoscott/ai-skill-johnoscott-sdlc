@@ -697,3 +697,12 @@ artefacts:
     - agent-trial
     - test
     - viewer
+  test-034-fixes:
+    title: 'Test: fixes (034), locally'
+    source: artefacts/test-034-fixes
+    kind: md
+    created: '2026-12-12T12:48:47Z'
+    tags:
+    - agent-trial
+    - test
+    - viewer

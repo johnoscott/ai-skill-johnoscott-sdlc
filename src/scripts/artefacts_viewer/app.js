@@ -3725,6 +3725,7 @@
       pvTheme.title = pvTheme.ariaLabel = `Preview in ${t === "dark" ? "light" : "dark"} mode` +
         (own ? ` (it is in ${t} mode, not the viewer's; click again to follow the viewer)` : ` (it follows the viewer: ${t})`);
       if (previewPane) previewPane.classList.toggle("docw", !!pv.doc);
+      topBar.classList.toggle("nodocw", !pv.doc);  // 034: no width grabbers in the bar while the preview is full width
       pvWidth.replaceChildren(ico(pv.doc ? "move-horizontal" : "file-text", 15));
       pvWidth.title = pvWidth.ariaLabel = (pv.doc ? "Preview the full width of the window" : "Preview at the document's width") +
         ` (${/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌥" : "Alt"}-click: the next of ${DOCW_PRESETS.join(", ")}px)`;
