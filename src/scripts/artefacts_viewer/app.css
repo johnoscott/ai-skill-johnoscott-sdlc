@@ -467,6 +467,17 @@ body.index main { max-width: none; margin: 0; padding: 0; }
   background: transparent; box-shadow: none; outline: none; }
 .titlebar .search:focus { box-shadow: none; }
 .s-ic { flex: none; width: 26px; text-align: center; color: var(--muted); font-size: 15px; }
+/* 035: the scope pills in the search box: a path is orange, Starred / Deleted the accent */
+.spills { flex: 0 1 auto; display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 60%; overflow: hidden; }
+.spills[hidden] { display: none; }
+.spill { --pc: #d97706; flex: 0 1 auto; display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 20px; padding: 0 2px 0 7px;
+  border-radius: 10px; font-size: 12px; white-space: nowrap; color: var(--pc); background: color-mix(in srgb, var(--pc) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--pc) 55%, transparent); }
+.spill.flag { --pc: var(--accent); }
+.spill .spl { overflow: hidden; text-overflow: ellipsis; max-width: 22ch; color: var(--fg); }
+.spill .spx { all: unset; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; cursor: pointer; color: var(--pc); }
+.spill .spx:hover { background: color-mix(in srgb, var(--pc) 30%, transparent); color: var(--fg); }
+.spill .spx:focus-visible { outline: 1px solid var(--focus); }
 .sopt { all: unset; flex: none; display: grid; place-items: center; width: 28px; height: 26px; color: var(--muted); cursor: pointer;
   border-left: 1px solid var(--input-line); border-radius: 0 6px 6px 0; }
 .sopt:hover, .sopt[aria-expanded="true"] { color: var(--fg); background: var(--hover); }

@@ -1798,6 +1798,7 @@
       hidePop();
       view = v;
       setView(v);
+      paintPills();
       for (const k of VIEWS) document.body.classList.toggle(`v-${k}`, k === v);
       document.body.classList.toggle("tl-wide", v === "timeline");
       const ts = terms();
@@ -2002,6 +2003,31 @@
       (buttons[k] = el("button", { type: "button", role: "tab", class: "tab", title: `${TIPS[k] || label}  ${MOD}${VIEWS.indexOf(k) + 1}`, onclick: () => show(k) },
         el("span", { class: "tg", "aria-hidden": "true" }, ico(g, 16)), el("span", { class: "vl" }, label), kbd(`${MOD}${VIEWS.indexOf(k) + 1}`)))));
     if (SHARED) buttons.slides.hidden = !URLQ.get("show");  // 027: shown once a slide show is shared with them
+    // 035: what narrows the views, as pills in the search box, each cleared by its ×: the page itself when it isn't
+    // the site's root (a project or folder node: × goes to the root, keeping the view and the search), the folder
+    // chosen in the side bar (?in=), and All Starred / All Deleted. Paths are orange; the others the accent.
+    const scopePills = el("span", { class: "spills" });
+    const pill = (cls, icn, label, tip, clear) => el("span", { class: `spill ${cls}`, title: tip },
+      ico(icn, 12), el("span", { class: "spl" }, label),
+      el("button", { type: "button", class: "spx", title: `Clear: ${tip}`, "aria-label": `Clear the filter: ${label}`,
+        onclick: (e) => { e.preventDefault(); e.stopPropagation(); clear(); } }, ico("x", 11)));
+    const toRoot = () => {
+      const u = new URL(viewerOf(""), location.href), here = new URL(location.href);
+      for (const k of ["view", "q"]) if (here.searchParams.get(k)) u.searchParams.set(k, here.searchParams.get(k));
+      location.href = u.href;
+    };
+    function paintPills() {
+      const list = [];
+      if (PATH && !SHARED) {
+        const name = node.title || PATH.split("/").pop();
+        list.push(pill("path", "folder", name, `Only what is in ${PATH}: × shows everything on the site`, toRoot));
+      }
+      if (inDir.length) list.push(pill("path", "folder", inDir.join(" / "), `Only the folder ${inDir.join(" / ")}`, () => pickDir([])));
+      if (starOnly) list.push(pill("flag", "star", "Starred", "Only the starred artefacts", () => setStarOnly(false)));
+      if (delOnly) list.push(pill("flag", "trash-2", "Deleted", "Only the deleted artefacts", () => setDelOnly(false)));
+      scopePills.replaceChildren(...list);
+      scopePills.hidden = !list.length;
+    }
     const search = el("input", { type: "search", class: "search", placeholder: `Search artefacts (${MOD}F)`, role: "combobox",
       "aria-label": "Search everything below this folder; name:, tag:, folder:, kind:, text:, is:starred and more",
       "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": "sdrop", autocomplete: "off", spellcheck: "false" });
@@ -2136,8 +2162,12 @@
         el("a", { class: "nlabel", href: href(r), title: r.folder ? `${r.folder} / ${r.c.title || r.name}` : r.c.title || r.name },
           el("span", { class: "sicon" }, icon(typeOf(r.c), 13)), el("span", { class: "nl" }, r.c.title || r.name)),
         starBtn(r.bpath)))
-        : [el("p", { class: "muted small hint" }, "Star an artefact (", ico("star", 11), ") to pin it here.")]));
+        : [el("p", { class: "muted small hint" }, "Star an artefact (", ico("star", 11), ") to pin it here."),
+          ...(elsewhere() ? [el("p", { class: "small hint" }, el("a", { href: `${viewerOf("")}?starred`, title: "Your stars across the whole site" },
+            `${elsewhere()} starred elsewhere on the site`))] : [])]));
     }
+    // 035: stars outside this page (a project's page shows only its own); kept site-wide, so counted from the set
+    const elsewhere = () => [...stars].filter((p) => !all.some((r) => r.bpath === p)).length;
     starWatch.add(() => { paintStarred(); sbStars.replaceChildren(ico("star", 12, "fill"), ` ${all.filter((r) => stars.has(r.bpath)).length}`); if (view === "home" || starOnly) show(); });
     // the status bar
     const sbWhere = el("span", { class: "sb-where" }), sbCount = el("span", {}), sbStars = el("span", {});
@@ -2691,7 +2721,7 @@
         el("div", { class: `nrow root${scopeOk.length || starOnly || delOnly ? "" : " sel"}`, style: "--d:0" },
           el("span", { class: "chev none" }),
           el("button", { type: "button", class: "nlabel", "aria-current": scopeOk.length || starOnly || delOnly ? null : "true", onclick: () => pickDir([]) },
-            el("span", { class: "nl" }, "Everything"), el("span", { class: "n" }, String(count(t)))),
+            el("span", { class: "nl" }, PATH ? `Everything in ${node.title || PATH.split("/").pop()}` : "Everything"), el("span", { class: "n" }, String(count(t)))),
           el("span", { class: "nacts" },
             el("button", { type: "button", class: "nact", title: "Expand every folder", "aria-label": "Expand every folder",
               onclick: () => setOpen(() => dirsOf(t).forEach((d) => keysBelow(d, [d.label]).forEach((k) => opened.add(k)))) },
@@ -3182,7 +3212,7 @@
       // views (Home, Cards, List, …) on the right
       el("header", { class: "titlebar" },
         el("div", { class: "tb-left" }, navButton, el("a", { href: viewerOf(""), class: "brand" }, APP_NAME)),
-        el("div", { class: "searchbox" }, el("span", { class: "s-ic", "aria-hidden": "true" }, ico("search", 15)), search, optBtn, kbd(`${MOD}F`), drop),
+        el("div", { class: "searchbox" }, el("span", { class: "s-ic", "aria-hidden": "true" }, ico("search", 15)), scopePills, search, optBtn, kbd(`${MOD}F`), drop),
         tabsBar, shareBtn, setBtn, bellBtn, setPop),
       el("aside", { class: "sidenav" }, starSec, slSec, folderSec, tagSection, delSec),
       el("div", { class: "scrim", onclick: () => setNav(false) }),
