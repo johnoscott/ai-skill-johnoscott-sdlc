@@ -706,3 +706,12 @@ artefacts:
     - agent-trial
     - test
     - viewer
+  test-035-scope-pills:
+    title: 'Test: scope pills in the search box (035), locally'
+    source: artefacts/test-035-scope-pills
+    kind: md
+    created: '2026-12-12T20:18:25Z'
+    tags:
+    - agent-trial
+    - test
+    - viewer

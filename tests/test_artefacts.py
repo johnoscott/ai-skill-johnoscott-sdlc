@@ -634,3 +634,16 @@ def test_an_artefacts_page_has_preview_and_details_tabs_and_steps_through_its_vi
     assert "body.page.ptab-preview .pageshell { height: 100vh;" in css
     assert ".pagebar:hover .docgrab" in css
     assert 'topBar.classList.toggle("nodocw", !pv.doc)' in page and ".pagebar.nodocw .docgrab { display: none; }" in css  # 034
+
+
+def test_what_narrows_the_views_shows_as_pills_in_the_search_box():
+    """035: the page (when not the root), the chosen folder, All Starred and All Deleted show as pills in the search
+    box, each with a × that clears it; a project's page says "Everything in <it>" and points to stars elsewhere."""
+    js = (art.VIEWER_SRC / "app.js").read_text()
+    assert "scopePills, search, optBtn" in js and "paintPills();" in js
+    pills = js[js.index("function paintPills"):js.index("const search = el(")]
+    for clear in ("toRoot", "pickDir([])", "setStarOnly(false)", "setDelOnly(false)"):
+        assert clear in pills
+    assert "`Everything in ${" in js and "starred elsewhere on the site" in js
+    css = (art.VIEWER_SRC / "app.css").read_text()
+    assert ".spill { --pc: #d97706;" in css
