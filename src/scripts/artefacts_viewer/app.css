@@ -752,10 +752,9 @@ body.page .ptabs .pvbtn { align-self: center; display: inline-grid; place-items:
   border-radius: 3px; background: none; color: var(--muted); }
 body.page .ptabs .pvbtn:hover { background: var(--hover); color: var(--fg); }
 body.page .ptabs .pvbtn.on { color: var(--accent); }
-/* the preview at the document's width: the column of the top bar, the window's background either side */
-.pageshell.doc-wide main.ppreview.docw { padding-left: var(--docl); }
-.pageshell.doc-wide main.ppreview.docw iframe.preview { flex: 0 0 var(--docr); width: var(--docr); max-width: none; margin: 0; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
-main.ppreview.docw iframe.preview { max-width: calc(var(--docw) + 48px); margin: 0 auto; }
+/* the preview at the document's width: at most --docw, centred; a narrower window, the whole of it */
+main.ppreview.docw iframe.preview { flex: 0 1 var(--docw); max-width: var(--docw); margin: 0 auto; }
+@media (min-width: 901px) { main.ppreview.docw iframe.preview { border-left: 1px solid var(--line); border-right: 1px solid var(--line); } }
 body.page > .theme { display: none; }  /* it moves into the status bar */
 body.page { --docw: 900px; }
 .pagebar { position: sticky; top: 0; z-index: 30; display: grid;

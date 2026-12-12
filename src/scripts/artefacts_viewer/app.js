@@ -3741,7 +3741,6 @@
       details.classList.toggle("aligned", on);
       shell.style.setProperty("--docl", `${Math.round(r.left)}px`);
       shell.style.setProperty("--docr", `${Math.round(r.width)}px`);
-      shell.classList.toggle("doc-wide", on);
     }).observe(docEl);
     pick(location.hash === "#details" ? "details" : "preview");
     return shell;

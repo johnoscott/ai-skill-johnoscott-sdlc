@@ -62,6 +62,17 @@ It stops once the change is committed.
 
 ![The viewer light, the preview dark](7-preview-own-dark.png)
 
+## Round 3: one break for the document width
+
+The owner: the preview at the document width had too many breaks; it needs one, centring at the maximum width when
+the window is wider. Now it is at most 900px and centred, and the whole window below that, whatever the top bar does.
+
+| Window | The preview (left, width) | |
+|---|---|---|
+| 1600px | 350, 900 | pass |
+| 1200px | 150, 900 | pass |
+| 800px | 0, 800 | pass |
+
 ## What it led to
 
 Ready for the owner's look on the local preview. Not live: the viewer goes to the site only when the owner asks.
