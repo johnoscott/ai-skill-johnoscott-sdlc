@@ -2,6 +2,20 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 033 Artefact page redesign — 2026-12-12
+
+- **An artefact's own page is a full-height preview**, with everything else (description, files, versions, compare,
+  inspector) in a **Details** tab; `#details` in the address opens there.
+- **The top bar**: Back and the path on the left; a centred document column with the title at its left edge and
+  the tabs, the preview's light/dark and width buttons and expand at its right; ‹ n / N › and the share buttons on
+  the right. Labels fold away as the window narrows.
+- **‹ › and ← →** step through the artefacts of the view the page was opened from, in its order, swapping the page
+  in place (no reload, no light/dark flash); Back returns to the view.
+- **The preview's own theme** (light or dark, or follow the viewer) and **width** (the window, or the document
+  width: at most the column's width, centred). Grabbers set the document width (in the bar on hover; at the
+  preview's edges after resting 300 ms); ⌥-click on the width button or a double-click on a grabber cycles 720,
+  900 and 1200px. All remembered in the browser.
+
 ## 032 Install records, and Codex out of agy's sight — 2026-12-11
 
 - **Codex installs into `.codex/skills/`** (`~/.codex/skills/` at user scope), which Codex reads and Antigravity
