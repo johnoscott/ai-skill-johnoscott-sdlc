@@ -168,3 +168,28 @@ def test_missing_script_is_an_error(tmp_path):
     (src / "skills" / "demo" / "SKILL.md").write_text("---\nname: demo\ndescription: d\nscripts: [nope.py]\n---\nx\n")
     with pytest.raises(render.TemplateError, match="script not found"):
         render.build_files(render.Context(CLAUDE), src)
+
+
+def test_a_dirty_source_folder_stamps_the_same_time_on_every_build(tmp_path):
+    """039: with uncommitted edits a build stamped the time to the second, so two builds a second apart differed
+    and install tests failed at random. Now it is when the changed files were last written."""
+    import os
+    import subprocess
+    import time
+
+    def git(*a):
+        subprocess.run(["git", *a], cwd=tmp_path, check=True, capture_output=True,
+                       env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                            "GIT_COMMITTER_EMAIL": "t@t", "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z"})
+    folder = tmp_path / "viewer"
+    folder.mkdir()
+    (folder / "app.js").write_text("one\n")
+    git("init", "-q")
+    git("add", ".")
+    git("commit", "-qm", "one")
+    assert render.source_time(folder) == "2026-01-01T00:00:00Z"
+    (folder / "app.js").write_text("two\n")
+    os.utime(folder / "app.js", (1767268800, 1767268800))  # 2026-01-01T12:00:00Z
+    first = render.source_time(folder)
+    time.sleep(1.1)
+    assert render.source_time(folder) == first == "2026-01-01T12:00:00Z"

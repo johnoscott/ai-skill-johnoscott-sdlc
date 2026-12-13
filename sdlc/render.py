@@ -222,8 +222,9 @@ def folder_commit(path: Path) -> str:
 
 
 def source_time(path: Path) -> str:
-    """When a source folder last changed: its last commit's time (UTC), or now when it has uncommitted changes
-    or isn't in git."""
+    """When a source folder last changed: its last commit's time (UTC); with uncommitted changes, the latest of that
+    and when its changed files were last written (so two builds of the same edits stamp the same time, 039); now
+    when it isn't in git."""
     import datetime as dt
 
     def utc(t: dt.datetime) -> str:
@@ -232,10 +233,21 @@ def source_time(path: Path) -> str:
     def git(*args: str) -> subprocess.CompletedProcess:
         return subprocess.run(["git", *args], cwd=path, capture_output=True, text=True)
 
-    dirty, last = git("status", "--porcelain", "--", "."), git("log", "-1", "--format=%cI", "--", ".")
-    if dirty.returncode == 0 and not dirty.stdout.strip() and last.returncode == 0 and last.stdout.strip():
-        return utc(dt.datetime.fromisoformat(last.stdout.strip()))
-    return utc(dt.datetime.now(dt.timezone.utc))
+    dirty, last = git("status", "--porcelain", "-z", "--", "."), git("log", "-1", "--format=%cI", "--", ".")
+    top = git("rev-parse", "--show-toplevel")
+    if dirty.returncode != 0 or top.returncode != 0:
+        return utc(dt.datetime.now(dt.timezone.utc))
+    times = [dt.datetime.fromisoformat(last.stdout.strip())] if last.returncode == 0 and last.stdout.strip() else []
+    root, entries = Path(top.stdout.strip()), [e for e in dirty.stdout.split("\0") if e]
+    for e in entries:
+        if len(e) < 4 or e[2] != " ":
+            continue  # a rename's second (old) path: its new path came first
+        f = root / e[3:]
+        stamp = f if f.exists() else f.parent  # a deleted file: when its folder last changed
+        while not stamp.exists() and stamp != root:
+            stamp = stamp.parent
+        times.append(dt.datetime.fromtimestamp(stamp.stat().st_mtime, dt.timezone.utc))
+    return utc(max(times)) if times else utc(dt.datetime.now(dt.timezone.utc))
 
 
 def is_executable(rel: str) -> bool:

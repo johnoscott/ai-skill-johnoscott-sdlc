@@ -742,3 +742,10 @@ artefacts:
     - agent-trial
     - test
     - viewer
+  test-039-stable-build-stamp:
+    title: 'Test: a stable build stamp (039)'
+    source: artefacts/test-039-stable-build-stamp
+    kind: md
+    created: '2026-12-13T04:55:13Z'
+    tags:
+    - test
