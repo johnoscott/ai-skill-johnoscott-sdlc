@@ -2,6 +2,11 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 039 Stable build stamp — 2026-12-14
+
+- With uncommitted changes, a build stamps a viewer with when its changed files were last written instead of the
+  time of the build, so two builds of the same edits agree and the install tests no longer fail at random.
+
 ## 038 Page count strip — 2026-12-13
 
 - On an artefact's page, resting on the ‹ n / N › count shows a strip of tiny thumbnails of every artefact in the
