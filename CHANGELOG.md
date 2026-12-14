@@ -2,6 +2,12 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 040 Preview temp cleanup — 2026-12-14
+
+- A preview (`publish --preview` without `--into`) deletes its temporary copy however it is stopped — Ctrl-C, a stopped
+  background task, SIGTERM or SIGHUP, while building or serving — and the next preview removes copies left by one that was
+  killed outright (each records its process), so they no longer pile up in the temporary folder.
+
 ## 039 Stable build stamp — 2026-12-14
 
 - With uncommitted changes, a build stamps a viewer with when its changed files were last written instead of the
