@@ -749,3 +749,10 @@ artefacts:
     created: '2026-12-13T04:55:13Z'
     tags:
     - test
+  test-040-preview-temp-cleanup:
+    title: 'Test: the preview cleans up its temp copy (040)'
+    source: artefacts/test-040-preview-temp-cleanup
+    kind: md
+    created: '2026-12-14T03:53:21Z'
+    tags:
+    - test

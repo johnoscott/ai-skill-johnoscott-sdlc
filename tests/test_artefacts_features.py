@@ -1096,3 +1096,43 @@ def test_the_build_stamps_a_script_folder():
     files = render.skill_scripts(skill, "artefacts")
     stamp = json.loads(files["skills/artefacts/scripts/artefacts_viewer/.built.json"])
     assert stamp["at"].endswith("Z") and len(stamp["at"]) == 20
+
+
+def test_previews_left_by_dead_runs_are_swept_and_live_ones_kept(tmp_path):
+    """040: a preview killed outright (SIGKILL) can't delete its copy; the next preview removes copies whose process
+    has gone, and pre-040 copies (no process recorded) once they are a day old."""
+    import os
+    import time
+
+    def made(name, pid=None, age=0):
+        d = tmp_path / (art.PREVIEW_PREFIX + name)
+        d.mkdir()
+        if pid is not None:
+            (d / art.PREVIEW_PID).write_text(f"{pid}\n")
+        if age:
+            os.utime(d, (time.time() - age, time.time() - age))
+        return d
+    dead, live = made("dead", pid=999_999), made("live", pid=os.getpid())
+    old, new = made("old", age=2 * 86400), made("new")
+    other = tmp_path / "something-else"
+    other.mkdir()
+    gone = art.sweep_previews(tmp_path)
+    assert sorted(gone) == sorted([dead.name, old.name])
+    assert live.exists() and new.exists() and other.exists() and not dead.exists() and not old.exists()
+
+
+def test_a_preview_stopped_while_building_deletes_its_copy(deck, monkeypatch, tmp_path):
+    """040: a SIGTERM (raised as KeyboardInterrupt) before the preview serves used to leave the copy behind."""
+    r, _bucket = deck
+    monkeypatch.setattr(art.tempfile, "tempdir", str(tmp_path))
+    made = []
+
+    def stopped(*a, **_k):
+        made.append(a[-1])
+        raise KeyboardInterrupt
+    monkeypatch.setattr(art, "_preview_in", stopped)
+    monkeypatch.setattr(art, "stop_on_signals", lambda: None)  # leave pytest's own signal handlers alone
+    with pytest.raises(KeyboardInterrupt):
+        art.preview(fresh(r), None, None, art.free_port(), serve_it=True)
+    assert made and not made[0].exists()
+    assert not list(tmp_path.glob(art.PREVIEW_PREFIX + "*"))

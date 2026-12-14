@@ -3117,7 +3117,21 @@ def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, s
         folder.mkdir(parents=True, exist_ok=True)
         (folder / ".artefacts-preview").write_text("a local preview copy (publish --preview --into); emptied on each run\n")
     else:
-        folder = Path(tempfile.mkdtemp(prefix="artefacts-preview-"))
+        sweep_previews()
+        folder = Path(tempfile.mkdtemp(prefix=PREVIEW_PREFIX))
+        (folder / PREVIEW_PID).write_text(f"{os.getpid()}\n")  # 040: a later run removes it if this one was killed
+    throwaway = serve_it and not into  # deleted however this run ends (a dry run without serving hands it back)
+    if throwaway:
+        stop_on_signals()  # 040: a stop while still building ends here too, through the finally below
+    try:
+        return _preview_in(repo, aid, cfg, real, port, srv, serve_it, into, dev, folder)
+    finally:
+        if throwaway:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def _preview_in(repo: Repo, aid, cfg, real, port, srv, serve_it, into, dev, folder):
+    global PREVIEW
     PREVIEW = {"backend": "dir", "path": str(folder), "layout": real.get("layout") or DEFAULT_LAYOUT,
                "base_url": f"http://localhost:{port}"}
     repo.readonly = True
@@ -3151,12 +3165,56 @@ def preview(repo: Repo, aid: str | None, target: str | None, port: int | None, s
           + ("; the viewer is linked to its source: edit, then reload" if dev else ""), file=sys.stderr, flush=True)
     import functools
     srv.RequestHandlerClass = functools.partial(srv.RequestHandlerClass.func, directory=str(folder))
-    try:
-        serve_until_stopped(srv)
-    finally:
-        if not into:
-            shutil.rmtree(folder, ignore_errors=True)
+    serve_until_stopped(srv)  # the caller deletes a throwaway copy
     return result
+
+
+# 040: a preview's throwaway copy is deleted when it stops, by a signal too; one killed outright (SIGKILL) can't,
+# so each new preview removes the copies whose process has gone (or, older than a day, that name none).
+PREVIEW_PREFIX, PREVIEW_PID = "artefacts-preview-", ".artefacts-preview-pid"
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def sweep_previews(tmp: Path | None = None, day: float = 86400) -> list[str]:
+    """Remove the temp folders of previews no longer running; returns their names."""
+    gone = []
+    for d in Path(tmp or tempfile.gettempdir()).glob(PREVIEW_PREFIX + "*"):
+        if not d.is_dir() or d.is_symlink():
+            continue
+        try:
+            pid = int((d / PREVIEW_PID).read_text().strip())
+            dead = not _alive(pid)
+        except (OSError, ValueError):  # made before 040, or half made: only once it is a day old
+            try:
+                dead = time.time() - d.stat().st_mtime > day
+            except OSError:
+                continue
+        if dead:
+            shutil.rmtree(d, ignore_errors=True)
+            gone.append(d.name)
+    return gone
+
+
+def stop_on_signals() -> None:
+    """SIGTERM and SIGHUP end the run as Ctrl-C does (KeyboardInterrupt), so `finally` blocks run."""
+    import signal
+
+    def stop(*_a):
+        raise KeyboardInterrupt
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        try:
+            signal.signal(sig, stop)
+        except (ValueError, OSError):  # not the main thread
+            pass
 
 
 # ----------------------------------------------------------------- the public site (028)
@@ -3402,15 +3460,7 @@ def http_server(port: int, folder: Path):
 
 def serve_until_stopped(srv) -> None:
     """Serve until Ctrl-C or a kill (SIGTERM, SIGHUP); the server is in this process, so it stops with it."""
-    import signal
-
-    def stop(*_a):
-        raise KeyboardInterrupt
-    for sig in (signal.SIGTERM, signal.SIGHUP):
-        try:
-            signal.signal(sig, stop)
-        except (ValueError, OSError):  # not the main thread
-            pass
+    stop_on_signals()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
@@ -5552,6 +5602,9 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     try:
         out = dispatch(a)
+    except KeyboardInterrupt:  # Ctrl-C, or SIGTERM / SIGHUP during a preview (040): stopped, cleaned up
+        print("stopped", file=sys.stderr)
+        return 130
     except Fail as exc:
         push_flush()  # what was recorded before the failure still gets its banner
         if a.json:
