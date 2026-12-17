@@ -1136,3 +1136,48 @@ def test_a_preview_stopped_while_building_deletes_its_copy(deck, monkeypatch, tm
         art.preview(fresh(r), None, None, art.free_port(), serve_it=True)
     assert made and not made[0].exists()
     assert not list(tmp_path.glob(art.PREVIEW_PREFIX + "*"))
+
+
+def test_setup_agent_hands_over_an_r2_only_token_page_and_settings_without_secrets(monkeypatch, tmp_path):
+    """041: the owner's `setup agent` gives the token page with only R2 edit ticked, the account id and the target's
+    settings (none of the owner's checks); `--export` never overwrites."""
+    cfg = tmp_path / "cfg.yaml"
+    art.save_yaml(cfg, {"default": "t", "targets": {"t": {
+        "backend": "cloudflare-r2", "bucket": "b", "host": "h.example", "base_url": "https://h.example",
+        "layout": "{group}/{project}/{id}", "sso": {"team": "x.cloudflareaccess.com"}, "push": True,
+        "verified": {"login": "2026-01-01T00:00:00Z"}}}})
+    monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(cfg))
+    monkeypatch.setattr(art, "wrangler_ok", lambda: (True, "ok"))
+    monkeypatch.setattr(art, "cf_whoami", lambda account=None: ("acct123", "o@example"))
+    out = art.setup_agent(None, None, False, False, str(tmp_path / "agent.yaml"))
+    assert out["ok"] and out["env"]["CLOUDFLARE_ACCOUNT_ID"] == "acct123"
+    assert "acct123/api-tokens" in out["token_page"] and "workers_r2" in art.urllib.parse.unquote(out["token_page"])
+    assert "access" not in art.urllib.parse.unquote(out["token_page"]).split("permissionGroupKeys=")[1].split("&")[0]
+    given = art.load_yaml(tmp_path / "agent.yaml")
+    assert given["default"] == "t" and "verified" not in given["targets"]["t"]
+    assert given["targets"]["t"]["sso"] and given["targets"]["t"]["push"] is True
+    with pytest.raises(art.Fail):
+        art.setup_agent(None, None, False, False, str(tmp_path / "agent.yaml"))
+
+
+def test_setup_agent_check_needs_the_account_id_with_a_token_and_says_what_to_do(monkeypatch, tmp_path):
+    cfg = tmp_path / "cfg.yaml"
+    art.save_yaml(cfg, {"default": "t", "targets": {"t": {"backend": "cloudflare-r2", "bucket": "b", "host": "h"}}})
+    monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(cfg))
+    monkeypatch.setattr(art.shutil, "which", lambda _n: "/bin/wrangler")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "x" * 40)
+    monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
+    out = art.agent_check(None, False)
+    assert not out["ok"] and out["checks"][-1]["check"] == "credentials" and "CLOUDFLARE_ACCOUNT_ID" in out["next"]
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct123")
+    monkeypatch.setattr(art, "cf_api", lambda tok, m, path, body=None: {"status": "active"})
+
+    class B:
+        def get(self, k):
+            return b'{"built":"x"}'
+    monkeypatch.setattr(art, "backend", lambda t: B())
+    out = art.agent_check(None, False)
+    assert out["ok"] and [c["check"] for c in out["checks"]] == ["target", "wrangler", "credentials", "read", "write"]
+    monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(tmp_path / "none.yaml"))
+    out = art.agent_check(None, False)
+    assert not out["ok"] and out["checks"][0]["check"] == "target"

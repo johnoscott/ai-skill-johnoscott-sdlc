@@ -169,6 +169,21 @@ schedule (push banners). The viewer's pages (`_viewer/`) arrive with the first p
    `security add-generic-password -s sdlc-artefacts -a <target> -w '<key>'` (elsewhere, the 0600 file
    `~/.config/sdlc/keys/artefacts-<target>.key`). Never `setup access` there: it would make a new key.
 
+**Another agent publishing** (a bot, a cloud session, a sandbox): give it a token limited to R2, never a
+`wrangler login`, which opens the whole Cloudflare account.
+1. On the owner's machine, `SCRIPT --json setup agent` says what to hand over: the token page (one permission
+   ticked: Workers R2 Storage, Edit, this account only; check that it is, and tick it if not), the two
+   environment variables (`CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`) and the target's settings for the
+   agent's `~/.config/sdlc/artefacts.yaml` (`--export FILE` writes them to a new file). It writes nothing to
+   Cloudflare. The owner makes the token and gives it to the agent through a secret store, never through chat or a
+   file in a repo; never ask for it, print it or write it down.
+2. On the agent's machine, `SCRIPT --json setup agent --check` proves it can publish: the target, wrangler, the
+   token (asked of Cloudflare), a read of the bucket; `--yes` also writes, reads back and deletes
+   `_sdlc/check-<random>/index.html` (outside the kept versions). Then publish as usual.
+3. The token can publish, unpublish, delete and update the viewer; it can't deploy the Worker, change sign-in,
+   make sign-in links or shares (the signing key stays with the owner), or delete a kept version. Deleting the
+   token on the same page ends it.
+
 **After updating the pack**, the site keeps the Worker and viewer it had until they're updated: `SCRIPT worker`
 (then `--yes`) and `SCRIPT viewer` (each on the owner's word: they change the live site). Any publish also
 brings the viewer up to date, never replacing a newer one.
