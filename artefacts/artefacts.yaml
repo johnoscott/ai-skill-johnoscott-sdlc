@@ -756,3 +756,11 @@ artefacts:
     created: '2026-12-14T03:53:21Z'
     tags:
     - test
+  test-042-linux-publish-fixes:
+    title: 'Test: publishing survives a hung browser, a failed thumbnail and a stop
+      (042)'
+    source: artefacts/test-042-linux-publish-fixes
+    kind: md
+    created: '2026-12-17T06:33:59Z'
+    tags:
+    - test
