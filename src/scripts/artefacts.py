@@ -301,7 +301,7 @@ class R2Backend:
         """The object's bytes, or None when there is none. A failed read is tried twice more (wrangler's reads
         fail now and then and work at once when repeated)."""
         for attempt in range(3):
-            with tempfile.TemporaryDirectory() as tmp:
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
                 out = Path(tmp) / "obj"
                 proc = run("wrangler", "r2", "object", "get", self._obj(key), "--file", str(out), "--remote",
                            check=False)
@@ -728,6 +728,18 @@ def viewer(target: str | None = None, dry_run: bool = False, force: bool = False
 def put_tree(b, prefix: str, files: dict[str, bytes]) -> None:
     for name, data in sorted(files.items()):
         b.put(key(prefix, name), data, ctype(name))
+
+
+def put_version(b, prefix: str, files: dict[str, bytes]) -> None:
+    """A version's files, written once. One already there with the same bytes is left as it is: a publish stopped
+    after writing it can run again, where the bucket's lock would refuse the rewrite (042)."""
+    for name, data in sorted(files.items()):
+        k = key(prefix, name)
+        try:
+            b.put(k, data, ctype(name))
+        except Fail:
+            if b.get(k) != data:
+                raise
 
 
 # ----------------------------------------------------------------- pages in feature folders (adopted where they live)
@@ -1454,18 +1466,17 @@ def page_requests(folder: Path, pages: list[str]) -> dict[str, list[str]] | None
     origin = f"http://127.0.0.1:{srv.server_address[1]}"
     out: dict[str, list[str]] = {}
     try:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             for i, page in enumerate(pages):
                 log = Path(tmp) / f"net{i}.json"
                 url = f"{origin}/{urllib.parse.quote(page)}"
                 try:
-                    subprocess.run([chrome, *CHROME_ARGS(), "--headless=new", "--disable-gpu", "--no-first-run",
+                    run_browser([chrome, *CHROME_ARGS(), "--headless=new", "--disable-gpu", "--no-first-run",
                                     "--disable-background-networking", "--disable-component-update",
                                     "--disable-sync", "--no-default-browser-check",
                                     "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
                                     f"--user-data-dir={tmp}/profile", f"--log-net-log={log}",
-                                    "--virtual-time-budget=4000", "--dump-dom", url],
-                                   capture_output=True, timeout=90)
+                                    "--virtual-time-budget=4000", "--dump-dom", url], 90)
                 except (OSError, subprocess.TimeoutExpired):
                     continue
                 try:
@@ -1495,7 +1506,7 @@ def loaded_requests(files: dict[str, bytes], addr: str, site: Path | None = None
     k = (addr, tree_hash(files))
     if k not in _LOADS:
         pages = pages or sorted(n for n in files if n.lower().endswith(HTML))
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             if site is None:
                 site = Path(tmp)
                 for name, data in files.items():
@@ -1542,7 +1553,7 @@ def check_files(files: dict[str, bytes], addr: str, others: dict[str, str] | Non
             note(classify(kind, ref, where, addr, files, others), name, ref)
     loaded = False
     if runtime and pages:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             site = Path(tmp)
             for name, data in files.items():
                 dest = site / addr / name
@@ -2239,6 +2250,52 @@ def CHROME_ARGS() -> list[str]:  # noqa: N802 — extra flags from SDLC_CHROME_A
     return os.environ.get("SDLC_CHROME_ARGS", "").split()
 
 
+def run_browser(cmd: list[str], timeout: float) -> subprocess.CompletedProcess:
+    """Run a headless browser in its own process group, and on a timeout kill the whole group: killing only the
+    launcher (as subprocess.run does) leaves its child processes running and writing to the profile (042)."""
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        _kill_group(proc)
+        raise
+    except BaseException:  # Ctrl-C, a stop: take the browser with us
+        _kill_group(proc)
+        raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
+def _kill_group(proc: subprocess.Popen) -> None:
+    import signal
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, AttributeError):
+        proc.kill()
+    try:
+        proc.communicate(timeout=10)
+    except (subprocess.TimeoutExpired, ValueError):
+        pass
+
+
+_BROWSER_OK: dict[str, bool] = {}
+
+
+def browser_works(timeout: float = 30) -> bool:
+    """Whether the browser found loads a trivial page and exits in time (a box where it hangs has none that works)."""
+    chrome = find_chrome()
+    if not chrome:
+        return False
+    if chrome not in _BROWSER_OK:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            try:
+                r = run_browser([chrome, *CHROME_ARGS(), "--headless=new", "--disable-gpu", "--no-first-run",
+                                 f"--user-data-dir={tmp}/profile", "--dump-dom", "data:text/html,<p>sdlc-ok</p>"], timeout)
+                _BROWSER_OK[chrome] = b"sdlc-ok" in r.stdout
+            except (OSError, subprocess.TimeoutExpired):
+                _BROWSER_OK[chrome] = False
+    return _BROWSER_OK[chrome]
+
+
 def find_chrome() -> str | None:
     """The browser for page checks and thumbnails: SDLC_CHROME, else a chrome-headless-shell, else a Chrome app."""
     if os.environ.get("SDLC_CHROME"):
@@ -2289,7 +2346,7 @@ def shoot(files: dict[str, bytes], kind: str, dark: bool = False) -> bytes | Non
     page naming an image in <meta name="artefact:thumbnail" content="…"> is shown by that image.
     A 1200x800 PNG (headless Chrome, in light or dark mode), or a PDF's first page 1200 wide (macOS Quick
     Look). None when neither is available: the viewer shows a document-type icon instead."""
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         site = Path(tmp) / "site"
         for name, data in files.items():
             (site / name).parent.mkdir(parents=True, exist_ok=True)
@@ -2319,12 +2376,11 @@ def shoot(files: dict[str, bytes], kind: str, dark: bool = False) -> bytes | Non
             # settle (an endless animation or simulation) hangs that, so then 3 s of real time.
             for wait, limit in (("--virtual-time-budget=3000", 45), ("--timeout=3000", 45)):
                 try:
-                    subprocess.run([chrome, *CHROME_ARGS(), "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
+                    run_browser([chrome, *CHROME_ARGS(), "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
                                     f"--user-data-dir={tmp}/profile", "--window-size=1200,800",
                                     "--force-device-scale-factor=1", wait, "--force-prefers-reduced-motion",
                                     f"--blink-settings=preferredColorScheme={0 if dark else 1}",
-                                    f"--screenshot={out}", page],
-                                   capture_output=True, timeout=limit)
+                                    f"--screenshot={out}", page], limit)
                     break
                 except subprocess.TimeoutExpired:
                     continue
@@ -2437,7 +2493,11 @@ def fill_thumbs(b, addr: str, commit: str, files: dict[str, bytes], kind: str, h
     fields = thumb_fields(have)
     if not redo and not needs_thumbs(have):
         return fields, []
-    made = make_thumbnails(files, kind)
+    try:
+        made = make_thumbnails(files, kind)
+    except Exception as e:  # noqa: BLE001 — a thumbnail never stops a publish (042): the next publish fills it in
+        print(f"thumbnail skipped for {addr}: {e}", file=sys.stderr)
+        made = None
     if not made:
         return fields, []
     fields["thumbs"] = {}
@@ -2741,6 +2801,17 @@ def _publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fa
             return {**result, "action": "unchanged", "added": "text" if notext else "record"}
         cur = meta["current"]
         cur_v = next((v for v in meta["versions"] if v["commit"] == cur), meta)
+        if not repo.readonly and not listed(b, addr, cur) and not logged(repo, addr, cur):
+            # recorded on the bucket, but its folder doesn't list it and this repo never logged it: a publish stopped
+            # after its record (before 042 the record came first). Finish it: the folder pages, the log and (in
+            # publish) the feed. A publish finished from another clone is listed, so it is left alone
+            update_parents(b, addr, summary(meta["updated"], cur, thumb_fields(meta)))
+            ensure_viewer(b)
+            repo.append_log({"id": aid, "action": "publish", "target": tname, "address": addr, "commit": cur,
+                             "content_sha256": digest, "at": meta.get("updated") or now(),
+                             "by": by or os.environ.get("SDLC_AGENT", "cli"), "url": result["url"], "source": location,
+                             "tags": tags, "repaired": True})
+            return {**result, "commit": cur, "action": "published", "repaired": True}
         if meta.get("source") and not (needs_thumbs(cur_v) and thumbs_possible()):
             ensure_viewer(b)
             return {**result, "action": "unchanged"}
@@ -2775,7 +2846,7 @@ def _publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fa
         commit = reuse["commit"]  # the version that already holds this content
         made = reuse.get("made") or made
     if commit not in known:
-        put_tree(b, key("_v", addr, commit), files)  # versions are written once (the bucket lock keeps them)
+        put_version(b, key("_v", addr, commit), files)  # versions are written once (the bucket lock keeps them)
     for stale in set(meta.get("files", [])) - set(files):
         b.delete(key(addr, stale))
     put_tree(b, addr, files)
@@ -2802,9 +2873,10 @@ def _publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fa
         else:
             meta.pop(k, None)
     set_description(meta, desc)
-    write_node(b, addr, meta)
+    # the record last of the bucket's writes: until it is there, a rerun publishes again in full (042)
     update_parents(b, addr, summary(at, commit, thumb_fields(meta)))
     ensure_viewer(b)
+    write_node(b, addr, meta)
     entry = {"id": aid, "action": "publish", "target": tname, "address": addr, "commit": commit,
              "content_sha256": digest, "at": at, "by": version["by"], "url": result["url"], "source": location,
              "tags": tags, **({"republished": True} if reuse else {})}
@@ -2813,6 +2885,26 @@ def _publish(repo: Repo, aid: str, target: str | None = None, dry_run: bool = Fa
         return {**result, "commit": commit, "action": "republished", "same_as": commit,
                 **({"from": was} if was and was != location else {})}
     return {**result, "action": "published", **({"from": was} if moved else {})}
+
+
+def listed(b, addr: str, commit: str) -> bool:
+    """Whether the artefact's folder page lists it at that commit."""
+    parent, _, name = addr.rpartition("/")
+    return ((read_json(b, node_key(parent)) or {}).get("children", {}).get(name) or {}).get("current") == commit
+
+
+def logged(repo: Repo, addr: str, commit: str) -> bool:
+    """Whether this repo's publish log has any entry for that address at that commit."""
+    if not repo.log_path.exists():
+        return False
+    for line in repo.log_path.read_text(encoding="utf-8").splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if e.get("address") == addr and e.get("commit") == commit:
+            return True
+    return False
 
 
 def _snippet(text: str, words: list[str], width: int = 180) -> str:
@@ -4839,7 +4931,7 @@ def deploy_index_worker(bucket: str, host: str, zone_name: str, sso: dict | None
     (Cloudflare Access's team domain and the application's AUD), it also accepts Access's sign-in. With `push`
     (024) it runs every minute to send the banners the CLI queued; without, any schedule is removed."""
     vars_ = {**(worker_vars(sso) if sso else {}), **({"HOST": host} if push else {})}
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         for f in WORKER_SRC.parent.iterdir():  # index.js and the modules it imports, and package.json
             if f.is_file() and (f.suffix == ".js" or f.name == "package.json"):
                 shutil.copy(f, Path(tmp) / f.name)
