@@ -5418,6 +5418,9 @@ def setup_agent(target: str | None, account: str | None, check: bool, yes: bool,
            "config": yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True),
            "then": "on the agent's machine: artefacts.py --json setup agent --check (add --yes to also write, read "
                    "back and delete a test object outside _v/)",
+           "thumbnails": "the agent makes them as it publishes if it has a browser: a chrome-headless-shell ("
+                         + HEADLESS_HOW + "). Without one it publishes without them; fill them in later from a "
+                         "machine with one: artefacts.py thumb fill --published",
            "can": "publish, republish, move, tag, unpublish, delete and restore artefacts; update the viewer",
            "cannot": "deploy the Worker, change Cloudflare Access, DNS or anything outside R2; make sign-in links or "
                      "shares (those need the signing key, kept on the owner's machine); delete a kept version "
@@ -5433,6 +5436,33 @@ def setup_agent(target: str | None, account: str | None, check: bool, yes: bool,
     return out
 
 
+HEADLESS_HOW = ("npx @puppeteer/browsers install chrome-headless-shell@stable (or npx playwright install "
+                "chromium-headless-shell); SDLC_CHROME names one elsewhere")
+
+
+def thumbs_check(checks: list[dict], make: bool) -> None:
+    """Advisory: can this machine make thumbnails? Publishing works without; the viewer shows a kind's icon until
+    someone with a browser runs `thumb fill --published`. With `make`, a test thumbnail is taken."""
+    def add(ok: bool, detail: str) -> None:
+        checks.append({"check": "thumbnails", "ok": ok, "advisory": True, "detail": detail})
+    if not thumbs_on():
+        return add(False, "turned off (SDLC_ARTEFACTS_THUMBS=0): publishes go up without thumbnails")
+    chrome = find_chrome()
+    if not chrome:
+        return add(False, f"no browser here, so publishes go up without thumbnails: install a headless shell, {HEADLESS_HOW}")
+    shell = "headless-shell" in Path(chrome).name or chrome == os.environ.get("SDLC_CHROME")
+    what = f"{chrome}" + ("" if shell else " (a full browser: a chrome-headless-shell is preferred, " + HEADLESS_HOW + ")")
+    if not make:
+        return add(True, what + "; add --yes to take a test thumbnail")
+    try:
+        made = make_thumbnails({"index.html": b"<!doctype html><title>t</title><h1>sdlc thumbnail check</h1>"}, "html")
+    except Exception as e:  # noqa: BLE001 — reported, never raised: the check goes on
+        made, err = None, str(e)
+    else:
+        err = ""
+    add(bool(made), what + (": took a test thumbnail" if made else f": it couldn't take a test thumbnail{' (' + err + ')' if err else ''}"))
+
+
 def agent_check(target: str | None, yes: bool) -> dict:
     """On the agent's machine: can it publish to the target?"""
     checks: list[dict] = []
@@ -5442,7 +5472,7 @@ def agent_check(target: str | None, yes: bool) -> dict:
         return ok
 
     def done(next_: str | None = None) -> dict:
-        ok = all(c["ok"] for c in checks)
+        ok = all(c["ok"] for c in checks if not c.get("advisory"))
         return {"step": "agent", "check": True, "ok": ok, "checks": checks,
                 **({"next": next_} if next_ and not ok else {})}
     try:
@@ -5491,6 +5521,7 @@ def agent_check(target: str | None, yes: bool) -> dict:
     except Fail as e:
         add("read", False, f"can't read {t['bucket']}: {e}")
         return done("the token needs Workers R2 Storage: Edit on this account")
+    thumbs_check(checks, yes)
     if not yes:
         add("write", True, "not tried: add --yes to write, read back and delete _sdlc/check-<random>/index.html")
         return done()

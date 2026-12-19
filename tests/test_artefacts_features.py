@@ -1176,8 +1176,15 @@ def test_setup_agent_check_needs_the_account_id_with_a_token_and_says_what_to_do
         def get(self, k):
             return b'{"built":"x"}'
     monkeypatch.setattr(art, "backend", lambda t: B())
-    out = art.agent_check(None, False)
-    assert out["ok"] and [c["check"] for c in out["checks"]] == ["target", "wrangler", "credentials", "read", "write"]
+    monkeypatch.setattr(art, "find_chrome", lambda: None)
+    out = art.agent_check(None, False)  # no browser: still ok (thumbnails are advisory), with what to install
+    assert out["ok"] and [c["check"] for c in out["checks"]] == ["target", "wrangler", "credentials", "read", "thumbnails", "write"]
+    th = out["checks"][4]
+    assert th["advisory"] and not th["ok"] and "chrome-headless-shell" in th["detail"]
+    monkeypatch.setattr(art, "find_chrome", lambda: "/x/chrome-headless-shell")
+    monkeypatch.setattr(art, "make_thumbnails", lambda files, kind: {"light": {"m": b"x"}, "dark": False})
+    th = [c for c in art.agent_check(None, False)["checks"] if c["check"] == "thumbnails"][0]
+    assert th["ok"] and "--yes" in th["detail"]
     monkeypatch.setenv("SDLC_ARTEFACTS_CONFIG", str(tmp_path / "none.yaml"))
     out = art.agent_check(None, False)
     assert not out["ok"] and out["checks"][0]["check"] == "target"

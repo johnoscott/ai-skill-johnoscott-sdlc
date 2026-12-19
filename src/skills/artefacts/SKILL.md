@@ -178,8 +178,11 @@ schedule (push banners). The viewer's pages (`_viewer/`) arrive with the first p
    Cloudflare. The owner makes the token and gives it to the agent through a secret store, never through chat or a
    file in a repo; never ask for it, print it or write it down.
 2. On the agent's machine, `SCRIPT --json setup agent --check` proves it can publish: the target, wrangler, the
-   token (asked of Cloudflare), a read of the bucket; `--yes` also writes, reads back and deletes
-   `_sdlc/check-<random>/index.html` (outside the kept versions). Then publish as usual.
+   token (asked of Cloudflare), a read of the bucket, and whether it can make thumbnails (advisory: it needs a
+   `chrome-headless-shell`, and says how to install one); `--yes` also takes a test thumbnail, and writes, reads back
+   and deletes `_sdlc/check-<random>/index.html` (outside the kept versions). Then publish as usual. An agent
+   without a browser publishes without thumbnails: fill them in from a machine with one,
+   `SCRIPT thumb fill --published` (`--dry-run` first lists them).
 3. The token can publish, unpublish, delete and update the viewer; it can't deploy the Worker, change sign-in,
    make sign-in links or shares (the signing key stays with the owner), or delete a kept version. Deleting the
    token on the same page ends it.
