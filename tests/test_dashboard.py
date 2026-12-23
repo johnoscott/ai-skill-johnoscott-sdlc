@@ -60,3 +60,11 @@ def test_the_gallery_has_every_template_at_every_size_in_both_themes(tmp_path):
             for theme in ("light", "dark"):
                 assert f'src="{name}.html?theme={theme}#{size}"' in index
     assert dash.write_if_changed(tmp_path / "index.html", index) is False  # unchanged: not rewritten
+
+
+def test_a_framed_page_reports_its_contents_height_not_the_documents():
+    """The gallery's frames grew without end: the page reported the document's height, which is at least the frame's,
+    so each fit made it taller. It reports its content's height, only when that changes; the gallery bounds it."""
+    page = dash.TEMPLATE_HTML.read_text()
+    assert "documentElement.scrollHeight" not in page
+    assert 'getElementById("dash").getBoundingClientRect().height' in page and "Math.abs(h - told) < 2" in page

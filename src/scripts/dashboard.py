@@ -203,7 +203,11 @@ iframe.S { height: 44px; max-width: 380px; box-shadow: none; } iframe.M { max-wi
 GALLERY_JS = """
 addEventListener("message", (e) => {
   const m = e.data && e.data.sdlcDashboard; if (!m) return;
-  for (const f of document.querySelectorAll("iframe")) if (f.contentWindow === e.source && !f.classList.contains("S")) f.style.height = (m.height + 2) + "px";
+  for (const f of document.querySelectorAll("iframe")) {
+    if (f.contentWindow !== e.source || f.classList.contains("S")) continue;
+    const h = Math.max(40, Math.min(4000, m.height + 2));  // the content's height, bounded
+    if (Math.abs(parseFloat(f.style.height || 0) - h) >= 2) f.style.height = h + "px";
+  }
 });
 """
 

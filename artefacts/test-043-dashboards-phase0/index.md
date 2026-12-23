@@ -29,6 +29,18 @@ and the step strip let the last step stretch across a row.
 
 ![Ship at L, dark](ship-L-dark.png)
 
+## Re-run: the frames that kept growing (2026-12-23)
+
+The owner saw every frame in the gallery growing from the bottom without end. Cause: a framed page told the gallery
+the *document's* height, which is never less than the frame's, so each fit made the frame taller and the next report
+larger. Fix: it reports its content's height (`#dash`), only when that changes by 2px or more, and the gallery bounds
+it (40 to 4000px) and ignores changes under 2px.
+
+| Check | Got | |
+|---|---|---|
+| The gallery in the headless shell after 3 s and after 12 s of page time | the same heights (M 427px, L 535px): no growth | pass |
+| A test that the page never reports the document's height | pass | pass |
+
 ## For the owner
 
 Open the gallery and judge the look: phase 0's first acceptance item is yours.

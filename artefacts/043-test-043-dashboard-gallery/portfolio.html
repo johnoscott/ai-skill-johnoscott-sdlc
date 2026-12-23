@@ -322,6 +322,16 @@ table.tbl .n { color: var(--warn); font-weight: 600; }
     if (w < 560) return "M";
     return (LAYOUT && LAYOUT.size) || "L";
   }
+  // Framed (a gallery, a viewer): tell the parent the content's own height, so it can fit the frame. The content's,
+  // not the document's: the document is at least as tall as the frame, so fitting to it would grow without end.
+  let told = 0;
+  function tellFrame(size) {
+    if (parent === window) return;
+    const h = Math.ceil(document.getElementById("dash").getBoundingClientRect().height);
+    if (Math.abs(h - told) < 2) return;
+    told = h;
+    try { parent.postMessage({ sdlcDashboard: { height: h, id: DATA.id, size } }, "*"); } catch (e) { /* cross-origin parent */ }
+  }
   function render() {
     const root = document.getElementById("dash");
     if (!LAYOUT || !DATA) return;
@@ -329,7 +339,7 @@ table.tbl .n { color: var(--warn); font-weight: 600; }
     document.body.className = size;
     const tree = (LAYOUT.sizes || {})[size] || (LAYOUT.sizes || {}).L;
     root.replaceChildren(draw(tree) || el("p", { class: "empty" }, "Nothing to show yet."));
-    try { parent !== window && parent.postMessage({ sdlcDashboard: { height: document.documentElement.scrollHeight, id: DATA.id, size } }, "*"); } catch (e) { /* not framed */ }
+    tellFrame(size);
   }
   // Deckosaurus: its widget runtime puts the source's JSON at window.deckosaurus.data["/d"] and announces updates.
   const fromDeck = () => { const d = window.deckosaurus && window.deckosaurus.data && window.deckosaurus.data["/d"]; if (d && d.schema) DATA = d; };
