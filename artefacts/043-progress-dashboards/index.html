@@ -1,0 +1,670 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Progress dashboards: plan and templates</title>
+<link rel="stylesheet" href="house.css">
+<script src="house.js"></script>
+<style>
+  /* Page tokens beyond the house style: an "active" blue, so active differs from done (green). */
+  :root { --active: #2f6fdf; --active-soft: #e4edfc; --warn-soft: #fbf1dc; --bad-soft: #f9e4e2; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --active: #6ea2ff; --active-soft: #18263f; --warn-soft: #33290f; --bad-soft: #3a1c19; } }
+  :root[data-theme="dark"] { --active: #6ea2ff; --active-soft: #18263f; --warn-soft: #33290f; --bad-soft: #3a1c19; }
+
+  body { background: var(--sunk); }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 0 32px 80px; }
+  header.top { display: grid; grid-template-columns: minmax(0, 1fr) 560px; gap: 40px; align-items: center; padding: 40px 0 16px; }
+  header.top h1 { margin: .15em 0 .3em; font-size: 2.3rem; }
+  header.top p { margin: .4em 0; color: var(--muted); }
+  .kicker { font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+  .chip { font-size: .78rem; padding: .2em .7em; border-radius: 99px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); }
+  .chip b { color: var(--fg); font-weight: 600; }
+
+  nav.toc { position: sticky; top: 0; z-index: 10; display: flex; gap: 4px; flex-wrap: wrap; padding: 10px 0; margin-bottom: 8px; background: color-mix(in srgb, var(--sunk) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  nav.toc a { font-size: .85rem; text-decoration: none; color: var(--muted); padding: .25em .7em; border-radius: 99px; }
+  nav.toc a:hover { background: var(--surface); color: var(--fg); }
+
+  section.part { padding-top: 12px; }
+  section.part > h2 { display: flex; align-items: baseline; gap: .5em; }
+  section.part > h2 small { font-size: .85rem; font-weight: 400; color: var(--muted); }
+  .lead { color: var(--muted); max-width: 80ch; }
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  .principle { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+  .principle b { display: block; margin-bottom: 4px; }
+  .principle p { margin: 0; font-size: .9rem; color: var(--muted); }
+
+  /* ---------- the dashboard frame (native look) ---------- */
+  .dash { background: var(--bg); border-radius: 12px; box-shadow: var(--shadow), 0 0 0 1px var(--line); overflow: hidden; font-size: 13px; line-height: 1.4; display: flex; flex-direction: column; }
+  .dbar { height: 30px; flex: none; display: flex; align-items: center; gap: 7px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .dbar i { width: 11px; height: 11px; border-radius: 50%; }
+  .dbar i:nth-child(1) { background: #ff5f57 } .dbar i:nth-child(2) { background: #febc2e } .dbar i:nth-child(3) { background: #28c840 }
+  .dbar span { flex: 1; text-align: center; font-size: 12px; font-weight: 600; color: var(--muted); margin-right: 50px; }
+  .dbody { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .dhead { display: flex; align-items: center; gap: 10px; }
+  .dhead .t { flex: 1; min-width: 0; }
+  .dhead .t b { display: block; font-size: 15px; }
+  .dhead .t small { color: var(--muted); }
+  .row { display: flex; gap: 12px; align-items: stretch; }
+  .row > * { flex: 1; min-width: 0; }
+  .box { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .box h4 { margin: 0 0 6px; font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+
+  /* ---------- shared parts ---------- */
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.ok { background: var(--good); } .dot.active { background: var(--active); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  .dot.pulse { box-shadow: 0 0 0 3px color-mix(in srgb, var(--active) 25%, transparent); }
+
+  .pbar { display: grid; gap: 4px; }
+  .pbar .lbl { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+  .pbar .lbl b { color: var(--fg); font-variant-numeric: tabular-nums; }
+  .pbar .trk { height: 8px; border-radius: 99px; background: var(--sunk); overflow: hidden; display: flex; }
+  .pbar .trk i { display: block; height: 100%; background: var(--accent); }
+  .pbar .trk i.a { background: var(--active); } .pbar .trk i.w { background: var(--warn); }
+
+  .steps { display: flex; gap: 4px; }
+  .steps .s { flex: 1; min-width: 0; border-radius: 7px; padding: 5px 6px 4px; font-size: 11px; background: var(--sunk); color: var(--muted); border: 1px solid transparent; }
+  .steps .s b { display: block; font-family: var(--font-mono); font-size: 10.5px; }
+  .steps .s span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .steps .s.done { background: var(--accent-soft); color: var(--accent); }
+  .steps .s.active { background: var(--active-soft); color: var(--active); border-color: var(--active); }
+  .steps .s.wait { background: var(--warn-soft); color: var(--warn); border-color: var(--warn); }
+  .steps .s.blocked { background: var(--bad-soft); color: var(--bad); }
+
+  .phases { display: flex; align-items: center; gap: 0; font-size: 11px; }
+  .phases span { flex: 1; text-align: center; padding: 4px 0; color: var(--muted); border-bottom: 3px solid var(--line); }
+  .phases span.done { color: var(--accent); border-color: var(--accent); }
+  .phases span.now { color: var(--active); border-color: var(--active); font-weight: 600; }
+
+  .att { display: flex; gap: 9px; align-items: flex-start; padding: 7px 9px; border-radius: 8px; background: var(--warn-soft); border-left: 3px solid var(--warn); }
+  .att.bad { background: var(--bad-soft); border-left-color: var(--bad); }
+  .att.info { background: var(--active-soft); border-left-color: var(--active); }
+  .att div { flex: 1; min-width: 0; } .att small { display: block; color: var(--muted); }
+  .att + .att { margin-top: 6px; }
+
+  .log { font-family: var(--font-mono); font-size: 10.5px; line-height: 1.55; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .log div { overflow: hidden; text-overflow: ellipsis; }
+  .log .v-shipped { color: var(--accent); } .log .v-progressed { color: var(--active); } .log .v-blocked { color: var(--warn); } .log .v-failed { color: var(--bad); }
+
+  .metric small { display: block; color: var(--muted); font-size: 11px; }
+  .metric b { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .metric em { font-style: normal; font-size: 11px; color: var(--muted); margin-left: 4px; }
+
+  .check { list-style: none; margin: 0; padding: 0; font-size: 12px; display: grid; gap: 3px; }
+  .check li { display: flex; gap: 7px; align-items: baseline; }
+  .check li::before { content: ""; width: 11px; height: 11px; border-radius: 3px; border: 1.5px solid var(--muted); flex: none; translate: 0 1px; }
+  .check li.y { color: var(--muted); } .check li.y::before { background: var(--accent); border-color: var(--accent); }
+
+  .lanes { display: grid; grid-template-columns: 130px repeat(3, minmax(0, 1fr)); gap: 6px 8px; align-items: start; font-size: 12px; }
+  .lanes .h { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+  .lanes .tk { font-weight: 600; padding-top: 4px; }
+  .lanes .cell { display: flex; flex-wrap: wrap; gap: 4px; }
+  .ms { border-radius: 6px; padding: 3px 7px; font-size: 11px; background: var(--sunk); color: var(--muted); }
+  .ms.done { background: var(--accent-soft); color: var(--accent); }
+  .ms.now { background: var(--active-soft); color: var(--active); }
+  .ms.q { box-shadow: inset 0 0 0 1.5px var(--warn); }
+  .ms.v { box-shadow: inset 0 0 0 1.5px var(--active); }
+
+  .gauge { --p: 40; --c: var(--accent); width: 64px; height: 34px; position: relative; flex: none; }
+  .gauge::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 64px; border-radius: 50%;
+    background: conic-gradient(from -90deg, var(--c) calc(var(--p) * 1.8deg), var(--sunk) 0 180deg, transparent 0);
+    -webkit-mask: radial-gradient(circle at 50% 50%, transparent 21px, #000 22px); mask: radial-gradient(circle at 50% 50%, transparent 21px, #000 22px); }
+  .gauge b { position: absolute; bottom: -2px; left: 0; right: 0; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .gauge.w { --c: var(--warn); } .gauge.r { --c: var(--bad); }
+
+  .spark { width: 100%; height: 34px; display: block; color: var(--active); }
+  .vend { display: flex; align-items: center; gap: 8px; }
+  .vend img { width: 16px; height: 16px; image-rendering: pixelated; }
+
+  table.port { width: 100%; font-size: 12px; }
+  table.port th, table.port td { padding: 6px 8px; }
+  table.port td .pbar .trk { height: 6px; }
+  .tag { font-size: 10.5px; border-radius: 5px; padding: 1px 6px; background: var(--sunk); color: var(--muted); }
+
+  /* ---------- gallery ---------- */
+  .tpl { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 22px; align-items: start; margin: 26px 0 40px; }
+  .tpl aside h3 { margin: 0 0 .3em; }
+  .tpl aside dl { margin: 0; font-size: .88rem; }
+  .tpl aside dt { color: var(--muted); font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; margin-top: 10px; }
+  .tpl aside dd { margin: 2px 0 0; }
+  .sizes { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; margin-top: 14px; }
+  .sizes .lab { font-size: .75rem; color: var(--muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .05em; }
+  .glance { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); font-size: 12px; white-space: nowrap; }
+  .glance .mini { width: 60px; height: 5px; border-radius: 99px; background: var(--sunk); overflow: hidden; }
+  .glance .mini i { display: block; height: 100%; background: var(--accent); }
+  .glance .n { color: var(--warn); font-weight: 600; }
+  .cardM { width: 300px; }
+
+  /* ---------- diagram ---------- */
+  .flow { display: grid; grid-template-columns: 1.1fr 24px 1fr 24px 1fr 24px 1.1fr; align-items: stretch; gap: 0; }
+  .flow .col { display: flex; flex-direction: column; gap: 6px; }
+  .flow .col > b { font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 2px; }
+  .flow .n { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font-size: .8rem; }
+  .flow .n code { font-size: .75rem; }
+  .flow .n.key { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .flow .arr { display: grid; place-items: center; color: var(--muted); font-size: 18px; }
+  .flow .n small { display: block; color: var(--muted); font-size: .72rem; }
+
+  .life { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+  .life div { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: .78rem; position: relative; }
+  .life div b { display: block; font-family: var(--font-mono); font-size: .74rem; color: var(--active); margin-bottom: 3px; }
+  .life div.end b { color: var(--bad); }
+  .life div.start b { color: var(--accent); }
+
+  .outs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; align-items: start; }
+  .outs h3 { margin: 0 0 8px; font-size: 1rem; }
+  .outs p { font-size: .85rem; color: var(--muted); margin: 8px 0 0; }
+  .deckcard { border-radius: 14px; padding: 12px 14px; background: color-mix(in srgb, #7a5af8 9%, var(--surface)); border: 1px solid color-mix(in srgb, #7a5af8 30%, var(--line)); font-size: 12.5px; }
+  .deckcard .ttl { font-weight: 700; margin-bottom: 6px; }
+  .deckcard .ln { padding: 2px 0; }
+  .deckcard .ln.w { color: var(--warn); }
+  .snap { border-radius: 10px; background: var(--surface); border: 1px solid var(--line); overflow: hidden; font-size: 12px; }
+  .snap .ribbon { background: var(--sunk); padding: 5px 10px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--line); }
+  pre.code { font-size: 11.5px; line-height: 1.5; margin: 0; }
+
+  .phase { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 14px; padding: 14px 0; border-top: 1px solid var(--line); }
+  .phase:first-of-type { border-top: 0; }
+  .phase .p { font-family: var(--font-mono); font-size: .8rem; color: var(--active); padding-top: 3px; }
+  .phase h3 { margin: 0 0 4px; font-size: 1rem; }
+  .phase p { margin: 0 0 6px; font-size: .9rem; color: var(--muted); }
+  .phase ul { margin: 0; padding-left: 1.1em; font-size: .88rem; }
+
+  .q { counter-reset: q; display: grid; gap: 10px; }
+  .q > div { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px 12px 44px; position: relative; font-size: .92rem; }
+  .q > div::before { counter-increment: q; content: counter(q); position: absolute; left: 12px; top: 12px; width: 22px; height: 22px; border-radius: 50%; background: var(--warn-soft); color: var(--warn); font-weight: 700; font-size: .8rem; display: grid; place-items: center; }
+  .q > div small { display: block; color: var(--muted); margin-top: 3px; }
+
+  footer { margin-top: 60px; font-size: .8rem; color: var(--muted); }
+
+  [data-thumbnail] nav.toc { display: none; }
+  @media (max-width: 1000px) {
+    header.top, .tpl, .grid2, .outs { grid-template-columns: 1fr; }
+    .grid3 { grid-template-columns: 1fr 1fr; } .life { grid-template-columns: repeat(4, 1fr); }
+    .flow { grid-template-columns: 1fr; } .flow .arr { transform: rotate(90deg); height: 24px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <div>
+    <div class="kicker">SDLC pack · feature 043 · proposal</div>
+    <h1>Progress dashboards</h1>
+    <p>Dashboards that follow sdlc work as it happens: features, loops and board milestones, alongside the AI usage they spend. They're made from <b>templates</b>, not drawn on a free canvas. They work without Deckosaurus but can also show inside it. Each one appears when its work starts, stays current through every sdlc phase, and is archived when the work ships.</p>
+    <div class="chips">
+      <span class="chip">Issue <b>#11</b></span>
+      <span class="chip">Branch <b>feature/043-i74-SDLC-DASHBOARD-WIDGETS</b></span>
+      <span class="chip">Status <b>proposal, before /sdlc:plan</b></span>
+      <span class="chip">All data on this page is <b>sample data</b></span>
+    </div>
+  </div>
+
+  <!-- hero: the Loop template, large -->
+  <div class="dash" id="hero">
+    <div class="dbar"><i></i><i></i><i></i><span>Loop · 006 More vendors</span></div>
+    <div class="dbody">
+      <div class="dhead">
+        <span class="dot active pulse"></span>
+        <div class="t"><b>006 More vendors</b><small>sub-branched loop · ai-usage-macos · step 006d of 7</small></div>
+        <span class="tag">last tick 12 min ago</span>
+      </div>
+      <div class="pbar"><div class="lbl"><span>Steps shipped</span><b>3 of 7</b></div><div class="trk"><i style="width:42.8%"></i><i class="w" style="width:14.3%"></i></div></div>
+      <div class="steps">
+        <div class="s done"><b>006a</b><span>Codex provider</span></div>
+        <div class="s done"><b>006b</b><span>Codex tests</span></div>
+        <div class="s done"><b>006c</b><span>3+ vendor bar</span></div>
+        <div class="s wait"><b>006d</b><span>Grok Build</span></div>
+        <div class="s"><b>006e</b><span>Grok Bot</span></div>
+        <div class="s"><b>006f</b><span>Docs</span></div>
+        <div class="s"><b>006g</b><span>Shots</span></div>
+      </div>
+      <div class="row">
+        <div class="box" style="flex:1.3">
+          <h4>Waiting on you</h4>
+          <div class="att"><span class="dot warn"></span><div>006d needs your check<small>Grok Build rows in the panel: look and wording</small></div></div>
+          <div class="att info"><span class="dot active"></span><div>providers/M3: a question<small>Personal or team Cursor scope?</small></div></div>
+        </div>
+        <div class="box">
+          <h4>Usage this loop</h4>
+          <div class="vend"><img src="claude-pixel.svg" alt=""> Claude Code <b style="margin-left:auto">18.5%</b></div>
+          <div class="vend" style="margin-top:4px"><img src="antigravity-pixel.svg" alt=""> Antigravity <b style="margin-left:auto">6.1%</b></div>
+          <div style="margin-top:8px;font-size:11.5px;color:var(--good)">● Limits last about 5 more steps</div>
+        </div>
+      </div>
+      <div class="log">
+        <div><span class="v-blocked">blocked</span>: needs-human-check 006d-GROK-BUILD-PROVIDER · 09:29</div>
+        <div><span class="v-progressed">progressed</span>: 006d — parse team usage, 4 tests · 09:02</div>
+        <div><span class="v-shipped">shipped</span>: 006c-THREE-VENDOR-BAR → feature/006-MORE-VENDORS · 08:31</div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<nav class="toc no-thumb">
+  <a href="#plan">The plan</a><a href="#flow">How it works</a><a href="#life">Lifecycle</a><a href="#parts">Shared parts</a>
+  <a href="#gallery">Templates</a><a href="#outputs">Three outputs</a><a href="#spec">Template as data</a><a href="#phases">Phases</a><a href="#questions">Your decisions</a>
+</nav>
+
+<!-- ===================================================== PLAN -->
+<section class="part" id="plan">
+  <h2>The plan in brief</h2>
+  <p class="lead">Your words over the last few messages gave the shape: progress dashboards, compatible with Deckosaurus but not dependent on it, current at every sdlc phase, torn down and archived at ship, especially for loops with milestones, and built from repeatable templates with enough variety for different cases. Six principles follow from that.</p>
+  <div class="grid3">
+    <div class="principle"><b>1 · Templates, not a canvas</b><p>Each dashboard is a template filled with one subject's data: a feature, a loop, a board or a vendor. Two loops always look alike, and any dashboard can be rebuilt from its data.</p></div>
+    <div class="principle"><b>2 · Read-only</b><p>Dashboards read what sdlc leaves on disk: <code>changes/</code>, <code>loops/</code>, <code>board/</code>, git, <code>gh</code> and the publish log. They never write to <code>board/</code> or <code>loops/</code>, which belong to sdlc's scripts.</p></div>
+    <div class="principle"><b>3 · Native first</b><p>The app draws its dashboards in SwiftUI. It needs no Deckosaurus, no browser and no server.</p></div>
+    <div class="principle"><b>4 · Compatible, opt-in</b><p>The same template also renders as a Deckosaurus widget (<code>.a2ui.jsonl</code> or <code>.html</code>), with its data in a <code>file:</code> JSON. Widget files are written only into workspaces you choose.</p></div>
+    <div class="principle"><b>5 · Follows the work</b><p>A dashboard appears at <code>/sdlc:feature</code> or <code>/sdlc:loop-prep</code> and is updated after each phase and each tick. It's retired at <code>/sdlc:ship</code>, and a final snapshot is archived with the feature.</p></div>
+    <div class="principle"><b>6 · Usage alongside the work</b><p>This is what an AI usage app adds that the board alone can't: usage spent per step and milestone, and whether the limits will last for the steps still to do.</p></div>
+  </div>
+</section>
+
+<!-- ===================================================== FLOW -->
+<section class="part" id="flow">
+  <h2>How it works <small>from sources to dashboards</small></h2>
+  <div class="card">
+    <div class="flow">
+      <div class="col"><b>Sources (read-only)</b>
+        <div class="n"><code>changes/NNN-*/</code><small>prompt, history, plans, acceptance items</small></div>
+        <div class="n"><code>loops/NNN-*/</code><small>STEPS · PROGRESS · ITERATION-LOG</small></div>
+        <div class="n"><code>board/*.md</code><small>milestones via <code>board.py --json</code></small></div>
+        <div class="n">git · <code>gh</code><small>branch, pushes, PR, checks, merge</small></div>
+        <div class="n"><code>artefacts/publish-log.jsonl</code></div>
+        <div class="n">AI Usage history<small>the app's own usage samples</small></div>
+      </div>
+      <div class="arr">→</div>
+      <div class="col"><b>Collector</b>
+        <div class="n key">Ledger watcher<small>watches the files above in each repo you register; rebuilds on change, and every minute for git and gh</small></div>
+        <div class="n">Optional <code>on_phase</code> hook<small>a proposed sdlc hook that runs beside each step: a faster nudge, never required</small></div>
+      </div>
+      <div class="arr">→</div>
+      <div class="col"><b>Dashboard data</b>
+        <div class="n key"><code>aiusage.dashboard/1</code><small>one JSON per subject, under 256 KB, documented in the manual</small></div>
+        <div class="n">Template + size + options<small>e.g. <code>loop · L · log on</code></small></div>
+      </div>
+      <div class="arr">→</div>
+      <div class="col"><b>Renderers → places</b>
+        <div class="n key">SwiftUI<small>Dashboards window, panel section</small></div>
+        <div class="n">A2UI basic catalogue<small>Deckosaurus card, native look</small></div>
+        <div class="n">Self-contained HTML<small>Deckosaurus HTML widget, and the archived snapshot</small></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================== LIFECYCLE -->
+<section class="part" id="life">
+  <h2>Lifecycle <small>tied to the sdlc phases</small></h2>
+  <div class="life">
+    <div class="start"><b>/sdlc:feature</b>The dashboard appears: number, title, issue, branch.</div>
+    <div><b>/sdlc:plan</b>Phases and acceptance items, ticked and open.</div>
+    <div><b>/sdlc:loop-prep</b>The loop dashboard appears: steps, check type, estimates.</div>
+    <div><b>loop tick</b>Active step, phase, log line, time since the tick, usage spent.</div>
+    <div><b>step ships</b>Step strip moves on; milestones done via <code>feature: N</code>.</div>
+    <div><b>gate</b>Blocks, live: dirty tree, unpushed commits, open items.</div>
+    <div><b>/sdlc:ship</b>PR, checks, merge time.</div>
+    <div class="end"><b>teardown</b>Final snapshot → <code>changes/NNN-*/dashboard/</code>; widgets removed; archived with the feature.</div>
+  </div>
+  <p class="lead" style="margin-top:12px">A loop retires when it reports <code>all-shipped</code> and its feature ships. In a sub-branched loop that's the umbrella feature; in a regular loop it's the last step. The snapshot can also be published with <code>/sdlc:artefacts</code>, next to the feature's other pages.</p>
+</section>
+
+<!-- ===================================================== PARTS -->
+<section class="part" id="parts">
+  <h2>Shared parts <small>every template is made from these</small></h2>
+  <p class="lead">Each part has one data shape and one look, and it renders in SwiftUI, A2UI and HTML. A new template is a new arrangement of these parts, not new drawing code.</p>
+  <div class="grid3">
+    <div class="box"><h4>Progress bar · <code>{done,total,waiting?}</code></h4><div class="pbar"><div class="lbl"><span>Acceptance items</span><b>9 of 23</b></div><div class="trk"><i style="width:39%"></i></div></div></div>
+    <div class="box"><h4>Step strip · <code>[{id,title,status}]</code></h4><div class="steps"><div class="s done"><b>a</b><span>done</span></div><div class="s done"><b>b</b><span>done</span></div><div class="s active"><b>c</b><span>active</span></div><div class="s wait"><b>d</b><span>waiting</span></div><div class="s blocked"><b>e</b><span>blocked</span></div><div class="s"><b>f</b><span>pending</span></div></div></div>
+    <div class="box"><h4>Phase rail · <code>{phase}</code></h4><div class="phases"><span class="done">feature</span><span class="done">plan</span><span class="now">build</span><span>gate</span><span>ship</span></div></div>
+    <div class="box"><h4>Attention item · <code>{kind,text,detail,link}</code></h4><div class="att"><span class="dot warn"></span><div>006d needs your check<small>needs-human-check</small></div></div></div>
+    <div class="box"><h4>Milestone lane · <code>{track,done[],now[],next[]}</code></h4><div style="display:flex;gap:4px;flex-wrap:wrap"><span class="ms done">M1 Codex</span><span class="ms now v">M2 Grok Build</span><span class="ms q">M3 Grok Bot</span><span class="ms">M4 Docs</span></div></div>
+    <div class="box"><h4>Checklist · <code>[{text,done}]</code></h4><ul class="check"><li class="y">make test passes</li><li class="y">--print lists both vendors</li><li>Look checked in a dark menu bar</li></ul></div>
+    <div class="box"><h4>Metric · <code>{label,value,unit,delta?}</code></h4><div class="row"><div class="metric"><small>Last tick</small><b>12</b><em>min ago</em></div><div class="metric"><small>Cycle</small><b>41</b><em>min / step</em></div></div></div>
+    <div class="box"><h4>Usage gauge · <code>{vendor,percent,resetsAt}</code></h4><div style="display:flex;gap:14px;align-items:flex-end"><div class="gauge" style="--p:35"><b>35%</b></div><div class="gauge w" style="--p:72"><b>72%</b></div><div class="gauge r" style="--p:93"><b>93%</b></div></div></div>
+    <div class="box"><h4>Log tail · <code>[{at,verb,text}]</code></h4><div class="log"><div><span class="v-shipped">shipped</span>: 006c → umbrella</div><div><span class="v-progressed">progressed</span>: 006d — parser</div><div><span class="v-failed">failed</span>: build broken on 004b</div></div></div>
+  </div>
+</section>
+
+<!-- ===================================================== GALLERY -->
+<section class="part" id="gallery">
+  <h2>Templates <small>seven to start with, three sizes each</small></h2>
+  <p class="lead">Each comes in <b>S</b> (one line: Deckosaurus's glance row, or a row in the menu panel), <b>M</b> (a card) and <b>L</b> (a window). Options are a few switches, such as the log tail on or off. There is no free layout.</p>
+
+  <!-- LOOP -->
+  <div class="tpl">
+    <div>
+      <div class="dash">
+        <div class="dbar"><i></i><i></i><i></i><span>Loop · L</span></div>
+        <div class="dbody">
+          <div class="dhead"><span class="dot active pulse"></span><div class="t"><b>006 More vendors</b><small>sub-branched · umbrella feature/006-MORE-VENDORS · started 2 days ago</small></div><span class="tag">tick 12 min ago</span></div>
+          <div class="row">
+            <div class="metric box"><small>Steps shipped</small><b>3</b><em>of 7</em></div>
+            <div class="metric box"><small>Active</small><b style="font-size:15px">006d Grok Build</b><em>build</em></div>
+            <div class="metric box"><small>Average step</small><b>3.4</b><em>h</em></div>
+            <div class="metric box"><small>Waiting on you</small><b style="color:var(--warn)">2</b></div>
+          </div>
+          <div class="steps">
+            <div class="s done"><b>006a</b><span>Codex provider</span></div><div class="s done"><b>006b</b><span>Codex tests</span></div><div class="s done"><b>006c</b><span>3+ vendor bar</span></div><div class="s wait"><b>006d</b><span>Grok Build</span></div><div class="s"><b>006e</b><span>Grok Bot</span></div><div class="s"><b>006f</b><span>Docs</span></div><div class="s"><b>006g</b><span>Shots</span></div>
+          </div>
+          <div class="phases"><span class="done">feature</span><span class="done">plan</span><span class="now">build · waiting for your check</span><span>merge into umbrella</span></div>
+          <div class="row">
+            <div class="box"><h4>Waiting on you</h4>
+              <div class="att"><span class="dot warn"></span><div>006d needs your check<small>Grok Build rows in the panel · evidence: 006d.04-PANEL.png</small></div></div>
+              <div class="att info"><span class="dot active"></span><div>providers/M3 asks<small>Personal or team Cursor scope?</small></div></div>
+            </div>
+            <div class="box"><h4>Iteration log</h4><div class="log">
+              <div><span class="v-blocked">blocked</span>: needs-human-check 006d · 09:29</div>
+              <div><span class="v-progressed">progressed</span>: 006d — team usage parser · 09:02</div>
+              <div><span class="v-shipped">shipped</span>: 006c → umbrella · 08:31</div>
+              <div><span class="v-progressed">progressed</span>: 006c — label for 3 vendors · 07:55</div>
+              <div><span class="v-shipped">shipped</span>: 006b → umbrella · yesterday</div>
+            </div></div>
+          </div>
+        </div>
+      </div>
+      <div class="sizes">
+        <div><div class="lab">M · card</div>
+          <div class="dash cardM"><div class="dbody">
+            <div class="dhead"><span class="dot active"></span><div class="t"><b>006 More vendors</b><small>step 006d · 12 min ago</small></div></div>
+            <div class="pbar"><div class="lbl"><span>Steps</span><b>3 of 7</b></div><div class="trk"><i style="width:42.8%"></i><i class="w" style="width:14.3%"></i></div></div>
+            <div class="att"><span class="dot warn"></span><div>006d needs your check</div></div>
+          </div></div>
+        </div>
+        <div><div class="lab">S · glance row</div>
+          <div class="glance"><span class="dot active"></span><b>006 More vendors</b><span class="mini"><i style="width:43%"></i></span>3/7<span class="n">2 waiting</span></div>
+        </div>
+      </div>
+    </div>
+    <aside>
+      <h3>Loop</h3>
+      <dl>
+        <dt>For</dt><dd>One loop, regular or sub-branched. <b>The main case.</b></dd>
+        <dt>Shows</dt><dd>Steps shipped out of the total, the active step and its phase, what's waiting on you, the time since the last tick, the iteration log.</dd>
+        <dt>Reads</dt><dd><code>loops/NNN-*/STEPS.md</code>, <code>PROGRESS.md</code>, <code>ITERATION-LOG.md</code>; each step's <code>changes/</code> folder; <code>board/</code> for linked milestones.</dd>
+        <dt>Stalled</dt><dd>No tick for 3 times the usual gap turns the dot orange; <code>failed</code> turns it red.</dd>
+        <dt>Options</dt><dd>Log tail · usage box · milestones row</dd>
+      </dl>
+    </aside>
+  </div>
+
+  <!-- FEATURE -->
+  <div class="tpl">
+    <div>
+      <div class="dash">
+        <div class="dbar"><i></i><i></i><i></i><span>Feature · L</span></div>
+        <div class="dbody">
+          <div class="dhead"><span class="dot warn"></span><div class="t"><b>005 Progress dashboards</b><small>#11 · feature/005-i11-PROGRESS-DASHBOARDS · 6 commits ahead of main · pushed</small></div><span class="tag">gate: blocked</span></div>
+          <div class="phases"><span class="done">feature</span><span class="done">plan</span><span class="done">build</span><span class="now">gate</span><span>ship</span></div>
+          <div class="row">
+            <div class="box"><h4>Acceptance items</h4>
+              <div class="pbar" style="margin-bottom:8px"><div class="lbl"><span>Ticked by the owner</span><b>9 of 23</b></div><div class="trk"><i style="width:39%"></i></div></div>
+              <ul class="check"><li class="y">Phase 1 · collector reads loops/ and board/</li><li class="y">Phase 1 · fixtures hold no account data</li><li>Phase 3 · Loop template in light and dark</li><li>Phase 4 · widget shows in a Deckosaurus deck</li><li style="color:var(--muted);list-style:none">… 10 more</li></ul>
+            </div>
+            <div class="box"><h4>Gate</h4>
+              <div class="att bad"><span class="dot bad"></span><div>14 acceptance items not ticked</div></div>
+              <div class="att info"><span class="dot active"></span><div>Tree clean · pushed</div></div>
+              <h4 style="margin-top:10px">Artefacts</h4>
+              <div style="font-size:12px">005-progress-dashboards <span class="tag">published</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="sizes">
+        <div><div class="lab">M · card</div>
+          <div class="dash cardM"><div class="dbody">
+            <div class="dhead"><span class="dot warn"></span><div class="t"><b>005 Progress dashboards</b><small>gate · 14 items open</small></div></div>
+            <div class="phases"><span class="done">F</span><span class="done">P</span><span class="done">B</span><span class="now">G</span><span>S</span></div>
+          </div></div>
+        </div>
+        <div><div class="lab">S · glance row</div><div class="glance"><span class="dot warn"></span><b>005</b> gate<span class="mini"><i style="width:39%"></i></span>9/23</div></div>
+      </div>
+    </div>
+    <aside>
+      <h3>Feature</h3>
+      <dl>
+        <dt>For</dt><dd>One sdlc feature, or one step of a loop.</dd>
+        <dt>Shows</dt><dd>The phase rail, acceptance items by plan phase, the gate's blocks, then the PR and its checks, and the feature's artefacts.</dd>
+        <dt>Reads</dt><dd><code>changes/NNN-*/</code>, the gate (<code>ledger.py gate --json</code>, read-only), git, <code>gh pr</code>, the publish log.</dd>
+        <dt>Options</dt><dd>Show items · show artefacts</dd>
+      </dl>
+    </aside>
+  </div>
+
+  <!-- MILESTONES -->
+  <div class="tpl">
+    <div>
+      <div class="dash">
+        <div class="dbar"><i></i><i></i><i></i><span>Milestones · L</span></div>
+        <div class="dbody">
+          <div class="dhead"><span class="dot active"></span><div class="t"><b>ai-usage-macos board</b><small>3 tracks · 2 milestones in progress · 1 question for you</small></div></div>
+          <div class="lanes">
+            <span></span><span class="h">Done</span><span class="h">Now</span><span class="h">Next</span>
+            <span class="tk">providers</span><div class="cell"><span class="ms done">M0 Claude</span><span class="ms done">M1 Antigravity</span></div><div class="cell"><span class="ms now">M2 Codex · 006</span></div><div class="cell"><span class="ms q">M3 Grok Build ?</span><span class="ms">M4 Grok Bot</span></div>
+            <span class="tk">dashboards</span><div class="cell"><span class="ms done">D0 Proposal</span></div><div class="cell"><span class="ms now v">D1 Loop template ◉</span></div><div class="cell"><span class="ms">D2 Widgets</span><span class="ms">D3 Archive</span></div>
+            <span class="tk">docs</span><div class="cell"><span class="ms done">Site</span><span class="ms done">Shots</span></div><div class="cell"></div><div class="cell"><span class="ms">Vendors page</span></div>
+          </div>
+          <div style="display:flex;gap:16px;font-size:11px;color:var(--muted)"><span><span class="ms q" style="padding:0 6px">&nbsp;</span> question waiting</span><span><span class="ms v" style="padding:0 6px">&nbsp;</span> needs your eyes (verify: owner)</span></div>
+        </div>
+      </div>
+      <div class="sizes">
+        <div><div class="lab">S · glance row</div><div class="glance"><span class="dot active"></span><b>Board</b> 5 done · 2 now · 5 next<span class="n">1 ?</span></div></div>
+      </div>
+    </div>
+    <aside>
+      <h3>Milestones</h3>
+      <dl>
+        <dt>For</dt><dd>A repo's <code>board/</code>, written by <code>/sdlc:board</code>.</dd>
+        <dt>Shows</dt><dd>Tracks as lanes of done, now and next; <code>waiting:</code> questions and <code>verify: owner</code> marked; linked features shown.</dd>
+        <dt>Reads</dt><dd><code>board.py</code>'s own JSON output, so milestones are never parsed a second way.</dd>
+        <dt>Options</dt><dd>Hide done · one track only</dd>
+      </dl>
+    </aside>
+  </div>
+
+  <!-- USAGE x WORK -->
+  <div class="tpl">
+    <div>
+      <div class="dash">
+        <div class="dbar"><i></i><i></i><i></i><span>Usage × work · L</span></div>
+        <div class="dbody">
+          <div class="dhead"><span class="dot ok"></span><div class="t"><b>006 More vendors: what it's costing</b><small>usage sampled every 5 min while each step was active</small></div></div>
+          <div class="row">
+            <div class="box" style="flex:1.4"><h4>Claude Code weekly, spent per step</h4>
+              <svg viewBox="0 0 300 90" style="width:100%;height:96px;color:var(--accent)">
+                <g fill="currentColor"><rect x="10" y="44" width="30" height="40" rx="3"/><rect x="50" y="62" width="30" height="22" rx="3"/><rect x="90" y="50" width="30" height="34" rx="3"/></g>
+                <rect x="130" y="58" width="30" height="26" rx="3" fill="var(--active)"/>
+                <g fill="none" stroke="var(--muted)" stroke-dasharray="3 3"><rect x="170" y="48" width="30" height="36" rx="3"/><rect x="210" y="66" width="30" height="18" rx="3"/><rect x="250" y="70" width="30" height="14" rx="3"/></g>
+                <g font-size="9" fill="var(--muted)" text-anchor="middle"><text x="25" y="40">5.2</text><text x="65" y="58">2.8</text><text x="105" y="46">4.4</text><text x="145" y="54">3.3+</text><text x="185" y="44">~4.6</text><text x="225" y="62">~2.3</text><text x="265" y="66">~1.8</text></g>
+                <g font-size="9" fill="var(--muted)" text-anchor="middle" font-family="ui-monospace,monospace"><text x="25" y="96">a</text><text x="65" y="96">b</text><text x="105" y="96">c</text><text x="145" y="96">d</text><text x="185" y="96">e</text><text x="225" y="96">f</text><text x="265" y="96">g</text></g>
+              </svg>
+            </div>
+            <div class="box"><h4>Forecast</h4>
+              <div class="vend"><img src="claude-pixel.svg" alt=""> needs <b>~8.7%</b> of <b>65%</b> left</div>
+              <div class="vend" style="margin-top:6px"><img src="antigravity-pixel.svg" alt=""> needs <b>~3%</b> of <b>59%</b> left</div>
+              <div class="att info" style="margin-top:10px"><span class="dot ok"></span><div>Enough for the rest of the loop<small>Claude weekly resets Fri 2:59 AM, before step g would start</small></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <aside>
+      <h3>Usage × work</h3>
+      <dl>
+        <dt>For</dt><dd>A loop or feature, with AI usage alongside it.</dd>
+        <dt>Shows</dt><dd>Usage spent per step or milestone, with the steps still to come estimated from their <code>Est</code> and the average so far; whether the limits last.</dd>
+        <dt>Reads</dt><dd>The app's own usage history, cut by each step's active time from <code>ITERATION-LOG.md</code>.</dd>
+        <dt>Honest about it</dt><dd>Usage is per account, not per repo. Two loops running at once share it, and the dashboard says so.</dd>
+      </dl>
+    </aside>
+  </div>
+
+  <!-- USAGE, ATTENTION, PORTFOLIO: smaller -->
+  <div class="grid2" style="margin-top:10px">
+    <div>
+      <div class="dash">
+        <div class="dbar"><i></i><i></i><i></i><span>Usage · M</span></div>
+        <div class="dbody">
+          <div class="row" style="align-items:center">
+            <div class="vend" style="flex:0 0 auto"><img src="claude-pixel.svg" alt=""><div class="gauge" style="--p:35"><b>35%</b></div></div>
+            <div><b>Claude Code · weekly</b><small style="display:block;color:var(--muted)">resets Fri 2:59 AM · 2 days left</small>
+              <svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none"><polyline fill="none" stroke="currentColor" stroke-width="1.6" points="0,28 12,26 24,25 36,20 48,19 60,15 72,14 84,11 100,10"/></svg></div>
+          </div>
+          <div class="row" style="align-items:center">
+            <div class="vend" style="flex:0 0 auto"><img src="antigravity-pixel.svg" alt=""><div class="gauge" style="--p:41"><b>41%</b></div></div>
+            <div><b>Antigravity · Gemini weekly</b><small style="display:block;color:var(--muted)">resets Mon 6:07 PM · at this rate, 78% by then</small></div>
+          </div>
+        </div>
+      </div>
+      <p style="font-size:.88rem;margin:.6em 0 0"><b>Usage:</b> every vendor's limits, resets and burn rate, built from the app's existing data. S is the menu bar label.</p>
+    </div>
+    <div>
+      <div class="dash">
+        <div class="dbar"><i></i><i></i><i></i><span>Attention · M</span></div>
+        <div class="dbody">
+          <div class="att"><span class="dot warn"></span><div>006d needs your check<small>Loop 006 · stopped 12 min ago</small></div></div>
+          <div class="att info"><span class="dot active"></span><div>providers/M3 asks a question<small>Personal or team Cursor scope?</small></div></div>
+          <div class="att bad"><span class="dot bad"></span><div>005 gate: 14 acceptance items open<small>Waiting on your word to ship</small></div></div>
+          <div class="att"><span class="dot warn"></span><div>Claude Code weekly at 84%<small>Resets in 2 days; loop 006 needs about 9%</small></div></div>
+        </div>
+      </div>
+      <p style="font-size:.88rem;margin:.6em 0 0"><b>Attention:</b> only what needs you now, from every template. It can post a macOS notification when something new arrives.</p>
+    </div>
+  </div>
+
+  <div style="margin-top:28px">
+    <div class="dash">
+      <div class="dbar"><i></i><i></i><i></i><span>Portfolio · L</span></div>
+      <div class="dbody">
+        <table class="port">
+          <thead><tr><th></th><th>Work</th><th>Repo</th><th>Kind</th><th style="width:22%">Progress</th><th>Waiting</th><th>Last activity</th></tr></thead>
+          <tbody>
+            <tr><td><span class="dot active"></span></td><td><b>006 More vendors</b></td><td>ai-usage-macos</td><td><span class="tag">loop</span></td><td><div class="pbar"><div class="trk"><i style="width:43%"></i></div></div></td><td style="color:var(--warn)">2</td><td>12 min ago</td></tr>
+            <tr><td><span class="dot warn"></span></td><td><b>005 Progress dashboards</b></td><td>ai-usage-macos</td><td><span class="tag">feature</span></td><td><div class="pbar"><div class="trk"><i style="width:39%"></i></div></div></td><td style="color:var(--warn)">14 items</td><td>1 h ago</td></tr>
+            <tr><td><span class="dot ok"></span></td><td><b>031 Search filters</b></td><td>sample-web-app</td><td><span class="tag">feature</span></td><td><div class="pbar"><div class="trk"><i style="width:90%"></i></div></div></td><td>—</td><td>3 h ago</td></tr>
+            <tr><td><span class="dot bad"></span></td><td><b>118 Importer rewrite</b></td><td>sample-cli</td><td><span class="tag">loop</span></td><td><div class="pbar"><div class="trk"><i style="width:20%"></i></div></div></td><td style="color:var(--bad)">build broken</td><td>yesterday</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <p style="font-size:.88rem;margin:.6em 0 0"><b>Portfolio:</b> every open feature and loop across the repos you register, one row each, worst first. Click a row to open its Loop or Feature dashboard.</p>
+  </div>
+</section>
+
+<!-- ===================================================== OUTPUTS -->
+<section class="part" id="outputs">
+  <h2>One template, three outputs <small>the Loop template at M</small></h2>
+  <div class="outs">
+    <div>
+      <h3>1 · Native (SwiftUI)</h3>
+      <div class="dash"><div class="dbar"><i></i><i></i><i></i><span>Dashboards</span></div><div class="dbody">
+        <div class="dhead"><span class="dot active"></span><div class="t"><b>006 More vendors</b><small>step 006d · 12 min ago</small></div></div>
+        <div class="pbar"><div class="lbl"><span>Steps</span><b>3 of 7</b></div><div class="trk"><i style="width:42.8%"></i><i class="w" style="width:14.3%"></i></div></div>
+        <div class="att"><span class="dot warn"></span><div>006d needs your check</div></div>
+      </div></div>
+      <p>It opens in a Dashboards window from the panel, which also gets a short "Work" section using the S rows. This output needs nothing else installed.</p>
+    </div>
+    <div>
+      <h3>2 · Deckosaurus A2UI card</h3>
+      <div class="deckcard">
+        <div class="ttl">006 More vendors</div>
+        <div class="ln">Steps: 3 of 7 shipped · ▰▰▰▱▱▱▱</div>
+        <div class="ln">Active: 006d Grok Build (build)</div>
+        <div class="ln w">⚠ 006d needs your check</div>
+        <div class="ln" style="color:var(--muted)">12 min ago</div>
+      </div>
+      <p>It uses only A2UI's <b>basic catalogue</b> (Card, Column, Row, Text, Divider), so it never relies on Deckosaurus's extra <code>ProgressBar</code> or <code>Metric</code>. The bar becomes text. Its <code>file:</code> data updates in place.</p>
+    </div>
+    <div>
+      <h3>3 · Self-contained HTML</h3>
+      <div class="snap"><div class="ribbon">Archived at ship · 2027-01-08 · loop 006</div><div style="padding:10px 12px">
+        <div class="dhead"><span class="dot ok"></span><div class="t"><b>006 More vendors</b><small>7 of 7 shipped · 4 days · 31% Claude weekly</small></div></div>
+        <div class="steps" style="margin-top:8px"><div class="s done"><b>a</b></div><div class="s done"><b>b</b></div><div class="s done"><b>c</b></div><div class="s done"><b>d</b></div><div class="s done"><b>e</b></div><div class="s done"><b>f</b></div><div class="s done"><b>g</b></div></div>
+      </div></div>
+      <p>Full fidelity with no network. It works as a Deckosaurus HTML widget, reading <code>window.deckosaurus.data</code> when present and its own embedded JSON when not. The same page is the snapshot archived at ship.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ===================================================== SPEC -->
+<section class="part" id="spec">
+  <h2>A template is data <small>proposed: write once, render three ways</small></h2>
+  <p class="lead">Rather than writing each template three times by hand, each template is a small declarative layout made of the shared parts. Three renderers turn it into SwiftUI, A2UI and HTML, so adding a template or a size adds no drawing code. The plan should confirm this against the hand-written alternative.</p>
+  <div class="grid2">
+    <div><div class="kicker" style="margin-bottom:6px">templates/loop.json (sketch)</div>
+<pre class="code"><code>{
+  "template": "loop", "version": 1,
+  "subject": "loop",
+  "sizes": {
+    "S": ["row", ["dot", "/status"], ["text", "/title"],
+          ["progress", "/progress", {"mini": true}],
+          ["count", "/attention", {"tone": "warn"}]],
+    "M": ["column", ["header", "/"],
+          ["progress", "/progress"],
+          ["attention", "/attention", {"max": 1}]],
+    "L": ["column", ["header", "/"],
+          ["metrics", "/metrics"],
+          ["steps", "/steps"], ["phases", "/phase"],
+          ["row", ["attention", "/attention"],
+                  ["log", "/log", {"option": "log"}]]]
+  },
+  "options": {"log": true, "usage": true, "milestones": false}
+}</code></pre></div>
+    <div><div class="kicker" style="margin-bottom:6px">dashboards/loop-006.json (data, sketch)</div>
+<pre class="code"><code>{
+  "schema": "aiusage.dashboard/1",
+  "template": "loop",
+  "subject": {"kind": "loop", "repo": "ai-usage-macos",
+              "id": "006-MORE-VENDORS", "umbrella": true},
+  "updated": "2026-12-23T09:41:00Z",
+  "status": "waiting",
+  "title": "006 More vendors",
+  "progress": {"done": 3, "total": 7, "waiting": 1},
+  "phase": "build",
+  "steps": [{"id": "006a", "title": "Codex provider",
+             "status": "shipped", "check": "auto"}, …],
+  "attention": [{"kind": "human-check", "step": "006d",
+                 "text": "006d needs your check",
+                 "evidence": "changes/006d-…/006d.04-PANEL.png"}],
+  "log": [{"at": "…09:29Z", "verb": "blocked",
+           "text": "needs-human-check 006d"}],
+  "usage": {"spent": {"claude-code": 18.5, "antigravity": 6.1},
+            "forecast": "enough"}
+}</code></pre></div>
+  </div>
+</section>
+
+<!-- ===================================================== PHASES -->
+<section class="part" id="phases">
+  <h2>Proposed phases <small>for /sdlc:plan to refine; each phase is accepted on its own</small></h2>
+  <div class="card">
+    <div class="phase"><div class="p">Phase 0</div><div><h3>Review this page</h3><p>You choose which templates are in the first release and answer the questions below.</p></div></div>
+    <div class="phase"><div class="p">Phase 1</div><div><h3>Collector and data</h3><p>It reads <code>changes/</code>, <code>loops/</code>, <code>board/</code> (through <code>board.py --json</code>), git, <code>gh</code> and the publish log for each repo you register, and writes the <code>aiusage.dashboard/1</code> JSON.</p>
+      <ul><li>Tests run on scrubbed fixtures copied from real loops and boards, including Markdown that has drifted slightly.</li><li>It never writes to sdlc's files. A test checks this.</li></ul></div></div>
+    <div class="phase"><div class="p">Phase 2</div><div><h3>Usage history</h3><p>A local ring buffer of usage samples, about 30 days and kept small, with burn rate and forecast. This is what feeds Usage and Usage × work.</p></div></div>
+    <div class="phase"><div class="p">Phase 3</div><div><h3>Parts and native templates</h3><p>The shared parts in SwiftUI, the template layout format, and a Dashboards window. First templates: <b>Loop, Feature, Attention, Usage</b>, at S, M and L, in light and dark.</p></div></div>
+    <div class="phase"><div class="p">Phase 4</div><div><h3>Deckosaurus-compatible outputs</h3><p>The A2UI and HTML renderers, and a "Show in a Deckosaurus workspace…" option that writes the widget files and keeps their <code>file:</code> data current. It's off unless you choose it. With no Deckosaurus installed, nothing changes.</p></div></div>
+    <div class="phase"><div class="p">Phase 5</div><div><h3>Lifecycle</h3><p>Dashboards appear when a feature or loop starts and update through every phase. At ship, the final snapshot goes to <code>changes/NNN-*/dashboard/</code> and any widgets are removed. The optional <code>on_phase</code> hook for sdlc is written up for your decision.</p></div></div>
+    <div class="phase"><div class="p">Phase 6</div><div><h3>The rest, and docs</h3><p><b>Milestones, Portfolio, Usage × work</b>; a manual chapter, with the data format documented so other tools can read it; screenshots from sample data.</p></div></div>
+  </div>
+</section>
+
+<!-- ===================================================== QUESTIONS -->
+<section class="part" id="questions">
+  <h2>Your decisions</h2>
+  <div class="q">
+    <div>Which templates are in the first release? <small>Suggested: Loop, Feature, Attention and Usage first; Milestones, Portfolio and Usage × work in phase 6.</small></div>
+    <div>Which repos does it watch? <small>Suggested: the repos you add in Settings (folders with <code>changes/</code>), including workspaces. Not a scan of the whole disk.</small></div>
+    <div>Should a template be data (one layout, three renderers) or hand-written three times? <small>Suggested: data. It costs more up front and less for every template after.</small></div>
+    <div>May the sdlc pack gain an <code>on_phase</code> hook, and a <code>PROGRESS.json</code> beside the loop's Markdown? <small>Neither is needed; both make updates faster and the reading sturdier. Both change your sdlc pack.</small></div>
+    <div>For Deckosaurus, A2UI or HTML by default? <small>Suggested: HTML, because it has full fidelity and the same page is the archive. A2UI stays available as the lighter, native-looking card.</small></div>
+    <div>Should the Attention template post macOS notifications? <small>Suggested: yes for "needs your check" and "failed", off for the rest.</small></div>
+  </div>
+</section>
+
+<footer>Feature 043 · SDLC pack · proposal written before /sdlc:plan, first drafted in ai-usage-macos (its feature 005) and copied here at 2a47cae · all repos, steps, numbers and times on this page are sample data.</footer>
+</div>
+</body>
+</html>

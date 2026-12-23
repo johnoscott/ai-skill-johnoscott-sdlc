@@ -756,3 +756,16 @@ artefacts:
     created: '2026-12-14T03:53:21Z'
     tags:
     - test
+  043-progress-dashboards:
+    title: 'Progress dashboards: template designs and plan'
+    source: artefacts/043-progress-dashboards
+    kind: html
+    created: '2026-12-23T08:04:34Z'
+    feature: '043'
+    tags:
+    - dashboards
+    - design
+    - plan
+    description: 'Progress dashboards for the sdlc pack: the seven templates in S/M/L,
+      the nine shared parts, the data flow, the lifecycle through the sdlc phases
+      and the open decisions. Sample data; first drafted in ai-usage-macos.'
