@@ -1,0 +1,23 @@
+{
+  "template": "milestones",
+  "version": 1,
+  "title": "Milestones",
+  "subject": "board",
+  "description": "The board's tracks as lanes of milestones (done, now, next), with the questions and checks waiting on the owner.",
+  "options": {},
+  "sizes": {
+    "S": ["glance", "/summary"],
+    "M": {"col": [
+      ["head", "/subject"],
+      ["progress", "/progress", {"mini": true}],
+      ["attention", "/attention", {"max": 3, "quiet": true}]
+    ]},
+    "L": {"col": [
+      ["head", "/subject"],
+      ["metrics", "/metrics"],
+      {"box": "Tracks", "col": [["progress", "/progress"], ["lanes", "/lanes"]]},
+      {"box": "Waiting on you", "col": [["attention", "/attention"]]},
+      ["links", "/links"]
+    ]}
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "template": "portfolio",
+  "version": 1,
+  "title": "Portfolio",
+  "subject": "project",
+  "description": "Every open feature and loop in the repo or workspace: where each is, and what needs the owner.",
+  "options": {},
+  "sizes": {
+    "S": ["glance", "/summary"],
+    "M": {"col": [
+      ["head", "/subject"],
+      ["metrics", "/metrics"],
+      ["table", "/rows", {"max": 5}]
+    ]},
+    "L": {"col": [
+      ["head", "/subject"],
+      ["metrics", "/metrics"],
+      {"box": "Open work", "col": [["table", "/rows"]]},
+      ["links", "/links"]
+    ]}
+  }
+}

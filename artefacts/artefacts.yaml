@@ -769,3 +769,24 @@ artefacts:
     description: 'Progress dashboards for the sdlc pack: the seven templates in S/M/L,
       the nine shared parts, the data flow, the lifecycle through the sdlc phases
       and the open decisions. Sample data; first drafted in ai-usage-macos.'
+  043-test-043-dashboard-gallery:
+    title: 'Test: the progress dashboard template gallery (043 phase 0)'
+    source: artefacts/043-test-043-dashboard-gallery
+    kind: html
+    created: '2026-12-23T08:27:23Z'
+    feature: '043'
+    tags:
+    - dashboards
+    - test
+    description: Every progress dashboard template (Feature, Loop, Milestones, Attention,
+      Portfolio, Ship) drawn by the one renderer over sample data, at S, M and L,
+      in light and dark.
+  test-043-dashboards-phase0:
+    title: 'Test: progress dashboards, phase 0 (043)'
+    source: artefacts/test-043-dashboards-phase0
+    kind: md
+    created: '2026-12-23T08:30:55Z'
+    tags:
+    - agent-trial
+    - dashboards
+    - test

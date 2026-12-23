@@ -1,0 +1,30 @@
+{
+  "template": "loop",
+  "version": 1,
+  "title": "Loop",
+  "subject": "loop",
+  "description": "An implementation loop: steps shipped of the total, the active step, its milestones, what's blocked, the iteration log.",
+  "options": {"log": true, "milestones": true},
+  "sizes": {
+    "S": ["glance", "/summary"],
+    "M": {"col": [
+      ["head", "/subject"],
+      ["progress", "/progress"],
+      ["steps", "/steps", {"max": 10}],
+      ["attention", "/attention", {"max": 2, "quiet": true}]
+    ]},
+    "L": {"col": [
+      ["head", "/subject"],
+      ["metrics", "/metrics"],
+      {"row": [
+        {"box": "Steps", "col": [["progress", "/progress"], ["steps", "/steps"]]},
+        {"box": "Needs you", "col": [["attention", "/attention", {"max": 6}]]}
+      ]},
+      {"row": [
+        {"box": "Milestones", "when": "milestones", "col": [["lanes", "/lanes"]]},
+        {"box": "Iteration log", "when": "log", "col": [["log", "/log", {"max": 12}]]}
+      ]},
+      ["links", "/links"]
+    ]}
+  }
+}

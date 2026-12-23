@@ -1,0 +1,23 @@
+{
+  "template": "ship",
+  "version": 1,
+  "title": "Ship",
+  "subject": "project",
+  "description": "Releases and the changelog: every release on a timeline, one lane per product, each with the features it shipped.",
+  "options": {},
+  "sizes": {
+    "S": ["glance", "/summary"],
+    "M": {"col": [
+      ["head", "/subject"],
+      ["metrics", "/metrics"],
+      ["releases", "/releases", {"max": 5}]
+    ]},
+    "L": {"col": [
+      ["head", "/subject"],
+      ["metrics", "/metrics"],
+      {"box": "Timeline", "col": [["timeline", "/releases"]]},
+      {"box": "Releases", "col": [["releases", "/releases", {"max": 12}]]},
+      ["links", "/links"]
+    ]}
+  }
+}

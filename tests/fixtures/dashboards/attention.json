@@ -1,0 +1,73 @@
+{
+ "schema": "sdlc.dashboard/1",
+ "id": "attention",
+ "template": "attention",
+ "subject": {
+  "kind": "project",
+  "id": "notes-app",
+  "short": "notes",
+  "title": "notes-app: needs you",
+  "repo": "notes-app"
+ },
+ "generated": "2026-12-23T09:00:00Z",
+ "status": "failed",
+ "sample": true,
+ "summary": {
+  "label": "need you",
+  "needs": 5
+ },
+ "metrics": [
+  {
+   "label": "Failed",
+   "value": 1
+  },
+  {
+   "label": "Blocked",
+   "value": 1
+  },
+  {
+   "label": "Questions",
+   "value": 1
+  },
+  {
+   "label": "Open items",
+   "value": 5
+  }
+ ],
+ "attention": [
+  {
+   "level": "bad",
+   "title": "215 gate failed: tests",
+   "detail": "2 of 341 failed on feature/215",
+   "at": "2026-12-23T08:40:00Z"
+  },
+  {
+   "level": "bad",
+   "title": "Loop 212 blocked: needs your check on 212f",
+   "detail": "try retention on a phone",
+   "at": "2026-12-23T08:20:00Z"
+  },
+  {
+   "level": "warn",
+   "title": "sync/M3: Keep both titles?",
+   "detail": "board question"
+  },
+  {
+   "level": "warn",
+   "title": "212: 3 acceptance items open",
+   "detail": "waiting on your word to ship"
+  },
+  {
+   "level": "info",
+   "title": "Loop 209 quiet for 2 days",
+   "detail": "last tick 2 d ago (usually every 40 min)",
+   "at": "2026-12-21T09:00:00Z"
+  }
+ ],
+ "links": [
+  {
+   "title": "Portfolio",
+   "url": "#"
+  }
+ ]
+}

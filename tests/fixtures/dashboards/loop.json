@@ -1,0 +1,200 @@
+{
+ "schema": "sdlc.dashboard/1",
+ "id": "loop-212",
+ "template": "loop",
+ "subject": {
+  "kind": "loop",
+  "id": "212",
+  "short": "212",
+  "title": "212 Offline drafts — loop",
+  "repo": "notes-app",
+  "branch": "feature/212e-CONFLICT-VIEW"
+ },
+ "generated": "2026-12-23T09:00:00Z",
+ "status": "waiting",
+ "sample": true,
+ "summary": {
+  "label": "step 212e",
+  "done": 4,
+  "total": 9,
+  "needs": 2
+ },
+ "progress": {
+  "label": "Steps shipped",
+  "done": 4,
+  "active": 1,
+  "waiting": 1,
+  "total": 9
+ },
+ "steps": [
+  {
+   "id": "212a",
+   "title": "Draft store",
+   "status": "done"
+  },
+  {
+   "id": "212b",
+   "title": "Offline queue",
+   "status": "done"
+  },
+  {
+   "id": "212c",
+   "title": "Merge on reconnect",
+   "status": "done"
+  },
+  {
+   "id": "212d",
+   "title": "Badge",
+   "status": "done"
+  },
+  {
+   "id": "212e",
+   "title": "Conflict view",
+   "status": "active"
+  },
+  {
+   "id": "212f",
+   "title": "Retention",
+   "status": "wait"
+  },
+  {
+   "id": "212g",
+   "title": "Export",
+   "status": "pending"
+  },
+  {
+   "id": "212h",
+   "title": "Import",
+   "status": "pending"
+  },
+  {
+   "id": "212i",
+   "title": "Docs",
+   "status": "pending"
+  }
+ ],
+ "metrics": [
+  {
+   "label": "Shipped",
+   "value": "4 of 9"
+  },
+  {
+   "label": "Last tick",
+   "value": "12",
+   "unit": "min ago"
+  },
+  {
+   "label": "Ticks",
+   "value": 31
+  },
+  {
+   "label": "Blocked",
+   "value": 1
+  }
+ ],
+ "attention": [
+  {
+   "level": "bad",
+   "title": "212f needs your check",
+   "detail": "blocked: needs-human-check 212f — try retention on a phone",
+   "at": "2026-12-23T08:20:00Z"
+  },
+  {
+   "level": "warn",
+   "title": "Question on 212e",
+   "detail": "Should a conflict keep both titles?",
+   "at": "2026-12-23T06:00:00Z"
+  }
+ ],
+ "lanes": [
+  {
+   "track": "Sync",
+   "done": [
+    {
+     "id": "M1",
+     "title": "Draft store"
+    },
+    {
+     "id": "M2",
+     "title": "Queue"
+    }
+   ],
+   "now": [
+    {
+     "id": "M3",
+     "title": "Conflicts",
+     "waiting": "Keep both titles?"
+    }
+   ],
+   "next": [
+    {
+     "id": "M4",
+     "title": "Retention"
+    }
+   ]
+  },
+  {
+   "track": "Polish",
+   "done": [
+    {
+     "id": "M1",
+     "title": "Badge"
+    }
+   ],
+   "now": [],
+   "next": [
+    {
+     "id": "M2",
+     "title": "Export",
+     "verify": true
+    },
+    {
+     "id": "M3",
+     "title": "Docs"
+    }
+   ]
+  }
+ ],
+ "log": [
+  {
+   "at": "2026-12-23T08:48:00Z",
+   "verb": "progressed",
+   "text": "212e conflict view: diff columns"
+  },
+  {
+   "at": "2026-12-23T08:20:00Z",
+   "verb": "blocked",
+   "text": "needs-human-check 212f"
+  },
+  {
+   "at": "2026-12-23T07:00:00Z",
+   "verb": "shipped",
+   "text": "212d badge"
+  },
+  {
+   "at": "2026-12-23T06:00:00Z",
+   "verb": "started",
+   "text": "212e"
+  },
+  {
+   "at": "2026-12-23T02:00:00Z",
+   "verb": "shipped",
+   "text": "212c merge on reconnect"
+  },
+  {
+   "at": "2026-12-22T09:00:00Z",
+   "verb": "failed",
+   "text": "build broken: flaky sync test (fixed next tick)"
+  }
+ ],
+ "links": [
+  {
+   "title": "STEPS.md",
+   "url": "#"
+  },
+  {
+   "title": "Board",
+   "url": "#"
+  }
+ ]
+}

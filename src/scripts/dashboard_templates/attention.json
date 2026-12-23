@@ -1,0 +1,21 @@
+{
+  "template": "attention",
+  "version": 1,
+  "title": "Attention",
+  "subject": "project",
+  "description": "Everything waiting on the owner across open features, loops and the board, worst first.",
+  "options": {},
+  "sizes": {
+    "S": ["glance", "/summary"],
+    "M": {"col": [
+      ["head", "/subject"],
+      ["attention", "/attention", {"max": 5}]
+    ]},
+    "L": {"col": [
+      ["head", "/subject"],
+      ["metrics", "/metrics"],
+      {"box": "Needs you", "col": [["attention", "/attention"]]},
+      ["links", "/links"]
+    ]}
+  }
+}

@@ -1,0 +1,170 @@
+{
+ "schema": "sdlc.dashboard/1",
+ "id": "feature-212",
+ "template": "feature",
+ "subject": {
+  "kind": "feature",
+  "id": "212",
+  "short": "212",
+  "title": "212 Offline drafts",
+  "repo": "notes-app",
+  "branch": "feature/212-i88-OFFLINE-DRAFTS",
+  "issue": 88
+ },
+ "generated": "2026-12-23T09:00:00Z",
+ "status": "waiting",
+ "sample": true,
+ "summary": {
+  "label": "gate",
+  "done": 9,
+  "total": 12,
+  "needs": 3
+ },
+ "phase": {
+  "list": [
+   "feature",
+   "plan",
+   "build",
+   "gate",
+   "ship"
+  ],
+  "now": "gate"
+ },
+ "progress": {
+  "label": "Acceptance items",
+  "done": 9,
+  "total": 12
+ },
+ "metrics": [
+  {
+   "label": "Commits",
+   "value": 23
+  },
+  {
+   "label": "Ahead of main",
+   "value": 23,
+   "unit": "commits"
+  },
+  {
+   "label": "Plans",
+   "value": 2
+  },
+  {
+   "label": "Artefacts",
+   "value": 4
+  }
+ ],
+ "checklist": [
+  {
+   "group": "Phase 1",
+   "items": [
+    {
+     "text": "A draft survives going offline mid-edit",
+     "done": true
+    },
+    {
+     "text": "Reconnecting merges the draft",
+     "done": true
+    },
+    {
+     "text": "The badge shows unsynced drafts",
+     "done": true
+    }
+   ]
+  },
+  {
+   "group": "Phase 2",
+   "items": [
+    {
+     "text": "Conflicts show both versions side by side",
+     "done": true
+    },
+    {
+     "text": "Choosing one keeps the other in history",
+     "done": true
+    },
+    {
+     "text": "Works with 500 drafts",
+     "done": true
+    },
+    {
+     "text": "Settings: keep drafts for 7, 30 or 90 days",
+     "done": true
+    },
+    {
+     "text": "The owner tried it on a phone with flight mode",
+     "done": false
+    }
+   ]
+  },
+  {
+   "group": "Phase 3",
+   "items": [
+    {
+     "text": "Export drafts as Markdown",
+     "done": true
+    },
+    {
+     "text": "Import restores them",
+     "done": true
+    },
+    {
+     "text": "The docs page says how",
+     "done": false
+    },
+    {
+     "text": "Screen reader reads the badge",
+     "done": false
+    }
+   ]
+  }
+ ],
+ "attention": [
+  {
+   "level": "warn",
+   "title": "3 acceptance items open",
+   "detail": "Waiting on your word to ship"
+  },
+  {
+   "level": "info",
+   "title": "Pushed, 23 commits ahead of main",
+   "detail": "PR not opened yet"
+  }
+ ],
+ "log": [
+  {
+   "at": "2026-12-23T08:48:00Z",
+   "verb": "progressed",
+   "text": "conflict view: both versions side by side"
+  },
+  {
+   "at": "2026-12-23T07:00:00Z",
+   "verb": "progressed",
+   "text": "settings: draft retention"
+  },
+  {
+   "at": "2026-12-23T04:00:00Z",
+   "verb": "started",
+   "text": "phase 3"
+  },
+  {
+   "at": "2026-12-22T09:00:00Z",
+   "verb": "shipped",
+   "text": "phase 2 accepted"
+  }
+ ],
+ "links": [
+  {
+   "title": "Issue #88",
+   "url": "#"
+  },
+  {
+   "title": "Plan",
+   "url": "#"
+  },
+  {
+   "title": "Trial record",
+   "url": "#"
+  }
+ ]
+}

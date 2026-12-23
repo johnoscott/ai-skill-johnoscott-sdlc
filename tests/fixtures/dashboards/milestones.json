@@ -1,0 +1,141 @@
+{
+ "schema": "sdlc.dashboard/1",
+ "id": "milestones",
+ "template": "milestones",
+ "subject": {
+  "kind": "board",
+  "id": "board",
+  "short": "board",
+  "title": "Notes app board",
+  "repo": "notes-app"
+ },
+ "generated": "2026-12-23T09:00:00Z",
+ "status": "waiting",
+ "sample": true,
+ "summary": {
+  "label": "2 in progress",
+  "done": 6,
+  "total": 12,
+  "needs": 2
+ },
+ "progress": {
+  "label": "Milestones done",
+  "done": 6,
+  "active": 2,
+  "total": 12
+ },
+ "lanes": [
+  {
+   "track": "Sync",
+   "done": [
+    {
+     "id": "M1",
+     "title": "Draft store"
+    },
+    {
+     "id": "M2",
+     "title": "Queue"
+    }
+   ],
+   "now": [
+    {
+     "id": "M3",
+     "title": "Conflicts",
+     "waiting": "Keep both titles?"
+    }
+   ],
+   "next": [
+    {
+     "id": "M4",
+     "title": "Retention"
+    }
+   ]
+  },
+  {
+   "track": "Polish",
+   "done": [
+    {
+     "id": "M1",
+     "title": "Badge"
+    }
+   ],
+   "now": [
+    {
+     "id": "M2",
+     "title": "Export",
+     "verify": true
+    }
+   ],
+   "next": [
+    {
+     "id": "M3",
+     "title": "Docs"
+    }
+   ]
+  },
+  {
+   "track": "Web",
+   "done": [
+    {
+     "id": "M1",
+     "title": "Login"
+    },
+    {
+     "id": "M2",
+     "title": "Editor"
+    },
+    {
+     "id": "M3",
+     "title": "Search"
+    }
+   ],
+   "now": [],
+   "next": [
+    {
+     "id": "M4",
+     "title": "Sharing"
+    },
+    {
+     "id": "M5",
+     "title": "Offline"
+    }
+   ]
+  }
+ ],
+ "metrics": [
+  {
+   "label": "Tracks",
+   "value": 3
+  },
+  {
+   "label": "In progress",
+   "value": 2
+  },
+  {
+   "label": "Questions",
+   "value": 1
+  },
+  {
+   "label": "Checks for you",
+   "value": 1
+  }
+ ],
+ "attention": [
+  {
+   "level": "warn",
+   "title": "sync/M3: Keep both titles?",
+   "detail": "a question on the milestone"
+  },
+  {
+   "level": "info",
+   "title": "polish/M2 needs your check",
+   "detail": "verify: owner"
+  }
+ ],
+ "links": [
+  {
+   "title": "board.html",
+   "url": "#"
+  }
+ ]
+}

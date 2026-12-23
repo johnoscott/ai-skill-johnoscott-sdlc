@@ -1,0 +1,300 @@
+{
+ "schema": "sdlc.dashboard/1",
+ "id": "ship",
+ "template": "ship",
+ "subject": {
+  "kind": "project",
+  "id": "notes-app",
+  "short": "notes",
+  "title": "notes-app: releases",
+  "repo": "notes-app"
+ },
+ "generated": "2026-12-23T09:00:00Z",
+ "status": "ok",
+ "sample": true,
+ "summary": {
+  "label": "v1.13.0 (pre)",
+  "done": 20,
+  "total": 20
+ },
+ "releases": [
+  {
+   "product": "notes-app",
+   "version": "1.13.0",
+   "tag": "v1.13.0",
+   "at": "2026-12-13T09:00:00Z",
+   "features": [
+    {
+     "n": "223",
+     "title": "Conflicts"
+    }
+   ],
+   "pre": true
+  },
+  {
+   "product": "search-lib",
+   "version": "0.8.0",
+   "tag": "v0.8.0",
+   "at": "2026-12-13T09:00:00Z",
+   "features": [
+    {
+     "n": "305",
+     "title": "Index speed-up"
+    }
+   ]
+  },
+  {
+   "product": "notes-app",
+   "version": "1.12.0",
+   "tag": "v1.12.0",
+   "at": "2026-12-06T09:00:00Z",
+   "features": [
+    {
+     "n": "222",
+     "title": "Retention"
+    }
+   ],
+   "pre": false
+  },
+  {
+   "product": "notes-app",
+   "version": "1.11.0",
+   "tag": "v1.11.0",
+   "at": "2026-12-01T09:00:00Z",
+   "features": [
+    {
+     "n": "220",
+     "title": "Search"
+    }
+   ],
+   "pre": false
+  },
+  {
+   "product": "search-lib",
+   "version": "0.7.0",
+   "tag": "v0.7.0",
+   "at": "2026-11-29T09:00:00Z",
+   "features": [
+    {
+     "n": "304",
+     "title": "Ranking"
+    }
+   ]
+  },
+  {
+   "product": "notes-app",
+   "version": "1.10.0",
+   "tag": "v1.10.0",
+   "at": "2026-11-23T09:00:00Z",
+   "features": [
+    {
+     "n": "217",
+     "title": "Editor"
+    }
+   ],
+   "pre": false
+  },
+  {
+   "product": "notes-app",
+   "version": "1.9.0",
+   "tag": "v1.9.0",
+   "at": "2026-11-19T09:00:00Z",
+   "features": [
+    {
+     "n": "216",
+     "title": "Login"
+    }
+   ],
+   "pre": false
+  },
+  {
+   "product": "search-lib",
+   "version": "0.6.0",
+   "tag": "v0.6.0",
+   "at": "2026-11-15T09:00:00Z",
+   "features": [
+    {
+     "n": "303",
+     "title": "Index speed-up"
+    }
+   ]
+  },
+  {
+   "product": "notes-app",
+   "version": "1.8.0",
+   "tag": "v1.8.0",
+   "at": "2026-11-12T09:00:00Z",
+   "features": [
+    {
+     "n": "215",
+     "title": "Badge"
+    }
+   ],
+   "pre": false
+  },
+  {
+   "product": "notes-app",
+   "version": "1.7.0",
+   "tag": "v1.7.0",
+   "at": "2026-11-07T09:00:00Z",
+   "features": [
+    {
+     "n": "213",
+     "title": "Import"
+    }
+   ],
+   "pre": false
+  },
+  {
+   "product": "search-lib",
+   "version": "0.5.0",
+   "tag": "v0.5.0",
+   "at": "2026-11-01T09:00:00Z",
+   "features": [
+    {
+     "n": "302",
+     "title": "Ranking"
+    }
+   ]
+  },
+  {
+   "product": "notes-app",
+   "version": "1.6.0",
+   "tag": "v1.6.0",
+   "at": "2026-10-31T09:00:00Z",
+   "features": [
+    {
+     "n": "210",
+     "title": "Export"
+    }
+   ],
+   "pre": false
+  },
+  {
+   "product": "notes-app",
+   "version": "1.5.0",
+   "tag": "v1.5.0",
+   "at": "2026-10-26T09:00:00Z",
+   "features": [
+    {
+     "n": "209",
+     "title": "Dark mode"
+    }
+   ],
+   "pre": false
+  },
+  {
+   "product": "notes-app",
+   "version": "1.4.0",
+   "tag": "v1.4.0",
+   "at": "2026-10-21T09:00:00Z",
+   "features": [
+    {
+     "n": "206",
+     "title": "Docs refresh"
+    }
+   ],
+   "pre": false
+  },
+  {
+   "product": "search-lib",
+   "version": "0.4.0",
+   "tag": "v0.4.0",
+   "at": "2026-10-18T09:00:00Z",
+   "features": [
+    {
+     "n": "301",
+     "title": "Index speed-up"
+    }
+   ]
+  },
+  {
+   "product": "notes-app",
+   "version": "1.3.0",
+   "tag": "v1.3.0",
+   "at": "2026-10-12T09:00:00Z",
+   "features": [
+    {
+     "n": "205",
+     "title": "Web sharing"
+    }
+   ],
+   "pre": false
+  },
+  {
+   "product": "notes-app",
+   "version": "1.2.0",
+   "tag": "v1.2.0",
+   "at": "2026-10-07T09:00:00Z",
+   "features": [
+    {
+     "n": "204",
+     "title": "Faster search"
+    }
+   ],
+   "pre": false
+  },
+  {
+   "product": "search-lib",
+   "version": "0.3.0",
+   "tag": "v0.3.0",
+   "at": "2026-10-04T09:00:00Z",
+   "features": [
+    {
+     "n": "300",
+     "title": "Ranking"
+    }
+   ]
+  },
+  {
+   "product": "notes-app",
+   "version": "1.1.0",
+   "tag": "v1.1.0",
+   "at": "2026-10-03T09:00:00Z",
+   "features": [
+    {
+     "n": "202",
+     "title": "Tag colours"
+    }
+   ],
+   "pre": false
+  },
+  {
+   "product": "notes-app",
+   "version": "1.0.0",
+   "tag": "v1.0.0",
+   "at": "2026-09-26T09:00:00Z",
+   "features": [
+    {
+     "n": "201",
+     "title": "Offline drafts"
+    }
+   ],
+   "pre": false
+  }
+ ],
+ "metrics": [
+  {
+   "label": "Releases",
+   "value": 20
+  },
+  {
+   "label": "Last 30 days",
+   "value": 5
+  },
+  {
+   "label": "Features shipped",
+   "value": 20
+  },
+  {
+   "label": "Latest",
+   "value": "1.13.0"
+  }
+ ],
+ "links": [
+  {
+   "title": "CHANGELOG.md",
+   "url": "#"
+  }
+ ]
+}

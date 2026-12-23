@@ -1,0 +1,104 @@
+{
+ "schema": "sdlc.dashboard/1",
+ "id": "portfolio",
+ "template": "portfolio",
+ "subject": {
+  "kind": "project",
+  "id": "notes-app",
+  "short": "notes",
+  "title": "notes-app: open work",
+  "repo": "notes-app"
+ },
+ "generated": "2026-12-23T09:00:00Z",
+ "status": "active",
+ "sample": true,
+ "summary": {
+  "label": "5 open",
+  "needs": 5
+ },
+ "metrics": [
+  {
+   "label": "Open features",
+   "value": 4
+  },
+  {
+   "label": "Loops",
+   "value": 2
+  },
+  {
+   "label": "Need you",
+   "value": 5
+  },
+  {
+   "label": "Shipped this week",
+   "value": 3
+  }
+ ],
+ "rows": [
+  {
+   "status": "waiting",
+   "title": "212 Offline drafts",
+   "repo": "notes-app",
+   "kind": "loop",
+   "phase": "step 212e",
+   "progress": {
+    "done": 4,
+    "total": 9
+   },
+   "needs": 2,
+   "updated": "2026-12-23T08:48:00Z"
+  },
+  {
+   "status": "failed",
+   "title": "215 Tag colours",
+   "repo": "notes-app",
+   "kind": "feature",
+   "phase": "gate",
+   "progress": {
+    "done": 6,
+    "total": 6
+   },
+   "needs": 1,
+   "updated": "2026-12-23T08:40:00Z"
+  },
+  {
+   "status": "active",
+   "title": "216 Faster search",
+   "repo": "search-lib",
+   "kind": "feature",
+   "phase": "build",
+   "progress": {
+    "done": 1,
+    "total": 7
+   },
+   "needs": 0,
+   "updated": "2026-12-23T08:00:00Z"
+  },
+  {
+   "status": "stalled",
+   "title": "209 Web sharing",
+   "repo": "web",
+   "kind": "loop",
+   "phase": "step 209c",
+   "progress": {
+    "done": 2,
+    "total": 6
+   },
+   "needs": 1,
+   "updated": "2026-12-21T09:00:00Z"
+  },
+  {
+   "status": "active",
+   "title": "217 Docs refresh",
+   "repo": "notes-app",
+   "kind": "feature",
+   "phase": "plan",
+   "progress": {
+    "done": 0,
+    "total": 0
+   },
+   "needs": 0,
+   "updated": "2026-12-23T05:00:00Z"
+  }
+ ]
+}

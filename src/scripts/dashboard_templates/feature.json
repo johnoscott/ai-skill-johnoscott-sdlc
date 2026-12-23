@@ -1,0 +1,30 @@
+{
+  "template": "feature",
+  "version": 1,
+  "title": "Feature",
+  "subject": "feature",
+  "description": "One feature: where it is between prompt and ship, its acceptance items, what needs the owner, its trail.",
+  "options": {"artefacts": true, "log": true},
+  "sizes": {
+    "S": ["glance", "/summary"],
+    "M": {"col": [
+      ["head", "/subject"],
+      ["phases", "/phase"],
+      ["progress", "/progress"],
+      ["attention", "/attention", {"max": 2, "quiet": true}]
+    ]},
+    "L": {"col": [
+      ["head", "/subject"],
+      ["phases", "/phase"],
+      ["metrics", "/metrics"],
+      {"row": [
+        {"box": "Acceptance items", "col": [["progress", "/progress"], ["checklist", "/checklist"]]},
+        {"col": [
+          {"box": "Needs you", "col": [["attention", "/attention", {"max": 6}]]},
+          {"box": "Trail", "when": "log", "col": [["log", "/log", {"max": 10}]]}
+        ]}
+      ]},
+      ["links", "/links"]
+    ]}
+  }
+}

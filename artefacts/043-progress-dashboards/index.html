@@ -255,7 +255,7 @@
   <div class="grid3">
     <div class="principle"><b>1 · Templates, not a canvas</b><p>Each dashboard is a template filled with one subject's data: a feature, a loop, a board or a vendor. Two loops always look alike, and any dashboard can be rebuilt from its data.</p></div>
     <div class="principle"><b>2 · Read-only</b><p>Dashboards read what sdlc leaves on disk: <code>changes/</code>, <code>loops/</code>, <code>board/</code>, git, <code>gh</code> and the publish log. They never write to <code>board/</code> or <code>loops/</code>, which belong to sdlc's scripts.</p></div>
-    <div class="principle"><b>3 · Native first</b><p>The app draws its dashboards in SwiftUI. It needs no Deckosaurus, no browser and no server.</p></div>
+    <div class="principle"><b>3 · One page, anywhere</b><p>One self-contained HTML page per dashboard: opened locally, published as an artefact, or shown as a Deckosaurus widget. It needs no Deckosaurus and no server.</p></div>
     <div class="principle"><b>4 · Compatible, opt-in</b><p>The same template also renders as a Deckosaurus widget (<code>.a2ui.jsonl</code> or <code>.html</code>), with its data in a <code>file:</code> JSON. Widget files are written only into workspaces you choose.</p></div>
     <div class="principle"><b>5 · Follows the work</b><p>A dashboard appears at <code>/sdlc:feature</code> or <code>/sdlc:loop-prep</code> and is updated after each phase and each tick. It's retired at <code>/sdlc:ship</code>, and a final snapshot is archived with the feature.</p></div>
     <div class="principle"><b>6 · Usage alongside the work</b><p>This is what an AI usage app adds that the board alone can't: usage spent per step and milestone, and whether the limits will last for the steps still to do.</p></div>
@@ -273,7 +273,7 @@
         <div class="n"><code>board/*.md</code><small>milestones via <code>board.py --json</code></small></div>
         <div class="n">git · <code>gh</code><small>branch, pushes, PR, checks, merge</small></div>
         <div class="n"><code>artefacts/publish-log.jsonl</code></div>
-        <div class="n">AI Usage history<small>the app's own usage samples</small></div>
+        <div class="n">Usage history<small>optional, later: AI usage samples from the AI Usage app</small></div>
       </div>
       <div class="arr">→</div>
       <div class="col"><b>Collector</b>
@@ -282,13 +282,13 @@
       </div>
       <div class="arr">→</div>
       <div class="col"><b>Dashboard data</b>
-        <div class="n key"><code>aiusage.dashboard/1</code><small>one JSON per subject, under 256 KB, documented in the manual</small></div>
+        <div class="n key"><code>sdlc.dashboard/1</code><small>one JSON per subject, under 256 KB, documented in docs/proposals/dashboards.md</small></div>
         <div class="n">Template + size + options<small>e.g. <code>loop · L · log on</code></small></div>
       </div>
       <div class="arr">→</div>
       <div class="col"><b>Renderers → places</b>
-        <div class="n key">SwiftUI<small>Dashboards window, panel section</small></div>
-        <div class="n">A2UI basic catalogue<small>Deckosaurus card, native look</small></div>
+        <div class="n key">HTML page<small>local file, published artefact, archived snapshot</small></div>
+        <div class="n">Deckosaurus widget<small>the same page, with a .widget.json and a file: data source</small></div>
         <div class="n">Self-contained HTML<small>Deckosaurus HTML widget, and the archived snapshot</small></div>
       </div>
     </div>
@@ -314,7 +314,7 @@
 <!-- ===================================================== PARTS -->
 <section class="part" id="parts">
   <h2>Shared parts <small>every template is made from these</small></h2>
-  <p class="lead">Each part has one data shape and one look, and it renders in SwiftUI, A2UI and HTML. A new template is a new arrangement of these parts, not new drawing code.</p>
+  <p class="lead">Each part has one data shape and one look, and one renderer draws it in HTML at S, M and L. A new template is a new arrangement of these parts, not new drawing code.</p>
   <div class="grid3">
     <div class="box"><h4>Progress bar · <code>{done,total,waiting?}</code></h4><div class="pbar"><div class="lbl"><span>Acceptance items</span><b>9 of 23</b></div><div class="trk"><i style="width:39%"></i></div></div></div>
     <div class="box"><h4>Step strip · <code>[{id,title,status}]</code></h4><div class="steps"><div class="s done"><b>a</b><span>done</span></div><div class="s done"><b>b</b><span>done</span></div><div class="s active"><b>c</b><span>active</span></div><div class="s wait"><b>d</b><span>waiting</span></div><div class="s blocked"><b>e</b><span>blocked</span></div><div class="s"><b>f</b><span>pending</span></div></div></div>
@@ -558,16 +558,16 @@
   <h2>One template, three outputs <small>the Loop template at M</small></h2>
   <div class="outs">
     <div>
-      <h3>1 · Native (SwiftUI)</h3>
-      <div class="dash"><div class="dbar"><i></i><i></i><i></i><span>Dashboards</span></div><div class="dbody">
+      <h3>1 · Local page or published artefact</h3>
+      <div class="dash"><div class="dbar"><i></i><i></i><i></i><span>feature-006.html</span></div><div class="dbody">
         <div class="dhead"><span class="dot active"></span><div class="t"><b>006 More vendors</b><small>step 006d · 12 min ago</small></div></div>
         <div class="pbar"><div class="lbl"><span>Steps</span><b>3 of 7</b></div><div class="trk"><i style="width:42.8%"></i><i class="w" style="width:14.3%"></i></div></div>
         <div class="att"><span class="dot warn"></span><div>006d needs your check</div></div>
       </div></div>
-      <p>It opens in a Dashboards window from the panel, which also gets a short "Work" section using the S rows. This output needs nothing else installed.</p>
+      <p>The page is written to the project (git-ignored) on every phase, and with the <code>artefact</code> output it's published too, so it shows in the viewer with its versions. It needs nothing else installed.</p>
     </div>
     <div>
-      <h3>2 · Deckosaurus A2UI card</h3>
+      <h3>2 · Deckosaurus A2UI card (later)</h3>
       <div class="deckcard">
         <div class="ttl">006 More vendors</div>
         <div class="ln">Steps: 3 of 7 shipped · ▰▰▰▱▱▱▱</div>
@@ -591,7 +591,7 @@
 <!-- ===================================================== SPEC -->
 <section class="part" id="spec">
   <h2>A template is data <small>proposed: write once, render three ways</small></h2>
-  <p class="lead">Rather than writing each template three times by hand, each template is a small declarative layout made of the shared parts. Three renderers turn it into SwiftUI, A2UI and HTML, so adding a template or a size adds no drawing code. The plan should confirm this against the hand-written alternative.</p>
+  <p class="lead">Rather than writing each template three times by hand, each template is a small declarative layout made of the shared parts. One renderer draws it as HTML at S, M and L, so adding a template or a size adds no drawing code. The plan should confirm this against the hand-written alternative.</p>
   <div class="grid2">
     <div><div class="kicker" style="margin-bottom:6px">templates/loop.json (sketch)</div>
 <pre class="code"><code>{
@@ -614,7 +614,7 @@
 }</code></pre></div>
     <div><div class="kicker" style="margin-bottom:6px">dashboards/loop-006.json (data, sketch)</div>
 <pre class="code"><code>{
-  "schema": "aiusage.dashboard/1",
+  "schema": "sdlc.dashboard/1",
   "template": "loop",
   "subject": {"kind": "loop", "repo": "ai-usage-macos",
               "id": "006-MORE-VENDORS", "umbrella": true},
@@ -638,29 +638,26 @@
 
 <!-- ===================================================== PHASES -->
 <section class="part" id="phases">
-  <h2>Proposed phases <small>for /sdlc:plan to refine; each phase is accepted on its own</small></h2>
+  <h2>Phases <small>as planned in 043.02-INITIAL-PLAN; each phase is accepted on its own</small></h2>
   <div class="card">
-    <div class="phase"><div class="p">Phase 0</div><div><h3>Review this page</h3><p>You choose which templates are in the first release and answer the questions below.</p></div></div>
-    <div class="phase"><div class="p">Phase 1</div><div><h3>Collector and data</h3><p>It reads <code>changes/</code>, <code>loops/</code>, <code>board/</code> (through <code>board.py --json</code>), git, <code>gh</code> and the publish log for each repo you register, and writes the <code>aiusage.dashboard/1</code> JSON.</p>
-      <ul><li>Tests run on scrubbed fixtures copied from real loops and boards, including Markdown that has drifted slightly.</li><li>It never writes to sdlc's files. A test checks this.</li></ul></div></div>
-    <div class="phase"><div class="p">Phase 2</div><div><h3>Usage history</h3><p>A local ring buffer of usage samples, about 30 days and kept small, with burn rate and forecast. This is what feeds Usage and Usage × work.</p></div></div>
-    <div class="phase"><div class="p">Phase 3</div><div><h3>Parts and native templates</h3><p>The shared parts in SwiftUI, the template layout format, and a Dashboards window. First templates: <b>Loop, Feature, Attention, Usage</b>, at S, M and L, in light and dark.</p></div></div>
-    <div class="phase"><div class="p">Phase 4</div><div><h3>Deckosaurus-compatible outputs</h3><p>The A2UI and HTML renderers, and a "Show in a Deckosaurus workspace…" option that writes the widget files and keeps their <code>file:</code> data current. It's off unless you choose it. With no Deckosaurus installed, nothing changes.</p></div></div>
-    <div class="phase"><div class="p">Phase 5</div><div><h3>Lifecycle</h3><p>Dashboards appear when a feature or loop starts and update through every phase. At ship, the final snapshot goes to <code>changes/NNN-*/dashboard/</code> and any widgets are removed. The optional <code>on_phase</code> hook for sdlc is written up for your decision.</p></div></div>
-    <div class="phase"><div class="p">Phase 6</div><div><h3>The rest, and docs</h3><p><b>Milestones, Portfolio, Usage × work</b>; a manual chapter, with the data format documented so other tools can read it; screenshots from sample data.</p></div></div>
+    <div class="phase"><div class="p">Phase 0</div><div><h3>Spec and renderer</h3><p>The <code>sdlc.dashboard/1</code> schema, templates as data, <code>dashboard.py check</code> and <code>render</code>, the one HTML renderer, and a gallery of all six templates at S, M and L in light and dark, from sample data.</p></div></div>
+    <div class="phase"><div class="p">Phase 1</div><div><h3>The Feature dashboard</h3><p>Read from the feature folder, its plans and acceptance items, git and (optionally) <code>gh</code>; refreshed at the end of feature, plan and ship; snapshotted into <code>changes/NNN-*/dashboard/</code> at ship.</p></div></div>
+    <div class="phase"><div class="p">Phase 2</div><div><h3>Loop and Milestones</h3><p><code>loops/</code> (STEPS, PROGRESS, ITERATION-LOG) and the board through a read-only <code>board.py data --json</code>; refreshed by loop-prep, loop-next and board. Never writes to <code>board/</code> or <code>loops/</code>.</p></div></div>
+    <div class="phase"><div class="p">Phase 3</div><div><h3>Outputs</h3><p>The <code>artefact</code> output (published on each refresh) and the opt-in <code>deckosaurus</code> output (widget + data file, removed at ship), chosen per project in <code>sdlc.yaml</code>; a doctor check.</p></div></div>
+    <div class="phase"><div class="p">Phase 4</div><div><h3>Attention, Portfolio, Ship</h3><p>Everything that needs you, worst first; every open feature and loop; and the Ship template: a release timeline from <code>CHANGELOG.md</code>, tags and GitHub releases.</p></div></div>
+    <div class="phase"><div class="p">Later</div><div><h3>Usage, banners, A2UI</h3><p>Usage and Usage × work, banners for needs-you items through the artefacts site's Web Push, an A2UI card, a Portfolio across repos.</p></div></div>
   </div>
 </section>
 
 <!-- ===================================================== QUESTIONS -->
 <section class="part" id="questions">
-  <h2>Your decisions</h2>
+  <h2>Your decisions <small>made 2026-12-23</small></h2>
   <div class="q">
-    <div>Which templates are in the first release? <small>Suggested: Loop, Feature, Attention and Usage first; Milestones, Portfolio and Usage × work in phase 6.</small></div>
-    <div>Which repos does it watch? <small>Suggested: the repos you add in Settings (folders with <code>changes/</code>), including workspaces. Not a scan of the whole disk.</small></div>
-    <div>Should a template be data (one layout, three renderers) or hand-written three times? <small>Suggested: data. It costs more up front and less for every template after.</small></div>
-    <div>May the sdlc pack gain an <code>on_phase</code> hook, and a <code>PROGRESS.json</code> beside the loop's Markdown? <small>Neither is needed; both make updates faster and the reading sturdier. Both change your sdlc pack.</small></div>
-    <div>For Deckosaurus, A2UI or HTML by default? <small>Suggested: HTML, because it has full fidelity and the same page is the archive. A2UI stays available as the lighter, native-looking card.</small></div>
-    <div>Should the Attention template post macOS notifications? <small>Suggested: yes for "needs your check" and "failed", off for the rest.</small></div>
+    <div>How do they keep up to date? <small>Each phase skill refreshes them at its end, rebuilding from the ledger, so a missed refresh corrects itself. No generic hook.</small></div>
+    <div>Where are they viewed? <small>A local page, a published artefact, a Deckosaurus widget, or wherever the project wants: set per project under <code>dashboards:</code> in <code>sdlc.yaml</code>.</small></div>
+    <div>Which templates first? <small>Loop, Feature, Attention, Milestones, Portfolio, and Ship (release and changelog tracking). Usage later.</small></div>
+    <div>On by default? <small>Yes, with the local output only (git-ignored).</small></div>
+    <div>Banners for items that need you? <small>In a later phase.</small></div>
   </div>
 </section>
 
