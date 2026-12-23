@@ -1,0 +1,294 @@
+{
+ "feature": {
+  "number": 896,
+  "title": "Usability & Ergonomics",
+  "part": "Part 1",
+  "issue": 881,
+  "branch": "feature/896-i881-USABILITY-AND-ERGONOMICS-PART-1",
+  "version": "26.12.3 · b100"
+ },
+ "updated": "2026-12-15 · final",
+ "milestones": [
+  {
+   "id": "M1",
+   "title": "IntelliJ dark-mode parity",
+   "state": "shipped",
+   "stages": [
+    {
+     "name": "Claim",
+     "icon": "flag",
+     "state": "done",
+     "note": "number, issue #881, v0.3.77"
+    },
+    {
+     "name": "Inputs",
+     "icon": "camera",
+     "state": "done",
+     "note": "IntelliJ 2026.2 config read + windows captured"
+    },
+    {
+     "name": "Extract",
+     "icon": "drop",
+     "state": "done",
+     "note": "IntelliJ reference JSON + Deckosaurus chrome map"
+    },
+    {
+     "name": "Baseline",
+     "icon": "ruler",
+     "state": "done",
+     "note": "ΔE 2.2 / 10.6 / 14.5; tints L* 27–35, tab text ≤ 3.6:1"
+    },
+    {
+     "name": "Mockups",
+     "icon": "window",
+     "state": "done",
+     "note": "v01–v03 + native probe; spec locked 15 Dec"
+    },
+    {
+     "name": "Apply",
+     "icon": "brush",
+     "state": "done",
+     "note": "set the measured values"
+    },
+    {
+     "name": "Verify",
+     "icon": "scope",
+     "state": "done",
+     "note": "measure again against every criterion"
+    },
+    {
+     "name": "Sign-off",
+     "icon": "eye",
+     "state": "done",
+     "note": "owner blind A/B"
+    }
+   ],
+   "tracks": [
+    {
+     "id": "chrome",
+     "title": "Chrome colours",
+     "icon": "window",
+     "hue": "blue",
+     "criteria": [
+      {
+       "label": "Surface colour, worst",
+       "metric": "max ΔE2000",
+       "target": "≤ 2.3",
+       "goal": 2.3,
+       "better": "lower",
+       "baseline": 10.56,
+       "measured": 0.0
+      },
+      {
+       "label": "Surface colour, mean",
+       "metric": "mean ΔE2000",
+       "target": "≤ 1.0",
+       "goal": 1.0,
+       "better": "lower",
+       "baseline": null,
+       "measured": 0.0
+      },
+      {
+       "label": "Text contrast parity",
+       "metric": "|ΔWCAG ratio|",
+       "target": "≤ 0.3",
+       "goal": 0.3,
+       "better": "lower",
+       "baseline": null,
+       "measured": null,
+       "note": "not measured at verify (896k)"
+      }
+     ]
+    },
+    {
+     "id": "tabs",
+     "title": "Tabs, menus, icons",
+     "icon": "window",
+     "hue": "slate",
+     "criteria": [
+      {
+       "label": "Tab strip colours",
+       "metric": "max ΔE2000",
+       "target": "≤ 2.3",
+       "goal": 2.3,
+       "better": "lower",
+       "baseline": 14.46,
+       "measured": 0.0
+      },
+      {
+       "label": "Tab metrics",
+       "metric": "height / indicator |Δ pt|",
+       "target": "≤ 1",
+       "goal": 1,
+       "better": "lower",
+       "baseline": null,
+       "measured": 0.0
+      },
+      {
+       "label": "Menus & popovers",
+       "metric": "bg/border max ΔE2000",
+       "target": "≤ 2.3",
+       "goal": 2.3,
+       "better": "lower",
+       "baseline": null,
+       "measured": null,
+       "note": "not measured at verify (896k)"
+      }
+     ]
+    },
+    {
+     "id": "tints",
+     "title": "Workspace tints",
+     "icon": "drop",
+     "hue": "purple",
+     "criteria": [
+      {
+       "label": "Tinted bar lightness",
+       "metric": "L* of every tint within 27–34 (IntelliJ band)",
+       "target": "27–34",
+       "kind": "bool",
+       "baseline": false,
+       "measured": true,
+       "note": "L* 27.86–33.02"
+      },
+      {
+       "label": "Tab text on tint",
+       "metric": "WCAG contrast",
+       "target": "≥ 4.5",
+       "goal": 4.5,
+       "better": "higher",
+       "max": 12,
+       "baseline": 3.59,
+       "measured": 6.39
+      },
+      {
+       "label": "Tints tell apart",
+       "metric": "min pairwise ΔE2000 (IntelliJ’s own: 4.7)",
+       "target": "≥ 4.7",
+       "goal": 4.7,
+       "better": "higher",
+       "max": 15,
+       "baseline": 5.02,
+       "measured": 8.049
+      }
+     ]
+    },
+    {
+     "id": "weight",
+     "title": "Terminal text weight",
+     "icon": "glyph",
+     "hue": "ochre",
+     "criteria": [
+      {
+       "label": "Font, size, line height",
+       "metric": "matches config",
+       "target": "exact",
+       "kind": "bool",
+       "baseline": null,
+       "measured": true,
+       "note": "36 px vs 36 at 2×; +7 % cell height"
+      },
+      {
+       "label": "Stem width @2×",
+       "metric": "|Δ px|",
+       "target": "≤ 0.25",
+       "goal": 0.25,
+       "better": "lower",
+       "baseline": null,
+       "measured": true,
+       "kind": "bool",
+       "note": "−1.6 % regular, −0.5 % bold (thicken 112)"
+      },
+      {
+       "label": "Ink coverage",
+       "metric": "|Δ %|",
+       "target": "≤ 5",
+       "goal": 5,
+       "better": "lower",
+       "baseline": null,
+       "measured": true,
+       "kind": "bool",
+       "note": "−2.3 % regular, 0.0 % bold"
+      }
+     ]
+    },
+    {
+     "id": "theme",
+     "title": "Terminal theme",
+     "icon": "prompt",
+     "hue": "red",
+     "criteria": [
+      {
+       "label": "Palette slots exact",
+       "metric": "ANSI 16 + fg/bg/cursor/sel",
+       "target": "20 / 20",
+       "goal": 20,
+       "better": "higher",
+       "max": 20,
+       "baseline": null,
+       "measured": 20
+      },
+      {
+       "label": "Rendered colour, worst",
+       "metric": "max ΔE2000",
+       "target": "≤ 1.0",
+       "goal": 1.0,
+       "better": "lower",
+       "baseline": 2.17,
+       "measured": 0.0,
+       "note": "background measured"
+      }
+     ]
+    },
+    {
+     "id": "owner",
+     "title": "Owner check",
+     "icon": "eye",
+     "hue": "teal",
+     "criteria": [
+      {
+       "label": "Blind A/B, can't tell apart",
+       "metric": "correct picks of 10",
+       "target": "can’t tell",
+       "goal": 6,
+       "better": "lower",
+       "max": 10,
+       "baseline": null,
+       "measured": true,
+       "kind": "bool",
+       "note": "20 crops; owner could not tell the apps apart"
+      }
+     ]
+    }
+   ],
+   "mockups": [
+    {
+     "v": "v01",
+     "name": "As-is",
+     "state": "done"
+    },
+    {
+     "v": "v02",
+     "name": "IntelliJ parity",
+     "state": "done"
+    },
+    {
+     "v": "v03",
+     "name": "Tints",
+     "state": "done"
+    }
+   ],
+   "loop": "shipped 2026-12-15 · deckosaurus v26.12.3 · #881 closed"
+  },
+  {
+   "id": "M2",
+   "title": "Tabs, panes & splits → Part 2 (898)",
+   "state": "planned"
+  },
+  {
+   "id": "M3",
+   "title": "Notifications → Part 2 (898)",
+   "state": "planned"
+  }
+ ]
+}

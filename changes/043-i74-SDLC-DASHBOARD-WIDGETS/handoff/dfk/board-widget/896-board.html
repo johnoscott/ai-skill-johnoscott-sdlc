@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="deck-widget" content="page=896; size=8x4; lifetime=deck">
+<title>896 · Usability &amp; Ergonomics</title>
+<style>
+  :root {
+    --bg: #14161b; --panel: #1b1e25; --ink: #ece5d6; --muted: #8f8b82; --line: #2b2f38; --hole: #14161b;
+    --blue: #5b9be0; --ochre: #e2aa35; --red: #e0644b; --teal: #3fb0a2; --purple: #a882e6; --slate: #8ea2b6; --accent: #e2aa35;
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f3ecdc; --panel: #fbf7ec; --ink: #1d1c1a; --muted: #6f6a5f; --line: #dfd4bd; --hole: #f3ecdc;
+      --blue: #2f68a8; --ochre: #c48a12; --red: #c2442d; --teal: #237f75; --purple: #7550b8; --slate: #4d6277; --accent: #c48a12;
+      color-scheme: light;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink);
+    font-family: "SF Pro Rounded", ui-rounded, -apple-system, "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased; }
+  svg.i { width: 1em; height: 1em; fill: currentColor; flex: none; display: block; }
+
+  #wrap { container-type: size; container-name: w; width: 100%; height: 100%; }
+  #b { height: 100%; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: .75em;
+       padding: .9em 1em; font-size: clamp(7px, min(1.75cqw, 3.4cqh), 22px); }
+
+  /* ── header ─────────────────────────────────── */
+  header { display: flex; align-items: center; gap: .8em; min-width: 0; }
+  .badge { flex: none; display: grid; place-items: center; height: 2.7em; padding: 0 .55em; border-radius: .5em;
+           background: var(--accent); color: var(--bg); font-weight: 800; font-size: 1.15em; letter-spacing: -.02em;
+           font-variant-numeric: tabular-nums; }
+  .ttl { min-width: 0; flex: 1; }
+  .ttl h1 { font-size: 1.45em; font-weight: 800; letter-spacing: -.02em; line-height: 1.05;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ttl h1 small { font-weight: 500; color: var(--muted); font-size: .7em; letter-spacing: 0; }
+  .ttl p { margin-top: .25em; color: var(--muted); font-size: .82em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ttl p b { color: var(--ink); font-weight: 650; }
+  .chips { display: flex; gap: .35em; flex: none; }
+  .chip { font-size: .72em; padding: .3em .6em; border-radius: 99em; border: 1px solid var(--line); color: var(--muted);
+          white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .ring { flex: none; width: 3.6em; height: 3.6em; position: relative; }
+  .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring .lbl { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; line-height: 1;
+               font-weight: 800; font-size: .78em; font-variant-numeric: tabular-nums; }
+  .ring .lbl span { display: block; font-size: .62em; font-weight: 600; color: var(--muted); margin-top: .15em; }
+
+  /* ── stage route ────────────────────────────── */
+  .route { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; align-items: start; }
+  .route::before { content: ""; position: absolute; left: calc(100% / var(--n) / 2); right: calc(100% / var(--n) / 2);
+                   top: 1.15em; height: .32em; transform: translateY(-50%); background: var(--line); border-radius: 1em; }
+  .route .fill { position: absolute; left: calc(100% / var(--n) / 2); top: 1.15em; height: .32em; transform: translateY(-50%);
+                 background: var(--accent); border-radius: 1em; width: calc((100% - 100% / var(--n)) * var(--p)); }
+  .st { position: relative; display: flex; flex-direction: column; align-items: center; gap: .35em; min-width: 0; }
+  .st .dot { width: 2.3em; height: 2.3em; border-radius: 50%; display: grid; place-items: center; font-size: 1em;
+             background: var(--panel); border: .16em solid var(--line); color: var(--muted); }
+  .st .dot svg { width: 1.15em; height: 1.15em; }
+  .st.done .dot { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  .st.active .dot, .st.waiting .dot { border-color: var(--accent); color: var(--accent); }
+  .st.waiting .dot { animation: pulse 2.4s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+                     60% { box-shadow: 0 0 0 .55em color-mix(in srgb, var(--accent) 0%, transparent); } }
+  @media (prefers-reduced-motion: reduce) { .st.waiting .dot { animation: none; } }
+  .st .nm { font-size: .78em; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .st.todo .nm { color: var(--muted); font-weight: 500; }
+  .st .why { font-size: .64em; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160%;
+             text-align: center; }
+
+  /* ── tracks ─────────────────────────────────── */
+  .tracks { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: .65em; min-height: 0; }
+  .tk { --h: var(--blue); background: var(--panel); border-radius: .7em; padding: .7em .75em; min-height: 0; overflow: hidden;
+        display: flex; flex-direction: column; gap: .55em; border-top: .3em solid var(--h); }
+  .tk[data-hue=ochre] { --h: var(--ochre); } .tk[data-hue=red] { --h: var(--red); } .tk[data-hue=teal] { --h: var(--teal); } .tk[data-hue=purple] { --h: var(--purple); } .tk[data-hue=slate] { --h: var(--slate); }
+  .tk .hd { display: flex; align-items: center; gap: .5em; min-width: 0; }
+  .tk .hd .ic { width: 2.1em; height: 2.1em; border-radius: .45em; background: var(--h); color: var(--panel);
+                display: grid; place-items: center; flex: none; }
+  .tk .hd .ic svg { width: 1.3em; height: 1.3em; }
+  .tk .hd h2 { font-size: .92em; font-weight: 750; line-height: 1.1; min-width: 0; flex: 1; }
+  .tk .hd .cnt { font-size: .78em; font-weight: 800; color: var(--h); font-variant-numeric: tabular-nums; }
+  .pips { display: flex; gap: .25em; }
+  .pip { width: .9em; height: .9em; color: var(--h); }
+  .crs { display: flex; flex-direction: column; gap: .5em; min-height: 0; }
+  .cr { display: grid; grid-template-columns: 1.15em minmax(0, 1fr) auto; column-gap: .45em; row-gap: .2em; align-items: center; }
+  .cr .pip { width: 1.15em; height: 1.15em; }
+  .cr .lb { font-size: .76em; font-weight: 600; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cr .lb i { display: block; font-style: normal; font-weight: 450; color: var(--muted); font-size: .86em; }
+  .cr .tg { font-size: .8em; font-weight: 800; color: var(--h); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cr .gauge { grid-column: 2 / 4; height: .9em; position: relative; }
+  .gauge .rail { position: absolute; left: 0; right: 0; top: 50%; height: .22em; transform: translateY(-50%); border-radius: 1em;
+                 background: var(--line); }
+  .gauge .ok { position: absolute; top: 50%; height: .22em; transform: translateY(-50%); border-radius: 1em;
+               background: color-mix(in srgb, var(--h) 45%, transparent); }
+  .gauge .goal { position: absolute; top: 0; bottom: 0; width: .14em; background: var(--h); border-radius: 1em; }
+  .gauge .base, .gauge .meas { position: absolute; top: 50%; width: .7em; height: .7em; border-radius: 50%; transform: translate(-50%, -50%); }
+  .gauge .base { border: .14em solid var(--muted); background: var(--panel); }
+  .gauge .meas { background: var(--h); }
+  .gauge .await { position: absolute; right: .5em; top: 50%; transform: translateY(-50%); font-size: .58em; color: var(--muted);
+                  background: var(--panel); padding-left: .4em; letter-spacing: .02em; }
+
+  /* ── footer ─────────────────────────────────── */
+  footer { display: flex; align-items: center; gap: .9em; min-width: 0; }
+  .ms { display: flex; gap: .35em; flex: none; }
+  .m { display: flex; align-items: center; gap: .35em; font-size: .74em; padding: .3em .65em .3em .35em; border-radius: 99em;
+       border: 1px dashed var(--line); color: var(--muted); white-space: nowrap; }
+  .m b { display: grid; place-items: center; width: 1.7em; height: 1.7em; border-radius: 50%; border: 1px dashed var(--muted);
+         font-size: .8em; }
+  .m.active { border: 1px solid var(--accent); color: var(--ink); }
+  .m.active b { background: var(--accent); color: var(--bg); border: 0; }
+  .m.done b { background: var(--muted); color: var(--bg); border: 0; }
+  .units { flex: 1; overflow: hidden; display: flex; align-items: center; gap: .3em; min-width: 0; justify-content: flex-end; }
+  .units .pip { width: 1.25em; height: 1.25em; }
+  .units .k { font-size: .72em; color: var(--muted); margin-right: .35em; white-space: nowrap; }
+  .mks { display: flex; gap: .3em; flex: none; }
+  .mk { font-size: .68em; padding: .25em .55em; border-radius: .35em; border: 1px dashed var(--line); color: var(--muted); white-space: nowrap; }
+  .mk b { font-weight: 800; margin-right: .3em; }
+  .mk.done { border: 1px solid var(--accent); color: var(--ink); } .mk.done b { color: var(--accent); }
+  .mk.active { border: 1px solid var(--accent); color: var(--accent); }
+  .upd { font-size: .64em; color: var(--muted); white-space: nowrap; }
+
+  /* ── glance (tiny cards) ────────────────────── */
+  .glance { display: none; height: 100%; align-items: center; gap: .7em; padding: .6em .8em;
+            font-size: clamp(8px, min(5cqw, 22cqh), 30px); }
+  .glance .ring { width: 3.4em; height: 3.4em; }
+  .glance .gt { min-width: 0; }
+  .glance .gt h1 { font-size: 1.1em; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .glance .gt p { font-size: .78em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .glance .gt p b { color: var(--accent); }
+  .empty { display: grid; place-items: center; height: 100%; color: var(--muted); font-size: 13px; }
+
+  /* ── responsive: the card can be any size ───── */
+  @container w (max-width: 900px) { .chips .chip.br { display: none; } }
+  @container w (max-width: 680px) {
+    .chips { display: none; }
+    .st .why { display: none; }
+    .st:not(.waiting):not(.active) .nm { font-size: .68em; }
+  }
+  @container w (max-width: 540px) and (max-aspect-ratio: 2.2) { .tracks { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @container w (max-width: 1050px) { .units { display: none; } .m.planned span { display: none; } .m.planned { padding: .3em; } .ms, .mks { flex: 1 1 auto; } }
+  @container w (max-width: 680px) and (min-height: 520px) { #b { font-size: clamp(7px, min(2.6cqw, 2.6cqh), 22px); } }
+  @container w (max-width: 440px) {
+    .st:not(.waiting):not(.active) .nm { display: none; }
+    .units .k, .upd { display: none; }
+    .m span { display: none; } .m { padding: .3em; } .mks { display: none; }
+    .ttl h1 { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    .ttl h1 small, .ttl p { display: none; }
+    .cr .lb { white-space: normal; } .cr .lb i { display: none; }
+  }
+  @container w (max-width: 440px) and (min-height: 560px) { .tracks { grid-template-columns: minmax(0, 1fr); } }
+  /* short: first drop the gauges, then the per-criterion rows (pictogram pips remain) */
+  @container w (max-height: 400px) { .cr .gauge, .cr .lb i { display: none; } }
+  @container w (max-height: 170px) {
+    .crs { display: none; } .pips { display: flex !important; }
+    .tracks { grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); align-items: start; }
+    .ttl p { display: none; }
+  }
+  @container w (max-height: 170px) and (max-width: 560px) { .tracks { grid-template-columns: repeat(2, minmax(0, 1fr)); } footer { display: none; } }
+  @container w (min-height: 171px) { .tk .pips { display: none; } }
+  /* tiny: a one-line glance */
+  @container w (max-height: 120px) { #b { display: none; } .glance { display: flex; } }
+  @container w (max-width: 200px) and (max-height: 260px) { #b { display: none; } .glance { display: flex; } }
+  @container w (max-aspect-ratio: 1.4) { .glance { flex-direction: column; justify-content: center; text-align: center; font-size: clamp(8px, min(9cqw, 12cqh), 30px); } }
+  @container w (min-width: 1100px) and (min-height: 600px) { .cr .gauge { height: 1.1em; } .crs { gap: .75em; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="flag" viewBox="0 0 24 24"><path d="M5 2.5h2.2v19H5z M7.2 3.5H19l-2.6 4.3L19 12H7.2z"/></symbol>
+    <symbol id="camera" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M4 7h3l2-2.6h6L17 7h3a1.2 1.2 0 0 1 1.2 1.2v10.6A1.2 1.2 0 0 1 20 20H4a1.2 1.2 0 0 1-1.2-1.2V8.2A1.2 1.2 0 0 1 4 7z M12 9.4a4 4 0 1 0 0 8a4 4 0 1 0 0-8z"/><circle cx="12" cy="13.4" r="2"/></symbol>
+    <symbol id="drop" viewBox="0 0 24 24"><path d="M12 2.2C8 7.8 5.3 11.2 5.3 14.6a6.7 6.7 0 0 0 13.4 0C18.7 11.2 16 7.8 12 2.2z"/></symbol>
+    <symbol id="ruler" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M1.5 7.5h21v9h-21z M5 7.5h1.5v4.5H5z M9 7.5h1.5v3H9z M13 7.5h1.5v4.5H13z M17 7.5h1.5v3H17z"/></symbol>
+    <symbol id="brush" viewBox="0 0 24 24"><path d="M14.2 2.6 21.4 9.8l-6.7 6.7-7.2-7.2z M6.6 10.9l6.5 6.5c-1 3-3.6 4.6-7.2 4.6H2.6c1.2-1 1.6-2.3 1.6-3.6 0-2.8 1-5.8 2.4-7.5z"/></symbol>
+    <symbol id="scope" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 5.6a6.4 6.4 0 1 1 0 12.8a6.4 6.4 0 1 1 0-12.8z"/><path d="M10.9 .8h2.2v6.4h-2.2z M10.9 16.8h2.2v6.4h-2.2z M.8 10.9h6.4v2.2H.8z M16.8 10.9h6.4v2.2h-6.4z"/><circle cx="12" cy="12" r="1.7"/></symbol>
+    <symbol id="eye" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M12 4.8C6.4 4.8 2.4 9.4.8 12c1.6 2.6 5.6 7.2 11.2 7.2s9.6-4.6 11.2-7.2C21.6 9.4 17.6 4.8 12 4.8z M12 7.8a4.2 4.2 0 1 0 0 8.4a4.2 4.2 0 1 0 0-8.4z"/><circle cx="12" cy="12" r="2"/></symbol>
+    <symbol id="window" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M1.5 3.5h21v17h-21z M3.6 8.6h5.2v9.8H3.6z M10.8 8.6h9.6v9.8h-9.6z"/></symbol>
+    <symbol id="glyph" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M9.3 2.8h5.4L21.6 21h-5l-1.3-3.7H8.7L7.4 21h-5z M12 7.4l-2.1 6.3h4.2z"/></symbol>
+    <symbol id="prompt" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M1.5 3.5h21v17h-21z M3.6 5.6h16.8v12.8H3.6z"/><path d="M5.6 9.1 7 7.7l4.3 4.3L7 16.3l-1.4-1.4 2.9-2.9z M12.4 14.6h5.6v1.9h-5.6z"/></symbol>
+    <symbol id="hourglass" viewBox="0 0 24 24"><path d="M5.5 2h13v2.2h-1.2v3.2L13.6 12l3.7 4.6v3.2h1.2V22h-13v-2.2h1.2v-3.2L10.4 12 6.7 7.4V4.2H5.5z"/></symbol>
+    <!-- criterion unit pictograms: pending (outline), fail (half), pass (solid + tick) -->
+    <symbol id="u-pend" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 2h20v20H2z M4.4 4.4h15.2v15.2H4.4z"/></symbol>
+    <symbol id="u-fail" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 2h20v20H2z M4.4 4.4h15.2v15.2H4.4z"/><path d="M4.4 12h15.2v7.6H4.4z"/></symbol>
+    <symbol id="u-pass" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 2h20v20H2z M10.2 16.6 5.9 12.3l1.7-1.7 2.6 2.6 6.2-6.2 1.7 1.7z"/></symbol>
+  </defs>
+</svg>
+<div id="wrap"><div class="empty">waiting for board data…</div></div>
+<script>
+(() => {
+  const wrap = document.getElementById('wrap');
+  const icon = (id, cls = 'i') => `<svg class="${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function verdict(c) {
+    if (c.measured === null || c.measured === undefined) return 'pend';
+    if (c.kind === 'bool') return c.measured ? 'pass' : 'fail';
+    return (c.better === 'higher' ? c.measured >= c.goal : c.measured <= c.goal) ? 'pass' : 'fail';
+  }
+
+  function gauge(c) {
+    if (c.kind === 'bool') {
+      return `<div class="gauge"><div class="rail"></div>${c.measured == null ? '<span class="await">awaiting baseline</span>' : ''}</div>`;
+    }
+    const vals = [c.goal, c.baseline, c.measured].filter(v => typeof v === 'number');
+    const hi = c.max ?? Math.max(c.goal * 2.5, ...vals) * 1.05;
+    const pct = v => `${Math.max(0, Math.min(100, (v / hi) * 100))}%`;
+    const okZone = c.better === 'higher'
+      ? `left:${pct(c.goal)};right:0`
+      : `left:0;width:${pct(c.goal)}`;
+    let h = `<div class="gauge"><div class="rail"></div><div class="ok" style="${okZone}"></div><div class="goal" style="left:${pct(c.goal)}"></div>`;
+    if (typeof c.baseline === 'number') h += `<div class="base" style="left:${pct(c.baseline)}" title="baseline ${c.baseline}"></div>`;
+    if (typeof c.measured === 'number') h += `<div class="meas" style="left:${pct(c.measured)}" title="measured ${c.measured}"></div>`;
+    if (c.baseline == null && c.measured == null) h += `<span class="await">awaiting baseline</span>`;
+    return h + `</div>`;
+  }
+
+  function ring(stDone, stTotal, met, total) {
+    const C = (r) => 2 * Math.PI * r;
+    const arc = (r, f, col, w) => `<circle cx="20" cy="20" r="${r}" fill="none" stroke="var(--line)" stroke-width="${w}"/>` +
+      `<circle cx="20" cy="20" r="${r}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" ` +
+      `stroke-dasharray="${(C(r) * f).toFixed(2)} ${C(r).toFixed(2)}" ${f === 0 ? 'stroke-opacity="0"' : ''}/>`;
+    return `<div class="ring"><svg viewBox="0 0 40 40">${arc(17, stDone / stTotal, 'var(--accent)', 4)}${arc(11, total ? met / total : 0, 'var(--teal)', 3.4)}</svg>` +
+      `<div class="lbl"><div>${met}/${total}<span>met</span></div></div></div>`;
+  }
+
+  function render(data) {
+    const B = data && data.board;
+    if (!B || !B.milestones) return;
+    const deckColor = data.deck && data.deck.color;
+    if (deckColor) document.documentElement.style.setProperty('--accent', deckColor);
+
+    const F = B.feature || {};
+    const M = B.milestones.find(m => m.state === 'active') || B.milestones[0];
+    const stages = M.stages || [];
+    const tracks = M.tracks || [];
+    const crit = tracks.flatMap(t => (t.criteria || []).map(c => ({ ...c, hue: t.hue, v: verdict(c) })));
+    const met = crit.filter(c => c.v === 'pass').length;
+    const stDone = stages.filter(s => s.state === 'done').length;
+    const curIdx = Math.max(0, stages.findIndex(s => s.state !== 'done'));
+    const cur = stages[curIdx] || {};
+    const fillP = stages.length > 1 ? Math.min(curIdx, stages.length - 1) / (stages.length - 1) : 0;
+
+    const header = `<header>
+        <div class="badge">${esc(F.number)}</div>
+        <div class="ttl"><h1>${esc(F.title)} <small>${esc(F.part)}</small></h1>
+          <p><b>${esc(M.id)}</b> · ${esc(M.title)} · now: <b>${esc(cur.name)}</b>${cur.note ? ' — ' + esc(cur.note) : ''}</p></div>
+        <div class="chips">
+          ${F.issue ? `<span class="chip">#${esc(F.issue)}</span>` : ''}
+          ${F.version ? `<span class="chip">v${esc(F.version)}</span>` : ''}
+          ${F.branch ? `<span class="chip br">${esc(F.branch.replace(/^feature\//, '').slice(0, 22))}…</span>` : ''}
+        </div>
+        ${ring(stDone, stages.length || 1, met, crit.length)}
+      </header>`;
+
+    const route = `<section class="route" style="--n:${stages.length};--p:${fillP}"><div class="fill"></div>
+      ${stages.map(s => `<div class="st ${esc(s.state)}" title="${esc(s.note)}">
+          <div class="dot">${icon(s.state === 'done' ? 'u-pass' : s.state === 'waiting' ? 'hourglass' : s.icon)}</div>
+          <div class="nm">${esc(s.name)}</div>
+          ${s.state === 'waiting' ? `<div class="why">waiting on owner</div>` : ''}
+        </div>`).join('')}
+      </section>`;
+
+    const nT = tracks.length, cols = nT <= 4 ? nT : Math.ceil(nT / 2);
+    const tks = `<section class="tracks" style="--cols:${cols};--n:${nT}">${tracks.map(t => {
+        const cs = (t.criteria || []).map(c => ({ ...c, v: verdict(c) }));
+        const ok = cs.filter(c => c.v === 'pass').length;
+        return `<div class="tk" data-hue="${esc(t.hue)}">
+          <div class="hd"><div class="ic">${icon(t.icon)}</div><h2>${esc(t.title)}</h2><span class="cnt">${ok}/${cs.length}</span></div>
+          <div class="pips">${cs.map(c => icon('u-' + c.v, 'i pip')).join('')}</div>
+          <div class="crs">${cs.map(c => `<div class="cr" title="${esc(c.metric)} — target ${esc(c.target)}">
+              ${icon('u-' + c.v, 'i pip')}
+              <div class="lb">${esc(c.label)}<i>${esc(c.metric)}</i></div>
+              <div class="tg">${esc(c.target)}</div>
+              ${gauge(c)}
+            </div>`).join('')}</div>
+        </div>`;
+      }).join('')}</section>`;
+
+    const footer = `<footer>
+        <div class="ms">${B.milestones.map(m => `<div class="m ${esc(m.state)}" title="${esc(m.title)}"><b>${esc(m.id.replace('M', ''))}</b><span>${esc(m.state === 'planned' ? 'planned' : m.title)}</span></div>`).join('')}</div>
+        ${(M.mockups || []).length ? `<div class="mks">${M.mockups.map(k => `<span class="mk ${esc(k.state)}" title="mockup ${esc(k.v)}"><b>${esc(k.v)}</b>${esc(k.name)}</span>`).join('')}</div>` : ''}
+        <div class="units"><span class="k">criteria</span>${crit.map(c => `<span style="color:var(--${esc(c.hue)})">${icon('u-' + c.v, 'i pip')}</span>`).join('')}</div>
+        <span class="upd">${esc(B.updated)}</span>
+      </footer>`;
+
+    const glance = `<div class="glance">${ring(stDone, stages.length || 1, met, crit.length)}
+        <div class="gt"><h1>${esc(F.number)} · ${esc(M.id)}</h1><p>now <b>${esc(cur.name)}</b> · stage ${curIdx + 1}/${stages.length}</p></div></div>`;
+
+    wrap.innerHTML = `<div id="b">${header}${route}${tks}${footer}</div>${glance}`;
+  }
+
+  const initial = window.deckosaurus && window.deckosaurus.data;
+  if (initial) render(initial);
+  window.addEventListener('deckosaurus:data', e => render(e.detail));
+})();
+</script>
+</body>
+</html>

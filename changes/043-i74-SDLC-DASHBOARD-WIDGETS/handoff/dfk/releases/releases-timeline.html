@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="deck-widget" content="page=Releases; size=12x6; lifetime=deck">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Releases</title>
+<style>
+  :root {
+    --bg: #f6f7fb; --card: #ffffff; --ink: #151824; --muted: #6b7185; --faint: #9aa0b3;
+    --line: rgba(20, 24, 36, 0.10); --grid: rgba(20, 24, 36, 0.05); --month: rgba(20, 24, 36, 0.035);
+    --canary: #f5a524; --beta: #3b82f6; --stable: #22c58b; --github: #9aa0b3; --today: #f0566b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #10131b; --card: #171b26; --ink: #eef0f7; --muted: #8d93a8; --faint: #5d6377;
+      --line: rgba(255, 255, 255, 0.10); --grid: rgba(255, 255, 255, 0.045); --month: rgba(255, 255, 255, 0.03);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body { font: 11px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; color: var(--ink);
+         background: var(--bg); display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 10px; padding: 6px 10px 4px; flex: none; }
+  header h1 { font-size: 13px; font-weight: 650; margin: 0; letter-spacing: -0.01em; }
+  .legend { display: flex; gap: 9px; color: var(--muted); }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: -0.5px; }
+  .spacer { flex: 1; }
+  .zoom { display: flex; background: var(--line); border-radius: 6px; padding: 2px; gap: 2px; }
+  .zoom button { font: inherit; font-size: 10.5px; border: 0; background: transparent; color: var(--muted); padding: 2px 8px;
+                 border-radius: 4px; cursor: pointer; }
+  .zoom button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+  .updated { color: var(--faint); font-size: 10px; }
+  #scroll { flex: 1; overflow-x: auto; overflow-y: hidden; position: relative; scrollbar-width: thin; }
+  #track { position: relative; height: 100%; }
+  .month-band { position: absolute; top: 0; bottom: 0; background: var(--month); }
+  .tick { position: absolute; top: 0; bottom: 18px; width: 1px; background: var(--grid); }
+  .tick.week { background: var(--line); }
+  .axis { position: absolute; left: 0; right: 0; bottom: 0; height: 18px; border-top: 1px solid var(--line); }
+  .axis span { position: absolute; bottom: 3px; color: var(--faint); font-size: 9.5px; transform: translateX(-50%); white-space: nowrap; }
+  .axis span.m { color: var(--muted); font-weight: 600; transform: none; padding-left: 3px; }
+  .today { position: absolute; top: 0; bottom: 18px; width: 0; border-left: 1.5px dashed var(--today); opacity: .75; }
+  .today b { position: absolute; top: 2px; left: 3px; color: var(--today); font-size: 9px; font-weight: 600; }
+  .lane-name { position: sticky; left: 0; z-index: 3; display: inline-block; padding: 1px 7px 1px 10px; font-weight: 650;
+               font-size: 11px; border-radius: 0 10px 10px 0; color: #fff; }
+  .lane-head { position: absolute; left: 0; z-index: 3; height: 0; width: 100%; pointer-events: none; }
+  .baseline { position: absolute; left: 0; right: 0; height: 1px; background: var(--line); }
+  .stem { position: absolute; width: 1px; background: var(--line); }
+  a.rel { position: absolute; text-decoration: none; color: var(--ink); white-space: nowrap; font-size: 10px; font-weight: 550;
+          transform: translateX(-50%); padding: 0 3px; border-radius: 4px; background: var(--card); box-shadow: 0 0 0 1px var(--line);
+          line-height: 14px; cursor: pointer; }
+  a.rel small { color: var(--muted); font-weight: 450; margin-left: 3px; }
+  a.dot { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%;
+          box-shadow: 0 0 0 2px var(--bg); cursor: pointer; z-index: 2; }
+  a.dot:hover, a.rel:hover { filter: brightness(1.15); z-index: 4; }
+  #tip { position: fixed; z-index: 10; pointer-events: none; background: var(--card); color: var(--ink); border-radius: 8px;
+         padding: 7px 9px; box-shadow: 0 6px 20px rgba(0,0,0,.22), 0 0 0 1px var(--line); max-width: 300px; display: none; }
+  #tip h2 { margin: 0 0 3px; font-size: 12px; }
+  #tip .meta { color: var(--muted); margin-bottom: 4px; }
+  #tip .f { margin: 1px 0; }
+  #tip .f b { color: var(--muted); font-weight: 600; margin-right: 4px; }
+  .empty { padding: 20px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Releases</h1>
+  <div class="legend">
+    <span style="color:var(--ink);font-weight:600">Deckosaurus</span>
+    <span><i style="background:var(--canary)"></i>canary</span>
+    <span><i style="background:var(--beta)"></i>beta</span>
+    <span><i style="background:var(--stable)"></i>stable</span>
+    <span><i style="background:var(--github)"></i>GitHub only</span>
+    <span style="color:var(--ink);font-weight:600;margin-left:6px">Dozable</span>
+    <span><i style="background:#14b8a6"></i>release</span>
+  </div>
+  <div class="spacer"></div>
+  <span class="updated" id="updated"></span>
+  <div class="zoom" id="zoom">
+    <button data-z="week">Week</button><button data-z="month" class="on">Month</button>
+    <button data-z="quarter">Quarter</button><button data-z="all">All</button>
+  </div>
+</header>
+<div id="scroll"><div id="track"></div></div>
+<div id="tip"></div>
+<script>
+(function () {
+  "use strict";
+  var DAY = 86400000, data = null, zoom = "month";
+  var scroll = document.getElementById("scroll"), track = document.getElementById("track"), tip = document.getElementById("tip");
+  var MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+
+  function periodStart(now) {
+    var d = new Date(now);
+    if (zoom === "week") { d.setHours(0,0,0,0); var wd = (d.getDay() + 6) % 7; return d.getTime() - wd * DAY; }   // Monday
+    if (zoom === "month") return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+    if (zoom === "quarter") return new Date(d.getFullYear(), Math.floor(d.getMonth() / 3) * 3, 1).getTime();
+    return null; // all
+  }
+  function el(tag, cls, parent) { var e = document.createElement(tag); if (cls) e.className = cls; parent.appendChild(e); return e; }
+  function colour(r) { return "var(--" + ({canary:1, beta:1, stable:1}[r.channel] ? r.channel : "github") + ")"; }
+  function mb(b) { return (b / 1048576).toFixed(1) + " MB"; }
+  function when(t) {
+    var d = new Date(t);
+    return d.getDate() + " " + MON[d.getMonth()] + " " + d.getFullYear() + ", " +
+           String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  }
+
+  function render(keepRight) {
+    track.innerHTML = "";
+    var products = (data && data.products || []).filter(function (p) { return p.releases && p.releases.length; });
+    if (!products.length) { el("div", "empty", track).textContent = "No release data yet — run Scripts/release-timeline."; return; }
+    var now = Date.now(), all = [];
+    products.forEach(function (p) { p.releases.forEach(function (r) { r._t = Date.parse(r.t); all.push(r._t); }); });
+    var earliest = Math.min.apply(null, all), latest = Math.max(now, Math.max.apply(null, all));
+    var start = periodStart(now); if (start === null || start < earliest) start = zoom === "all" ? earliest : start;
+    var viewW = scroll.clientWidth, H = scroll.clientHeight, padL = 86, padR = 46;
+    var span = Math.max(latest - start, DAY) * 1.03, pxPerMs = (viewW - padL - padR) / span;
+    var t0 = Math.min(earliest, start) - DAY * 0.5;
+    var width = Math.max(viewW, padL + (latest - t0) * pxPerMs + padR);
+    track.style.width = width + "px";
+    function X(t) { return padL + (t - t0) * pxPerMs; }
+
+    // Calendar: month bands + labels, day / week ticks (day ticks only when a day is wide enough).
+    var pxDay = DAY * pxPerMs, axis = el("div", "axis", track);
+    var m = new Date(t0); m = new Date(m.getFullYear(), m.getMonth(), 1);
+    for (var i = 0; m.getTime() < latest + DAY; i++, m = new Date(m.getFullYear(), m.getMonth() + 1, 1)) {
+      var next = new Date(m.getFullYear(), m.getMonth() + 1, 1).getTime();
+      if (i % 2 === 0) { var b = el("div", "month-band", track); b.style.left = X(m.getTime()) + "px"; b.style.width = (X(next) - X(m.getTime())) + "px"; }
+      var ml = el("span", "m", axis); ml.style.left = Math.max(X(m.getTime()), 0) + "px";
+      ml.textContent = MON[m.getMonth()] + (m.getMonth() === 0 || i === 0 ? " " + m.getFullYear() : "");
+    }
+    var d0 = new Date(t0); d0.setHours(0,0,0,0);
+    var labelEvery = pxDay >= 26 ? 1 : pxDay >= 9 ? 7 : 0;
+    for (var d = new Date(d0); d.getTime() < latest + DAY; d.setDate(d.getDate() + 1)) {
+      var isMon = d.getDay() === 1;
+      if (pxDay >= 6 || isMon) { var tk = el("div", "tick" + (isMon ? " week" : ""), track); tk.style.left = X(d.getTime()) + "px"; }
+      if (d.getDate() !== 1 && labelEvery && (labelEvery === 1 || isMon)) {
+        var dl = el("span", "", axis); dl.style.left = X(d.getTime() + DAY / 2) + "px"; dl.textContent = d.getDate();
+      }
+    }
+    var td = el("div", "today", track); td.style.left = X(now) + "px"; el("b", "", td).textContent = "now";
+
+    // Lanes: one per product, splitting the height above the axis. Labels stack in rows above the dots, greedily.
+    var top = 4, laneH = (H - 18 - top) / products.length, rowH = 17;
+    products.forEach(function (p, li) {
+      var y0 = top + li * laneH, base = y0 + laneH - 12;
+      var head = el("div", "lane-head", track); head.style.top = (y0 + 2) + "px";
+      var nm = el("span", "lane-name", head); nm.textContent = p.name; nm.style.background = p.color;
+      var bl = el("div", "baseline", track); bl.style.top = base + "px";
+      var rows = Math.max(1, Math.floor((laneH - 34) / rowH)), ends = [];
+      for (var k = 0; k < rows; k++) ends.push(1e9);   // each row's left-most label edge so far
+      p.releases.slice().sort(function (a, b) { return b._t - a._t; }).forEach(function (r) {   // newest first wins a label
+        var x = X(r._t), dot = el("a", "dot", track);
+        dot.style.left = x + "px"; dot.style.top = base + "px"; dot.style.background = p.name === "Deckosaurus" ? colour(r) : p.color;
+        dot.href = r.url; dot.target = "_blank"; hover(dot, r, p);
+        var text = r.v, f = (r.features || []).map(function (q) { return q.feature; }).join("+");
+        var w = (text.length + (f ? f.length + 1 : 0)) * 5.9 + 10;
+        for (var row = 0; row < rows; row++) {
+          if (x + w / 2 > ends[row] - 3) continue;   // newest first, so a label must end left of the row's last one
+          ends[row] = x - w / 2;
+          var y = base - 16 - row * rowH, lab = el("a", "rel", track);
+          lab.style.left = x + "px"; lab.style.top = (y - 7) + "px"; lab.href = r.url; lab.target = "_blank";
+          lab.textContent = text; if (f) el("small", "", lab).textContent = f;
+          lab.style.boxShadow = "0 0 0 1px " + (p.name === "Deckosaurus" ? colour(r) : p.color);
+          var st = el("div", "stem", track); st.style.left = x + "px"; st.style.top = (y + 7) + "px"; st.style.height = (base - y - 11) + "px";
+          hover(lab, r, p);
+          break;
+        }
+      });
+    });
+    var maxScroll = scroll.scrollWidth - scroll.clientWidth;
+    scroll.scrollLeft = keepRight === undefined ? maxScroll : Math.max(0, maxScroll - keepRight);
+  }
+
+  function hover(node, r, p) {
+    node.addEventListener("mouseenter", function () {
+      var h = "<h2>" + p.name + " " + r.v + (r.build ? " <span style='font-weight:400;color:var(--muted)'>(" + r.build + ")</span>" : "") + "</h2>";
+      h += "<div class='meta'>" + when(r._t) + (r.channel ? " · " + (r.channel === "github" ? "GitHub release" : r.channel) : "") +
+           (r.dmg ? " · " + mb(r.dmg) + " download" : "") + "</div>";
+      (r.features || []).forEach(function (q) { h += "<div class='f'><b>" + q.feature + "</b>" + q.title.replace(/</g, "&lt;") + "</div>"; });
+      if (!(r.features || []).length) h += "<div class='f' style='color:var(--muted)'>No CHANGELOG entry</div>";
+      tip.innerHTML = h; tip.style.display = "block";
+    });
+    node.addEventListener("mousemove", function (e) {
+      var w = tip.offsetWidth, hh = tip.offsetHeight;
+      tip.style.left = Math.min(e.clientX + 12, window.innerWidth - w - 6) + "px";
+      tip.style.top = (e.clientY + 14 + hh > window.innerHeight ? e.clientY - hh - 10 : e.clientY + 14) + "px";
+    });
+    node.addEventListener("mouseleave", function () { tip.style.display = "none"; });
+  }
+
+  document.getElementById("zoom").addEventListener("click", function (e) {
+    var z = e.target.getAttribute("data-z"); if (!z) return;
+    zoom = z; [].forEach.call(this.children, function (b) { b.classList.toggle("on", b === e.target); }); render();
+  });
+  // Vertical wheel scrolls the timeline sideways (a mouse has no horizontal wheel).
+  scroll.addEventListener("wheel", function (e) {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { scroll.scrollLeft += e.deltaY; e.preventDefault(); }
+  }, { passive: false });
+  var pending = 0;
+  window.addEventListener("resize", function () {
+    cancelAnimationFrame(pending);
+    var keep = scroll.scrollWidth - scroll.clientWidth - scroll.scrollLeft;
+    pending = requestAnimationFrame(function () { render(keep); });
+  });
+  function apply(all) {
+    if (!all || !all.r) return;
+    var keep = data ? scroll.scrollWidth - scroll.clientWidth - scroll.scrollLeft : undefined;
+    data = all.r;
+    if (data.generated) { var g = new Date(data.generated); document.getElementById("updated").textContent = "updated " + when(g.getTime()); }
+    render(keep);
+  }
+  var dk = window.deckosaurus;
+  apply(dk && dk.data);
+  window.addEventListener("deckosaurus:data", function (e) { apply(e.detail); });
+  render();
+})();
+</script>
+</body>
+</html>

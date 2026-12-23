@@ -1,0 +1,9 @@
+{
+  "title": "896 · Usability & Ergonomics",
+  "icon": "paintpalette",
+  "size": "L",
+  "sources": {
+    "/board": "file:data/896-board.json",
+    "/deck": "deckosaurus://deck/current/info"
+  }
+}
