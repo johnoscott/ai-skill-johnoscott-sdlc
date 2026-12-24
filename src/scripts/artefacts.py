@@ -5468,6 +5468,168 @@ def serve(target: str | None, port: int | None) -> dict:
     return {"served": str(root), "port": port}
 
 
+# ----------------------------------------------------------------- setup agent (041)
+# Another agent or machine publishes with a Cloudflare API token limited to R2 (Workers R2 Storage: Edit, this
+# account only), not the owner's wrangler login. Run by the owner, `setup agent` opens nothing and prints what to
+# hand over: the token page with that one permission ticked, the two environment variables, and the target's
+# settings (no secret in them). Run by the agent, `setup agent --check` proves it can publish: wrangler, the
+# credentials it is using, a read of the bucket, and with --yes a write, read back and delete outside _v/.
+AGENT_PERMS = [{"key": "workers_r2", "type": "edit"}]
+AGENT_KEEP = ("backend", "bucket", "host", "base_url", "layout", "keep_versions", "lock", "sso", "push")
+
+
+def agent_token_page(account_id: str) -> str:
+    q = urllib.parse.urlencode({"permissionGroupKeys": json.dumps(AGENT_PERMS, separators=(",", ":")),
+                                "name": "sdlc artefacts publishing (agent)"})
+    return f"https://dash.cloudflare.com/?to=/{account_id}/api-tokens&{q}"
+
+
+def agent_config(name: str, t: dict) -> dict:
+    """The user config an agent needs for this target: its settings, none of the owner's checks, no secret."""
+    return {"targets": {name: {k: t[k] for k in AGENT_KEEP if k in t}}, "default": name}
+
+
+def setup_agent(target: str | None, account: str | None, check: bool, yes: bool, export: str | None) -> dict:
+    if check:
+        return agent_check(target, yes)
+    name, t, _ucfg = _target_cfg(target)
+    if t["backend"] == "dir":
+        return {"step": "agent", "ok": True, "detail": "a folder target needs no token: an agent on this machine "
+                "publishes to it as it is"}
+    ok, detail = wrangler_ok()
+    if not ok:
+        return {"step": "agent", "ok": False, "detail": detail, "next": "wrangler login"}
+    account_id, _who = cf_whoami(account)
+    cfg = agent_config(name, t)
+    out = {"step": "agent", "ok": True, "target": name,
+           "token_page": agent_token_page(account_id),
+           "permission": "Account · Workers R2 Storage · Edit, on this account only (nothing else)",
+           "env": {"CLOUDFLARE_API_TOKEN": "<the token: paste it into the agent's environment, never a file in a repo>",
+                   "CLOUDFLARE_ACCOUNT_ID": account_id},
+           "config_path": "~/.config/sdlc/artefacts.yaml (or $SDLC_ARTEFACTS_CONFIG)",
+           "config": yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True),
+           "then": "on the agent's machine: artefacts.py --json setup agent --check (add --yes to also write, read "
+                   "back and delete a test object outside _v/)",
+           "thumbnails": "the agent makes them as it publishes if it has a browser: a chrome-headless-shell ("
+                         + HEADLESS_HOW + "). Without one it publishes without them; fill them in later from a "
+                         "machine with one: artefacts.py thumb fill --published",
+           "can": "publish, republish, move, tag, unpublish, delete and restore artefacts; update the viewer",
+           "cannot": "deploy the Worker, change Cloudflare Access, DNS or anything outside R2; make sign-in links or "
+                     "shares (those need the signing key, kept on the owner's machine); delete a kept version "
+                     "(_v/ is locked)",
+           "note": "everything it publishes is kept for good (the lock on _v/). Delete the token on the same page "
+                   "to end its access"}
+    if export:
+        dest = Path(export).expanduser()
+        if dest.exists():
+            raise Fail(f"{dest} exists: give a new path (never overwrite a config)")
+        save_yaml(dest, cfg)
+        out["exported"] = str(dest)
+    return out
+
+
+HEADLESS_HOW = ("npx @puppeteer/browsers install chrome-headless-shell@stable (or npx playwright install "
+                "chromium-headless-shell); SDLC_CHROME names one elsewhere")
+
+
+def thumbs_check(checks: list[dict], make: bool) -> None:
+    """Advisory: can this machine make thumbnails? Publishing works without; the viewer shows a kind's icon until
+    someone with a browser runs `thumb fill --published`. With `make`, a test thumbnail is taken."""
+    def add(ok: bool, detail: str) -> None:
+        checks.append({"check": "thumbnails", "ok": ok, "advisory": True, "detail": detail})
+    if not thumbs_on():
+        return add(False, "turned off (SDLC_ARTEFACTS_THUMBS=0): publishes go up without thumbnails")
+    chrome = find_chrome()
+    if not chrome:
+        return add(False, f"no browser here, so publishes go up without thumbnails: install a headless shell, {HEADLESS_HOW}")
+    shell = "headless-shell" in Path(chrome).name or chrome == os.environ.get("SDLC_CHROME")
+    what = f"{chrome}" + ("" if shell else " (a full browser: a chrome-headless-shell is preferred, " + HEADLESS_HOW + ")")
+    if not make:
+        return add(True, what + "; add --yes to take a test thumbnail")
+    try:
+        made = make_thumbnails({"index.html": b"<!doctype html><title>t</title><h1>sdlc thumbnail check</h1>"}, "html")
+    except Exception as e:  # noqa: BLE001 — reported, never raised: the check goes on
+        made, err = None, str(e)
+    else:
+        err = ""
+    add(bool(made), what + (": took a test thumbnail" if made else f": it couldn't take a test thumbnail{' (' + err + ')' if err else ''}"))
+
+
+def agent_check(target: str | None, yes: bool) -> dict:
+    """On the agent's machine: can it publish to the target?"""
+    checks: list[dict] = []
+
+    def add(what: str, ok: bool, detail: str) -> bool:
+        checks.append({"check": what, "ok": ok, "detail": detail})
+        return ok
+
+    def done(next_: str | None = None) -> dict:
+        ok = all(c["ok"] for c in checks if not c.get("advisory"))
+        return {"step": "agent", "check": True, "ok": ok, "checks": checks,
+                **({"next": next_} if next_ and not ok else {})}
+    try:
+        name, t, _ucfg = _target_cfg(target)
+    except Fail:
+        add("target", False, f"no target in {user_config_path()}")
+        return done("save the config the owner's `setup agent` gave you there (or pass --target)")
+    add("target", True, f"{name}: {t.get('bucket')} on {t.get('host')}")
+    if t["backend"] == "dir":
+        add("credentials", True, "a folder target needs none")
+        return done()
+    if not shutil.which("wrangler"):
+        add("wrangler", False, "not on PATH")
+        return done("install it: brew install cloudflare-wrangler, or npm i -g wrangler")
+    add("wrangler", True, shutil.which("wrangler"))
+    env_tok, env_acct = os.environ.get("CLOUDFLARE_API_TOKEN"), os.environ.get("CLOUDFLARE_ACCOUNT_ID")
+    if env_tok:  # asked of Cloudflare directly: an R2-only token may not satisfy `wrangler whoami`
+        if not env_acct:
+            add("credentials", False, "CLOUDFLARE_API_TOKEN is set but CLOUDFLARE_ACCOUNT_ID isn't (R2 needs both)")
+            return done("set CLOUDFLARE_ACCOUNT_ID to the id the owner's `setup agent` gave")
+        status = None
+        for path in (f"/accounts/{env_acct}/tokens/verify", "/user/tokens/verify"):  # an account's token, or a user's
+            try:
+                status = (cf_api(env_tok, "GET", path) or {}).get("status")
+                break
+            except Fail:
+                continue
+        if not add("credentials", status == "active", f"an API token (CLOUDFLARE_API_TOKEN), account {env_acct}: "
+                   + ("active" if status == "active" else f"Cloudflare refused it ({status or 'wrong, expired or deleted'})")):
+            return done("ask the owner for a new token (`setup agent` on their machine)")
+    else:
+        proc = run("wrangler", "whoami", "--json", check=False)
+        try:
+            who = json.loads(proc.stdout)
+        except ValueError:
+            who = {}
+        if not add("credentials", bool(who.get("loggedIn")),
+                   f"wrangler's own login ({who.get('authType') or 'OAuth'}; {who.get('email') or 'no email'}): full "
+                   "account access. An agent should use an R2-only token instead (the owner's `setup agent`)"
+                   if who.get("loggedIn") else "none: no CLOUDFLARE_API_TOKEN, and wrangler isn't logged in"):
+            return done("set CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as the owner's `setup agent` says")
+    b = backend(t)
+    try:
+        v = b.get("_viewer/version.json")
+        add("read", True, "read the bucket: the viewer's version.json" if v else "read the bucket (no viewer on it yet)")
+    except Fail as e:
+        add("read", False, f"can't read {t['bucket']}: {e}")
+        return done("the token needs Workers R2 Storage: Edit on this account")
+    thumbs_check(checks, yes)
+    if not yes:
+        add("write", True, "not tried: add --yes to write, read back and delete _sdlc/check-<random>/index.html")
+        return done()
+    k = f"_sdlc/check-{secrets.token_hex(4)}/index.html"
+    body = f"<!doctype html><p>sdlc agent check {now()}</p>\n".encode()
+    try:
+        b.put(k, body, "text/html; charset=utf-8")
+        back = b.get(k)
+        b.delete(k)
+        add("write", back == body, f"wrote, read back and deleted {k}" if back == body else f"{k} read back differently")
+    except Fail as e:
+        add("write", False, f"can't write {t['bucket']}: {e}")
+        return done("the token needs Workers R2 Storage: Edit (not Read) on this account")
+    return done()
+
+
 def setup_status(target: str | None) -> dict:
     ucfg = load_yaml(user_config_path())
     targets = ucfg.get("targets") or {}
@@ -5495,7 +5657,9 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("setup")
-    s.add_argument("step", choices=["status", "target", *SETUP_ORDER, "sso", "people", "push"])
+    s.add_argument("step", choices=["status", "target", *SETUP_ORDER, "sso", "people", "push", "agent"])
+    s.add_argument("--check", action="store_true", help="agent: on the agent's machine, prove it can publish")
+    s.add_argument("--export", metavar="FILE", help="agent: also write the agent's config to FILE (a new file)")
     s.add_argument("--off", action="store_true", help="push: turn banners off (the Worker's schedule removed)")
     s.add_argument("--target")
     s.add_argument("--yes", action="store_true", help="carry out the outward-facing action the step proposed")
@@ -5722,6 +5886,8 @@ def dispatch(a):
             if not (a.name and a.backend):
                 raise Fail("setup target needs --name and --backend")
             return setup_target(a.name, a.backend, a.bucket, a.host, a.path, a.layout, a.default)
+        if a.step == "agent":
+            return setup_agent(a.target, a.account, a.check, a.yes, a.export)
         return setup_step(a.step, a.target, a.yes, a.zone_id, a.confirmed, a.team, a.aud, a.email, a.account, a.how, a.off)
     if a.cmd == "signin":
         return signin(a.target, a.ttl, a.show)
