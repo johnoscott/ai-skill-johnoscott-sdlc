@@ -525,7 +525,7 @@ def test_setup_sso_explains_then_validates(tmp_path, monkeypatch):
     art.save_yaml(tmp_path / "u.yaml", {"default": "x", "targets": {"x": {
         "backend": "cloudflare-r2", "bucket": "b", "host": "a.example.com", "base_url": "https://a.example.com"}}})
     monkeypatch.setattr(art, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "logged in", ""))
-    monkeypatch.setattr(art, "wrangler_logged_in", lambda: True, raising=False)
+    monkeypatch.setattr(art, "wrangler_ok", lambda: (True, "wrangler logged in"))  # 042: what setup_step calls
     shown = art.setup_sso("x", art.load_yaml(tmp_path / "u.yaml")["targets"]["x"], {}, None, None, False, None)
     assert not shown["ok"] and "Create token" in shown["would_run"] and "a.example.com/_share" in shown["would_run"]
     assert "Bypass" in art.setup_step("sso", "x", False, how=True)["how"]
@@ -678,3 +678,68 @@ def test_hovering_the_page_count_shows_a_strip_of_the_views_artefacts():
     assert 'class: "pstrip"' in page and "stepPage(t.href)" in page and 'count.addEventListener("pointerenter"' in page
     css = (art.VIEWER_SRC / "app.css").read_text()
     assert ".pstrip { position: fixed; top: 35px;" in css
+
+
+def test_a_publish_stopped_halfway_can_run_again_and_finishes_what_it_left(env, monkeypatch):
+    """042 (found publishing from Linux): a thumbnail failure no longer stops a publish; a rerun after a stop
+    rewrites no locked version object it already wrote (same bytes are left alone) and finishes the folder pages,
+    the log and the feed."""
+    r, bucket = env
+    art.new(r, "design", None, "md", "Design notes")
+    commit(r.root, "add design")
+    monkeypatch.setattr(art, "needs_thumbs", lambda have: True)
+    monkeypatch.setattr(art, "make_thumbnails", lambda files, kind: (_ for _ in ()).throw(OSError(39, "Directory not empty")))
+    res = art.publish(r, "design")  # the thumbnail fails: the publish goes on without it
+    assert res["action"] == "published"
+    c = res["commit"]
+    # a publish stopped after its record (before 042 the record came first): the folder page and log never written
+    proj_key = bucket / "acme/widget-app/_/index.json"
+    proj = json.loads(proj_key.read_text())
+    del proj["children"]["design"]
+    proj_key.write_text(json.dumps(proj))
+    r.log_path.write_text("")
+    res = art.publish(fresh_repo(r), "design")
+    assert res["action"] == "published" and res.get("repaired") and res["commit"] == c
+    assert json.loads(proj_key.read_text())["children"]["design"]["current"] == c
+    assert [e["action"] for e in fresh_repo(r).log()] == ["publish"]
+    feed = json.loads((bucket / "acme/widget-app/_/feed.json").read_text())
+    assert sum(1 for e in feed["events"] if e.get("action") == "published") == 2  # the first run's, and the repair's
+    assert art.publish(fresh_repo(r), "design")["action"] == "unchanged"  # finished: nothing more to do
+
+
+def fresh_repo(r):
+    return art.Repo(r.root)
+
+
+def test_a_versions_files_already_written_are_left_as_they_are():
+    """042: the bucket's lock refuses a rewrite of a version object (409, 10069); one with the same bytes is fine."""
+    class Locked:
+        def __init__(self):
+            self.objs = {"_v/a/c1/index.html": b"same"}
+
+        def put(self, k, data, ctype):
+            if k in self.objs:
+                raise art.Fail("object is locked by the bucket policy (10069)")
+            self.objs[k] = data
+
+        def get(self, k):
+            return self.objs.get(k)
+    b = Locked()
+    art.put_version(b, "_v/a/c1", {"index.html": b"same", "x.png": b"new"})
+    assert b.objs["_v/a/c1/x.png"] == b"new"
+    with pytest.raises(art.Fail, match="locked"):
+        art.put_version(b, "_v/a/c1", {"index.html": b"different"})
+
+
+def test_a_browser_that_hangs_is_killed_with_its_children(tmp_path):
+    """042: on a timeout the whole process group goes, not only the launcher, so nothing keeps writing to the
+    temporary profile."""
+    import os
+    import time
+    pidfile = tmp_path / "child.pid"
+    with pytest.raises(subprocess.TimeoutExpired):
+        art.run_browser(["sh", "-c", f"sleep 60 & echo $! > {pidfile}; wait"], 1)
+    child = int(pidfile.read_text())
+    time.sleep(0.3)
+    with pytest.raises(ProcessLookupError):
+        os.kill(child, 0)

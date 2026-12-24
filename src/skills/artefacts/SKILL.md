@@ -192,6 +192,10 @@ schedule (push banners). The viewer's pages (`_viewer/`) arrive with the first p
 brings the viewer up to date, never replacing a newer one.
 
 **When something stops working:**
+- On another machine (a server, a box without a display): `wrangler` must be on `PATH` (the script runs it by
+  name), and `publish --dry-run` reads the bucket too, so it needs the same Cloudflare access as a publish.
+- A publish stopped halfway (a lost connection, a kill): run it again. Version files it already wrote are left as
+  they are (the lock would refuse a rewrite), and it finishes the folder pages, the log and the feed.
 - `wrangler` says not authenticated, or an R2 call fails with an auth error: the login expired. The user runs
   `wrangler login` again. (`setup status` reports when each step last passed; it doesn't re-check.)
 - The site answers 404 for everything, or `setup smoke` fails after a change: `SCRIPT worker` (then `--yes`)
@@ -300,7 +304,11 @@ third-party URL (a CDN address with an exact version, `name@1.2.3`), and that is
   code, never as markup attributes.
   Outside hosts are blocked, so nothing leaves the machine. `--no-load` skips the load. The page load
   needs a browser: a `chrome-headless-shell` (on `PATH`, or in the usual download caches; preferred, as it never
-  opens a window) or else Chrome, Chromium or Edge; `SDLC_CHROME` pins one.
+  opens a window) or else Chrome, Chromium or Edge; `SDLC_CHROME` pins one. Install the headless shell where none
+  is found (`npx @puppeteer/browsers install chrome-headless-shell@stable`, or
+  `npx playwright install chromium-headless-shell`): full Chrome can hang on a server without a display. A browser
+  that doesn't finish in time is stopped with everything it started, and the publish goes on without that
+  thumbnail.
   Without one, only the markup is read: each row says `page_load_checked: false`, and you must tell
   the user that what scripts fetch went unchecked.
 - **`publish` refuses a page with errors**, and the dry run (and `--preview`) lists it as `blocked`.

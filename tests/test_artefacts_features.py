@@ -306,7 +306,7 @@ def test_check_flags_what_leaves_the_artefact():
     assert len(sc["errors"]) == 4
 
 
-chrome = pytest.mark.skipif(not art.find_chrome(), reason="no Chrome for the page-load check")
+chrome = pytest.mark.skipif(not art.browser_works(), reason="no browser that loads a page here (042)")
 
 
 @chrome

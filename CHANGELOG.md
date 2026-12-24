@@ -2,6 +2,18 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 042 Linux publish fixes — 2026-12-24
+
+Found publishing from a Linux box (the switchboard bot Cheto):
+- A headless browser that hangs is stopped with every process it started, and temporary folders never fail on
+  cleanup, so a stuck thumbnail or page check no longer kills the publish.
+- A thumbnail that can't be made is skipped (the next publish fills it in), instead of stopping the publish halfway.
+- A stopped publish can run again: version files it already wrote are left as they are (the bucket's lock refused a
+  rewrite), and the record is written last; a record left by an older interrupted publish is finished on the rerun
+  (folder pages, log, feed).
+- The skill says how to install a `chrome-headless-shell`, that `wrangler` must be on `PATH` and that a dry run reads
+  the bucket. Two browser tests skip where no browser can load a page; a setup test stubs the right login check.
+
 ## 041 Setup agent — 2026-12-24
 
 - `artefacts.py setup agent` says what to hand another agent so it can publish with a Cloudflare API token limited to
