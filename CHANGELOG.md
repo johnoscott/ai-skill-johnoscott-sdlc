@@ -2,6 +2,15 @@
 
 What each feature gave the pack, newest first. Features 001–012 were recorded retrospectively on 2026-12-07.
 
+## 041 Setup agent — 2026-12-24
+
+- `artefacts.py setup agent` says what to hand another agent so it can publish with a Cloudflare API token limited to
+  R2 (Workers R2 Storage: Edit, this account only) instead of a `wrangler login`: the token page with that permission
+  ticked, the account id, the target's settings (`--export FILE`), what the token can and can't do.
+- `setup agent --check [--yes]`, on the agent's machine, proves it can publish: the settings, wrangler, the token
+  (asked of Cloudflare), a read of the bucket, a write outside the kept versions with `--yes`, and (advice only)
+  whether it can make thumbnails, with how to install a headless shell.
+
 ## 040 Preview temp cleanup — 2026-12-14
 
 - A preview (`publish --preview` without `--into`) deletes its temporary copy however it is stopped — Ctrl-C, a stopped

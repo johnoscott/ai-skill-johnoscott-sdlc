@@ -756,3 +756,11 @@ artefacts:
     created: '2026-12-14T03:53:21Z'
     tags:
     - test
+  test-041-setup-agent:
+    title: 'Test: setup agent, an R2-only token for another agent (041)'
+    source: artefacts/test-041-setup-agent
+    kind: md
+    created: '2026-12-17T05:24:21Z'
+    tags:
+    - agent-trial
+    - test
