@@ -743,3 +743,53 @@ def test_a_browser_that_hangs_is_killed_with_its_children(tmp_path):
     time.sleep(0.3)
     with pytest.raises(ProcessLookupError):
         os.kill(child, 0)
+
+
+def test_a_loose_file_outside_any_repo_is_published_from_the_scratch_repo(env, tmp_path):
+    """044: publish-file copies a file or folder that isn't in a repo into the pack's scratch repo, commits it and
+    publishes it as <group>/loose/<id>; the same path again is a new version of the same artefact."""
+    _r, bucket = env
+    away = tmp_path / "Downloads"
+    away.mkdir()
+    page = away / "Usage Report.md"
+    page.write_text("# Usage report\n\nOne.\n")
+    res = art.publish_file(str(page), group="acme")
+    assert res["action"] == "published" and res["address"] == "acme/loose/usage-report" and res["loose"]
+    assert (bucket / "acme/loose/usage-report/index.html").read_text().count("One.") >= 1
+    loose = art.loose_root()
+    assert (loose / ".git").exists() and art.load_yaml(loose / "origins.yaml")["usage-report"] == str(page.resolve())
+    assert subprocess.run(["git", "-C", str(loose), "status", "--porcelain"], capture_output=True, text=True).stdout == ""
+    assert art.Repo(loose).config()["artefacts"]["usage-report"]["title"] == "Usage report"
+    # the same path again: a new version of the same artefact; unchanged content: unchanged
+    assert art.publish_file(str(page))["action"] == "unchanged"
+    page.write_text("# Usage report\n\nTwo.\n")
+    again = art.publish_file(str(page))
+    assert again["action"] == "published" and again["address"] == "acme/loose/usage-report"
+    meta = json.loads((bucket / "acme/loose/usage-report/_/index.json").read_text())
+    assert len(meta["versions"]) == 2
+    # another file of the same name elsewhere: its own id
+    other = tmp_path / "elsewhere"
+    other.mkdir()
+    (other / "Usage Report.md").write_text("# Another\n")
+    assert art.publish_file(str(other / "Usage Report.md"))["address"] == "acme/loose/usage-report-2"
+
+
+def test_a_loose_folder_of_pages_and_a_loose_check(env, tmp_path):
+    _r, bucket = env
+    site = tmp_path / "mock"
+    (site / "img").mkdir(parents=True)
+    (site / "index.html").write_text('<!doctype html><title>Mock</title><img src="img/a.png">')
+    (site / "img" / "a.png").write_bytes(b"PNG")
+    (site / ".DS_Store").write_bytes(b"x")
+    res = art.publish_file(str(site), group="acme", tags=["Mockup"], description="a  mock")
+    assert res["address"] == "acme/loose/mock" and (bucket / "acme/loose/mock/img/a.png").exists()
+    assert not (bucket / "acme/loose/mock/.DS_Store").exists()
+    entry = art.Repo(art.loose_root()).config()["artefacts"]["mock"]
+    assert entry["kind"] == "html" and entry["tags"] == ["mockup"] and entry["description"] == "a mock"
+    (site / "broken.html").write_text('<link rel="stylesheet" href="/app/app.css">')
+    out = art.check_loose(str(site), None, False)
+    assert out["not_ok"] == 1 and any("/app/app.css" in e for e in out["artefacts"][0]["errors"])
+    with pytest.raises(art.Fail, match="publish-file takes"):
+        bad = tmp_path / "notes.txt"
+        bad.write_text("x")
+        art.publish_file(str(bad))

@@ -23,6 +23,15 @@ through the agent vendor's own publishing or sharing service. When the user asks
 own rules put pages somewhere else** (e.g. `changes/NNN-*/` or `docs/pages/`), those rules win: leave the
 pages there and register them in place with `adopt`, which records where each one lives.
 
+**No repo here?** Don't stop to look for one, and don't make one. A file or folder that isn't in a git repo
+(a download, a scratch folder, a workspace folder that isn't under git) is published with
+`SCRIPT --json publish-file <path> [--title T] [--tag x] [--description "…"]`. It copies the file into the pack's own
+scratch repo (`~/.config/sdlc/loose/`), commits it there and publishes it the usual way: checked, versioned, with
+thumbnails. It goes to `<group>/loose/<id>`, the owner's "loose" project. Publishing the same path again adds a new
+version of the same artefact. Another file with the same name gets its own id, or give one with `--id`. The group is
+fixed on first use: the repo you're in, else the target's name, else `--group`. Inside a repo, use the normal flow
+(`new` or `adopt`, commit, `publish`).
+
 **A child repo with its own ledger.** In a workspace, a child repo whose own `sdlc.yaml` says
 `artefacts: {ledger: here}` keeps its own artefacts: run from inside it, the script stops at the child instead
 of the workspace. Its `artefacts/` (registry and publish log) is the child's, "committed" means committed in the
@@ -43,6 +52,7 @@ pages or `artefacts/publish-log.jsonl` any other way.
 | to know what artefacts there are, and where they go | `SCRIPT status` (and `SCRIPT --json setup status` for the target) |
 | a new page or document | `SCRIPT new <id> [--kind md\|html\|pdf] [--template …]`, write it, commit, `publish <id>` |
 | an existing committed file or folder published as it is (a PDF, a page, Markdown, anywhere in the repo) | `SCRIPT adopt <path>`, commit, `publish <id>` |
+| a file or folder that isn't in any git repo | `SCRIPT --json publish-file <path>` (above): no repo needed |
 | to see it before publishing | commit, then `SCRIPT publish <id> --dry-run --preview` (or `--all`): never a home-made server |
 | a tag or a description | `SCRIPT tag` / `SCRIPT describe`, commit, `publish <id>` (no new version) |
 | a new title | `SCRIPT title <id> "…"`, commit, `publish <id>` (a new version where the title is in the page: Markdown, PDF) |
@@ -67,7 +77,8 @@ for a preview, say); `--include-new` adds them.
 ## 0. Setup, the first time (and whenever something is missing)
 
 **`check` needs none of this:** `SCRIPT check <path>` says whether a page or folder is self-contained, for
-any page in the repo, registered or not, with no target and no `artefacts.yaml`; it writes nothing.
+any page in the repo, registered or not, with no target and no `artefacts.yaml`, or outside any repo (it checks a
+throwaway copy); it writes nothing.
 
 For everything else, run `SCRIPT --json setup status` first, every time. If `complete` is false, or `SCRIPT status` says there
 is no `artefacts/artefacts.yaml`, do the setup below before anything else, then continue with what was asked.

@@ -3969,6 +3969,146 @@ def init(repo: Repo, project: str | None, group: str | None, target: str | None)
     return {"project": cfg["project"], "group": cfg["group"], "config": str(repo.config_path)}
 
 
+# ----------------------------------------------------------------- loose files (044)
+# A file or folder that isn't in a git repo (a download, a scratch folder, ~/Developer itself) can still be
+# published, without giving up "published from a commit": `publish-file` copies it into a scratch repo the pack keeps
+# beside the user config (~/.config/sdlc/loose/), commits it there and publishes it the usual way, as the project
+# `loose` of the owner's group. The same path again is a new version of the same artefact (origins.yaml remembers
+# which path each id came from). The scratch repo has no remote: it is this machine's record of what was published.
+LOOSE_PROJECT = "loose"
+LOOSE_SKIP = {".git", "node_modules", ".DS_Store", "__pycache__", ".venv"}
+
+
+def loose_root() -> Path:
+    return user_config_path().parent / "loose"
+
+
+def _loose_git(root: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    """git in the scratch repo, with an identity when the machine has none (it has no remote; only the log reads it)."""
+    ident = [] if run("git", "config", "user.email", check=False).stdout.strip() else \
+        ["-c", "user.name=sdlc artefacts", "-c", "user.email=sdlc-artefacts@localhost"]
+    return run("git", *ident, "-C", str(root), *args, check=check)
+
+
+def loose_repo(group: str | None, target: str | None) -> Repo:
+    root = loose_root()
+    root.mkdir(parents=True, exist_ok=True)
+    if not (root / ".git").exists():
+        _loose_git(root, "init", "-q", "-b", "main")
+        (root / "README.md").write_text("Loose files published with `artefacts.py publish-file`: each a copy, committed "
+                                        "here so it is published from a commit. Managed by the script; no remote.\n",
+                                        encoding="utf-8")
+    repo = Repo(root)
+    if not repo.config_path.exists():
+        if not group:  # the group of the repo we're standing in, else the target's name
+            try:
+                group = load_yaml(Repo(ledger_root(Path.cwd())).config_path).get("group")
+            except (Fail, OSError):
+                group = None
+            group = group or target or load_yaml(user_config_path()).get("default") or "default"
+        init(repo, LOOSE_PROJECT, group, target)
+    return repo
+
+
+def _loose_kind(src: Path) -> tuple[str, str]:
+    """(kind, the name it gets in its folder) for a file; a folder's kind from what it holds."""
+    if src.is_dir():
+        names = [p.name.lower() for p in src.rglob("*") if p.is_file()]
+        if any(n.endswith((".html", ".htm")) for n in names):
+            return "html", ""
+        if "index.md" in names or any(n.endswith(".md") for n in names):
+            return "md", ""
+        raise Fail(f"{src} holds no page (.html) or Markdown (.md) to publish")
+    ext = src.suffix.lower()
+    if ext in (".html", ".htm"):
+        return "html", "index.html"
+    if ext in (".md", ".markdown"):
+        return "md", "index.md"
+    if ext == ".pdf":
+        return "pdf", src.name
+    raise Fail(f"{src.name}: publish-file takes a page (.html), Markdown (.md), a PDF, or a folder of them")
+
+
+def publish_file(path: str, aid: str | None = None, title: str | None = None, tags: list[str] | None = None,
+                 description: str | None = None, target: str | None = None, group: str | None = None,
+                 dry_run: bool = False, by: str = "") -> dict:
+    src = Path(path).expanduser().resolve()
+    if not src.exists():
+        raise Fail(f"{path} doesn't exist")
+    kind, name = _loose_kind(src)
+    repo = loose_repo(group, target)
+    root = repo.root
+    cfg = repo.config()
+    arts = cfg["artefacts"]
+    origins_path = root / "origins.yaml"
+    origins = load_yaml(origins_path)
+    if aid:
+        if not ID.match(aid):
+            raise Fail(f"id {aid!r} must be kebab-case (a-z, 0-9, hyphens)")
+    else:  # the id it had (the same path), else one from its name that isn't taken
+        aid = next((k for k, v in origins.items() if v == str(src) and k in arts), None)
+        if not aid:
+            base = slug(src.stem if src.is_file() else src.name)
+            aid, n = base, 2
+            while aid in arts or (root / "artefacts" / aid).exists():
+                aid, n = f"{base}-{n}", n + 1
+    dest = root / "artefacts" / aid
+    if dest.exists():
+        shutil.rmtree(dest)
+    if src.is_dir():
+        shutil.copytree(src, dest, ignore=lambda _d, names: [n for n in names if n in LOOSE_SKIP], symlinks=False)
+    else:
+        dest.mkdir(parents=True)
+        shutil.copy2(src, dest / name)
+    entry = arts.get(aid) or {"created": now()}
+    if not title and not entry.get("title"):
+        page = dest / (name or "index.html")
+        if kind == "html" and page.is_file():
+            title = page_title(page.read_bytes(), "")
+        elif kind == "md" and (dest / (name or "index.md")).is_file():
+            m = re.search(r"^#\s+(.+)$", (dest / (name or "index.md")).read_text(encoding="utf-8", errors="replace"), re.M)
+            title = m.group(1).strip() if m else ""
+    entry.update({"title": title or entry.get("title") or src.stem.replace("-", " ").replace("_", " ").capitalize(),
+                  "source": f"artefacts/{aid}" + (f"/{name}" if kind == "pdf" else ""), "kind": kind})
+    if tags:
+        entry["tags"] = sorted({*(entry.get("tags") or []), *(t.lower() for t in tags)})
+    if description is not None:
+        entry["description"] = " ".join(description.split())
+    arts[aid] = entry
+    origins[aid] = str(src)
+    save_yaml(repo.config_path, cfg)
+    save_yaml(origins_path, origins)
+    _loose_git(root, "add", "-A")
+    if _loose_git(root, "diff", "--cached", "--quiet", check=False).returncode != 0:
+        _loose_git(root, "commit", "-q", "-m", f"publish-file {aid}: {src}")
+    res = publish(Repo(root), aid, target, dry_run, by)
+    if not dry_run:
+        _loose_git(root, "add", "-A")
+        if _loose_git(root, "diff", "--cached", "--quiet", check=False).returncode != 0:
+            _loose_git(root, "commit", "-q", "-m", f"publish log: {aid}")
+    return {**res, "loose": True, "origin": str(src), "loose_repo": str(root)}
+
+
+def check_loose(path: str, target: str | None, runtime: bool) -> dict:
+    """`check PATH` outside a git repo: the page or folder is copied into a throwaway repo, committed and checked
+    there (check reads committed files). Nothing is kept."""
+    src = Path(path).expanduser().resolve()
+    if not src.exists():
+        raise Fail(f"{path} doesn't exist")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        root = Path(tmp)
+        _loose_git(root, "init", "-q", "-b", "main")
+        rel = src.name
+        if src.is_dir():
+            shutil.copytree(src, root / rel, ignore=lambda _d, names: [n for n in names if n in LOOSE_SKIP])
+        else:
+            shutil.copy2(src, root / rel)
+        _loose_git(root, "add", "-A")
+        _loose_git(root, "commit", "-q", "-m", "check")
+        out = check(Repo(root), rel, target, runtime)
+    return {**out, "checked_from": str(src)}
+
+
 STARTERS = {
     "md": ("index.md", "# {title}\n\nWrite here. Commit, then `/sdlc:artefacts publish {id}`.\n"),
     "html": ("index.html", "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">"
@@ -5815,6 +5955,15 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--all-features", action="store_true", help="every page in every feature folder")
     s.add_argument("--tag", action="append", help="tag what it adds")
     s.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("publish-file", help="publish a file or folder that isn't in a git repo (044)")
+    s.add_argument("path", help="a page (.html), Markdown (.md), a PDF, or a folder of them")
+    s.add_argument("--id", help="its id (default: from its name; the same path keeps its id)")
+    s.add_argument("--title")
+    s.add_argument("--tag", action="append", default=[])
+    s.add_argument("--description")
+    s.add_argument("--group", help="the group it's published under (first use only; default: this repo's, else the target's name)")
+    s.add_argument("--target")
+    s.add_argument("--dry-run", action="store_true")
     s = sub.add_parser("check", help="is each artefact self-contained? (markup, then the page loaded in Chrome)")
     s.add_argument("id", nargs="?", help="an artefact, or a page or folder in the repo (registered or not)")
     s.add_argument("--target")
@@ -5901,6 +6050,10 @@ def dispatch(a):
         return search(Repo(a.repo), a.query, True, a.target, a.limit)
     if a.cmd == "thumb" and a.published:
         return thumb_fill(None, None, a.versions, a.target, a.dry_run, a.redo, published=True)
+    if a.cmd == "publish-file":
+        return publish_file(a.path, a.id, a.title, a.tag, a.description, a.target, a.group, a.dry_run)
+    if a.cmd == "check" and a.id and run("git", "-C", str(a.repo), "rev-parse", "--show-toplevel", check=False).returncode:
+        return check_loose(str(a.repo / a.id), a.target, not a.no_load)  # outside a repo: a loose page (044)
     repo = Repo(ledger_root(a.repo))
     if a.cmd == "share":
         return share(repo, a.id, a.ttl, a.target, a.path, a.everything, a.versions, a.label, a.hide, a.snapshot, a.dry_run,
