@@ -772,3 +772,11 @@ artefacts:
     created: '2026-12-17T06:33:59Z'
     tags:
     - test
+  test-044-loose-file-publish:
+    title: 'Test: publishing a loose file, outside any repo (044)'
+    source: artefacts/test-044-loose-file-publish
+    kind: md
+    created: '2026-12-24T10:30:41Z'
+    tags:
+    - agent-trial
+    - test
